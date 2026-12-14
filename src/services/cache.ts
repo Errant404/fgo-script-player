@@ -192,7 +192,11 @@ class ResourceCacheManager {
                 height: img.naturalHeight || 1024,
               });
             }
-            resolve();
+            if (typeof img.decode === 'function') {
+              img.decode().catch(() => {}).finally(resolve);
+            } else {
+              resolve();
+            }
           };
           img.onerror = () => reject(new Error('Image load failed'));
           img.src = item.url;
@@ -211,6 +215,33 @@ class ResourceCacheManager {
       this.stats.queued = Math.max(0, this.stats.queued - 1);
       this.emitStats();
     }
+  }
+
+  async preloadAndWait(
+    items: Array<{ url: string; kind: 'image' | 'audio' }>,
+    timeoutMs = 8000
+  ): Promise<void> {
+    const pending: Array<{ url: string; kind: 'image' | 'audio' }> = [];
+    const seen = new Set<string>();
+    for (const item of items) {
+      if (!item.url || seen.has(item.url)) continue;
+      seen.add(item.url);
+      if (this.preloadedUrls.has(item.url) || this.failedUrls.has(item.url)) continue;
+      pending.push(item);
+    }
+    if (pending.length === 0) return;
+
+    this.stats.queued += pending.length;
+    this.emitStats();
+
+    const loadAll = Promise.all(pending.map((item) => this.preloadSingle(item))).then(
+      () => undefined
+    );
+    const timeout = new Promise<void>((resolve) => {
+      window.setTimeout(resolve, timeoutMs);
+    });
+
+    await Promise.race([loadAll, timeout]);
   }
 
   async clearAll() {

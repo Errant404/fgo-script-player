@@ -633,7 +633,7 @@ rt {
   align-items: center;
   justify-content: center;
   gap: 10px;
-  background: rgba(0, 0, 0, 0.78);
+  background: #000;
   z-index: 45;
 }
 

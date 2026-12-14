@@ -329,18 +329,28 @@ export function App() {
             execCtx,
             bookmark.choiceSelections
           );
+          // Wait until current frame assets are fully ready before lifting black screen
+          await resourceCache.preloadAndWait(collectActiveStateAssets(parsed, restored));
           historyIdRef.current = restoredHistory.length + 1;
           setStageState(restored);
           setHistory(restoredHistory);
           audioManager.syncBgm(restored.bgm);
-          // Prioritize active frame assets first, then lookahead from restored.pc
-          resourceCache.enqueuePreload(collectActiveStateAssets(parsed, restored), {
-            priority: true,
-          });
           resourceCache.enqueuePreload(collectLookaheadAssets(parsed, restored.pc, 35));
           persistProgress(sel, restored);
         } else {
-          resourceCache.enqueuePreload(collectLookaheadAssets(parsed, 0, 40));
+          // Preload all assets needed up to the first interactive stop before starting playback
+          const firstStopIdx = parsed.commands.findIndex(
+            (c) =>
+              c.type === 'DIALOGUE' ||
+              c.type === 'CHOICES' ||
+              c.type === 'CRI_MOVIE' ||
+              c.type === 'END' ||
+              (c.type === 'WAIT' && c.kind === 'touch')
+          );
+          const openingWindow =
+            firstStopIdx !== -1 ? Math.min(firstStopIdx + 3, 60) : Math.min(parsed.commands.length, 40);
+          await resourceCache.preloadAndWait(collectLookaheadAssets(parsed, 0, openingWindow));
+          resourceCache.enqueuePreload(collectLookaheadAssets(parsed, openingWindow, 35));
           const initial = createInitialStageState();
           runNextStep(parsed, initial, sel, false);
         }
@@ -437,26 +447,29 @@ export function App() {
   }, [parsedScript, runNextStep, selection, stageState]);
 
   const handleSeekToPc = useCallback(
-    (targetPc: number) => {
+    async (targetPc: number) => {
       if (!parsedScript || !selection) return;
       clearTimers();
       audioManager.stopVoice();
       audioManager.stopSe();
-      const { state: restored, history: restoredHistory } = fastForwardToPc(
-        parsedScript,
-        targetPc,
-        execCtx
-      );
-      historyIdRef.current = restoredHistory.length + 1;
-      setStageState(restored);
-      setHistory(restoredHistory);
-      audioManager.syncBgm(restored.bgm);
-      resourceCache.resetPreloadQueue();
-      resourceCache.enqueuePreload(collectActiveStateAssets(parsedScript, restored), {
-        priority: true,
-      });
-      resourceCache.enqueuePreload(collectLookaheadAssets(parsedScript, restored.pc, 35));
-      persistProgress(selection, restored);
+      setLoadingScript(true);
+      try {
+        const { state: restored, history: restoredHistory } = fastForwardToPc(
+          parsedScript,
+          targetPc,
+          execCtx
+        );
+        resourceCache.resetPreloadQueue();
+        await resourceCache.preloadAndWait(collectActiveStateAssets(parsedScript, restored));
+        historyIdRef.current = restoredHistory.length + 1;
+        setStageState(restored);
+        setHistory(restoredHistory);
+        audioManager.syncBgm(restored.bgm);
+        resourceCache.enqueuePreload(collectLookaheadAssets(parsedScript, restored.pc, 35));
+        persistProgress(selection, restored);
+      } finally {
+        setLoadingScript(false);
+      }
     },
     [clearTimers, execCtx, parsedScript, persistProgress, selection]
   );
