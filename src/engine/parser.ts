@@ -389,12 +389,16 @@ function parseBracketCommand(
             ? 'horizontal'
             : 'normal';
       const imageName = params[2] ?? '';
+      const femaleImageName = cmd === 'masterImageSet' ? params[3] : undefined;
       return {
         type: 'IMAGE_SET',
         lineNumber,
         code: params[1] ?? '',
         imageName,
         assetUrl: getImageAssetUrl(ctx.region, imageName),
+        femaleAssetUrl: femaleImageName
+          ? getImageAssetUrl(ctx.region, femaleImageName)
+          : undefined,
         variant,
       };
     }

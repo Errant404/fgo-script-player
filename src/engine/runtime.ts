@@ -2,6 +2,7 @@ import { getCharaFigureBaseUrl } from '../services/atlasApi';
 import type {
   CharacterSlotState,
   DialogueNode,
+  HistoryEntry,
   ParsedScript,
   ScriptCommand,
   StageState,
@@ -144,12 +145,16 @@ function applySingleCommand(
       return {};
     }
 
-    case 'IMAGE_SET':
+    case 'IMAGE_SET': {
+      const resolvedUrl =
+        ctx.masterGender === 'female' && cmd.femaleAssetUrl
+          ? cmd.femaleAssetUrl
+          : cmd.assetUrl;
       state.characters[cmd.code] = {
         code: cmd.code,
         assetType: 'image',
         imageVariant: cmd.variant,
-        assetUrl: cmd.assetUrl,
+        assetUrl: resolvedUrl,
         baseName: cmd.imageName,
         face: 0,
         visible: false,
@@ -166,6 +171,7 @@ function applySingleCommand(
         activeEffects: [],
       };
       return {};
+    }
 
     case 'EQUIP_SET':
       state.characters[cmd.code] = {
@@ -655,60 +661,150 @@ export function advanceExecution(
   };
 }
 
+export interface FastForwardResult {
+  state: StageState;
+  history: HistoryEntry[];
+}
+
+function recordHistoryEntry(
+  history: HistoryEntry[],
+  state: StageState,
+  ctx: ExecutionContext
+) {
+  if (state.choices && state.choices.length > 0) return;
+  if (state.dialogue) {
+    const speakerName = state.dialogue.speaker
+      ? dialogueNodesToPlainText(state.dialogue.speaker.nodes, ctx)
+      : undefined;
+    history.push({
+      id: history.length + 1,
+      stepIndex: state.stepIndex,
+      pc: state.pc,
+      kind: 'dialogue',
+      speakerName,
+      nodes: state.dialogue.nodes,
+      voiceUrl: state.dialogue.voiceUrl,
+      snapshot: cloneStageState(state),
+    });
+  } else if (state.movie) {
+    history.push({
+      id: history.length + 1,
+      stepIndex: state.stepIndex,
+      pc: state.pc,
+      kind: 'movie',
+      chosenText: state.movie.movieName,
+      snapshot: cloneStageState(state),
+    });
+  }
+}
+
 /**
- * Fast-forward from start of script up to a saved target `stepIndex` (or `pc`) without playing audio or waits.
+ * Fast-forward from start of script up to a saved target `stepIndex` without playing audio or waits,
+ * collecting full history snapshots along the way so rollback remains available.
  */
 export function fastForwardToStep(
   script: ParsedScript,
   targetStepIndex: number,
   savedFlags: Record<string, string>,
   ctx: ExecutionContext
-): StageState {
+): FastForwardResult {
   let state = createInitialStageState();
   state.flags = { ...savedFlags };
+  const history: HistoryEntry[] = [];
   let safety = 0;
 
   while (state.stepIndex < targetStepIndex && !state.ended && safety < 5000) {
     safety++;
     if (state.choices && state.choices.length > 0) {
-      // Auto-pick first option during fast-forward if no explicit choice history
-      state.pc = state.choices[0].targetPc;
+      const opt = state.choices[0];
+      history.push({
+        id: history.length + 1,
+        stepIndex: state.stepIndex,
+        pc: state.pc,
+        kind: 'choice',
+        chosenText: dialogueNodesToPlainText(opt.optionNodes, ctx),
+        snapshot: cloneStageState(state),
+      });
+      state.pc = opt.targetPc;
       state.choices = null;
     }
     const res = advanceExecution(script, state, ctx, { skipWaits: true });
     state = res.state;
+    recordHistoryEntry(history, state, ctx);
   }
 
-  return state;
+  return { state, history };
 }
 
 /**
- * Fast-forward from start of script until `state.pc` reaches or passes `targetPc`.
+ * Fast-forward from start of script until `state.pc` reaches or passes `targetPc`,
+ * collecting full history snapshots along the way.
  */
 export function fastForwardToPc(
   script: ParsedScript,
   targetPc: number,
   ctx: ExecutionContext
-): StageState {
+): FastForwardResult {
   let state = createInitialStageState();
+  const history: HistoryEntry[] = [];
   const clamped = Math.max(0, Math.min(targetPc, script.commands.length - 1));
   let safety = 0;
 
   while (state.pc <= clamped && !state.ended && safety < 5000) {
     safety++;
     if (state.choices && state.choices.length > 0) {
-      // Pick the branch closest to targetPc if targetPc falls inside a choice block
-      const matchingOpt = state.choices.reduce((best, opt) =>
-        opt.targetPc <= clamped && opt.targetPc >= best.targetPc ? opt : best
-      , state.choices[0]);
+      const matchingOpt = state.choices.reduce(
+        (best, opt) =>
+          opt.targetPc <= clamped && opt.targetPc >= best.targetPc ? opt : best,
+        state.choices[0]
+      );
+      history.push({
+        id: history.length + 1,
+        stepIndex: state.stepIndex,
+        pc: state.pc,
+        kind: 'choice',
+        chosenText: dialogueNodesToPlainText(matchingOpt.optionNodes, ctx),
+        snapshot: cloneStageState(state),
+      });
       state.pc = matchingOpt.targetPc;
       state.choices = null;
     }
     const res = advanceExecution(script, state, ctx, { skipWaits: true });
     state = res.state;
+    recordHistoryEntry(history, state, ctx);
   }
 
-  return state;
+  return { state, history };
+}
+
+/**
+ * Collect immediate assets needed to render the current StageState frame cleanly.
+ */
+export function collectActiveStateAssets(
+  script: ParsedScript,
+  state: StageState
+): Array<{ url: string; kind: 'image' | 'audio' }> {
+  const items: Array<{ url: string; kind: 'image' | 'audio' }> = [];
+  if (state.backgroundUrl) {
+    items.push({ url: state.backgroundUrl, kind: 'image' });
+  }
+  if (state.pictureFrameUrl) {
+    items.push({ url: state.pictureFrameUrl, kind: 'image' });
+  }
+  for (const c of Object.values(state.characters)) {
+    if (!c.visible || !c.assetUrl) continue;
+    items.push({ url: c.assetUrl, kind: 'image' });
+    if (c.assetType === 'chara' && c.charaGraphId && c.charaGraphId > 0) {
+      items.push({
+        url: getCharaFigureBaseUrl(script.region, c.charaGraphId),
+        kind: 'image',
+      });
+    }
+  }
+  if (state.bgm?.assetUrl) {
+    items.push({ url: state.bgm.assetUrl, kind: 'audio' });
+  }
+  return items;
 }
 
 /**

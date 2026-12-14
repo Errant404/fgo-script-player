@@ -57,6 +57,7 @@ export type ScriptCommand =
       code: string;
       imageName: string;
       assetUrl: string;
+      femaleAssetUrl?: string;
       variant: 'normal' | 'vertical' | 'horizontal';
     }
   | {

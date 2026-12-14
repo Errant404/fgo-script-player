@@ -138,17 +138,31 @@ class ResourceCacheManager {
     });
   }
 
-  enqueuePreload(items: Array<{ url: string; kind: 'image' | 'audio' }>) {
-    let added = 0;
+  resetPreloadQueue() {
+    this.preloadQueue = [];
+    this.stats.queued = 0;
+    this.emitStats();
+  }
+
+  enqueuePreload(
+    items: Array<{ url: string; kind: 'image' | 'audio' }>,
+    options?: { priority?: boolean }
+  ) {
+    const toAdd: Array<{ url: string; kind: 'image' | 'audio' }> = [];
     for (const item of items) {
       if (!item.url) continue;
       if (this.preloadedUrls.has(item.url) || this.failedUrls.has(item.url)) continue;
       if (this.preloadQueue.some((q) => q.url === item.url)) continue;
-      this.preloadQueue.push(item);
-      added++;
+      if (toAdd.some((q) => q.url === item.url)) continue;
+      toAdd.push(item);
     }
-    if (added > 0) {
-      this.stats.queued += added;
+    if (toAdd.length > 0) {
+      if (options?.priority) {
+        this.preloadQueue.unshift(...toAdd);
+      } else {
+        this.preloadQueue.push(...toAdd);
+      }
+      this.stats.queued += toAdd.length;
       this.emitStats();
       this.drainQueue();
     }
