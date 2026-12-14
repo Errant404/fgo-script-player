@@ -7,6 +7,7 @@ import {
   getCharaFigureBaseUrl,
 } from '../services/atlasApi';
 import { resourceCache } from '../services/cache';
+import { useCachedAssetUrl } from '../hooks/useCachedAssetUrl';
 
 interface CharacterSpriteProps {
   region: Region;
@@ -59,7 +60,9 @@ export function CharacterSprite({
     };
   }, [region, slot.assetType, charaGraphId]);
 
-  if (!slot.assetUrl) return null;
+  const cachedAssetUrl = useCachedAssetUrl(slot.assetUrl);
+
+  if (!slot.assetUrl || !cachedAssetUrl) return null;
 
   const filters: string[] = [];
   if (slot.filter === 'silhouette') {
@@ -95,7 +98,7 @@ export function CharacterSprite({
           filter: filterCss,
         }}
       >
-        <img src={slot.assetUrl} alt={slot.baseName} draggable={false} />
+        <img src={cachedAssetUrl} alt={slot.baseName} draggable={false} />
       </div>
     );
   }
@@ -115,7 +118,7 @@ export function CharacterSprite({
           transform: `scale(${slot.scale})`,
           transition: `opacity ${transitionDuration} ease, transform ${transitionDuration} ease`,
           filter: filterCss,
-          backgroundImage: `url("${slot.assetUrl}")`,
+          backgroundImage: `url("${cachedAssetUrl}")`,
           backgroundSize: 'cover',
           backgroundPosition: 'center',
         }}
@@ -138,7 +141,7 @@ export function CharacterSprite({
           filter: filterCss,
         }}
       >
-        <img src={slot.assetUrl} alt={slot.baseName} draggable={false} />
+        <img src={cachedAssetUrl} alt={slot.baseName} draggable={false} />
       </div>
     );
   }
@@ -194,7 +197,7 @@ export function CharacterSprite({
           top: svtScript.faceY,
           width: faceW,
           height: faceH,
-          backgroundImage: `url("${slot.assetUrl}")`,
+          backgroundImage: `url("${cachedAssetUrl}")`,
           backgroundPosition: `${-srcX}px ${-srcY}px`,
           backgroundSize: `${figureWidth}px auto`,
         }}
@@ -227,7 +230,7 @@ export function CharacterSprite({
         style={{
           width: figureWidth,
           height: bodyClipHeight,
-          backgroundImage: `url("${slot.assetUrl}")`,
+          backgroundImage: `url("${cachedAssetUrl}")`,
           backgroundPosition: '0 0',
           backgroundSize: `${figureWidth}px auto`,
         }}

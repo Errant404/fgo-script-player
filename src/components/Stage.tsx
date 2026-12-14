@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Region } from '../types/atlas';
 import type { StageState } from '../engine/types';
 import { CharacterSprite } from './CharacterSprite';
+import { useCachedAssetUrl } from '../hooks/useCachedAssetUrl';
 
 interface StageProps {
   region: Region;
@@ -59,6 +60,15 @@ export function Stage({
       ? state.backgroundUrl.replace('_1344_626.png', '.png')
       : state.backgroundUrl;
 
+  const handleBgError = useCallback(() => {
+    if (!bgFallback && state.backgroundUrl?.includes('_1344_626.png')) {
+      setBgFallback(true);
+    }
+  }, [bgFallback, state.backgroundUrl]);
+
+  const cachedBgUrl = useCachedAssetUrl(resolvedBgUrl, handleBgError);
+  const cachedPictureFrameUrl = useCachedAssetUrl(state.pictureFrameUrl);
+
   const cameraFilters: string[] = [];
   if (state.cameraFilter === 'gray') cameraFilters.push('grayscale(1)');
   if (state.blurAmount > 0) cameraFilters.push(`blur(${Math.min(state.blurAmount, 12)}px)`);
@@ -108,17 +118,13 @@ export function Stage({
           }}
         >
           {/* Background */}
-          {resolvedBgUrl && (
+          {cachedBgUrl && (
             <img
               className="stage-background"
-              src={resolvedBgUrl}
+              src={cachedBgUrl}
               alt=""
               draggable={false}
-              onError={() => {
-                if (!bgFallback && state.backgroundUrl?.includes('_1344_626.png')) {
-                  setBgFallback(true);
-                }
-              }}
+              onError={handleBgError}
             />
           )}
 
@@ -149,10 +155,10 @@ export function Stage({
         </div>
 
         {/* Picture Frame */}
-        {state.pictureFrameUrl && (
+        {cachedPictureFrameUrl && (
           <div
             className="stage-picture-frame"
-            style={{ backgroundImage: `url("${state.pictureFrameUrl}")` }}
+            style={{ backgroundImage: `url("${cachedPictureFrameUrl}")` }}
           />
         )}
 
