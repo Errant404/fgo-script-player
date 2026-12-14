@@ -166,6 +166,7 @@ export function App() {
         stepIndex: st.stepIndex,
         pc: st.pc,
         flags: st.flags,
+        choiceSelections: st.choiceSelections,
         updatedAt: Date.now(),
       };
       saveLastProgress(progress);
@@ -311,7 +312,11 @@ export function App() {
         // Check if we should resume from bookmark or explicit resumeStep
         const bookmark =
           sel.resumeStep !== undefined
-            ? { stepIndex: sel.resumeStep, flags: sel.resumeFlags ?? {} }
+            ? {
+                stepIndex: sel.resumeStep,
+                flags: sel.resumeFlags ?? {},
+                choiceSelections: sel.resumeChoices,
+              }
             : getScriptBookmark(sel.region, sel.scriptId);
 
         resourceCache.resetPreloadQueue();
@@ -321,7 +326,8 @@ export function App() {
             parsed,
             bookmark.stepIndex,
             bookmark.flags,
-            execCtx
+            execCtx,
+            bookmark.choiceSelections
           );
           historyIdRef.current = restoredHistory.length + 1;
           setStageState(restored);
@@ -387,6 +393,7 @@ export function App() {
       setHistory((prev) => [...prev, choiceEntry]);
 
       const nextState = cloneStageState(stageState);
+      nextState.choiceSelections[stageState.pc] = opt.targetPc;
       nextState.pc = opt.targetPc;
       nextState.choices = null;
       runNextStep(parsedScript, nextState, selection, false);

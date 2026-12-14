@@ -250,6 +250,7 @@ export interface StageState {
   activeEffects: string[];
   messageVisible: boolean;
   flags: Record<string, string>;
+  choiceSelections: Record<number, number>;
   dialogue: ActiveDialogue | null;
   choices: ParsedChoiceOption[] | null;
   movie: { movieName: string; movieUrl: string } | null;

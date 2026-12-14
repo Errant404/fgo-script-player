@@ -29,6 +29,7 @@ export interface SavedProgress {
   stepIndex: number;
   pc: number;
   flags: Record<string, string>;
+  choiceSelections?: Record<number, number>;
   updatedAt: number;
 }
 
@@ -80,6 +81,7 @@ export function saveLastProgress(progress: SavedProgress) {
       stepIndex: progress.stepIndex,
       pc: progress.pc,
       flags: progress.flags,
+      choiceSelections: progress.choiceSelections,
       updatedAt: progress.updatedAt,
     };
     // Keep at most 100 bookmarks
@@ -100,6 +102,7 @@ export interface ScriptBookmark {
   stepIndex: number;
   pc: number;
   flags: Record<string, string>;
+  choiceSelections?: Record<number, number>;
   updatedAt: number;
 }
 

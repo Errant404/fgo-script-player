@@ -58,6 +58,7 @@ export function createInitialStageState(): StageState {
     activeEffects: [],
     messageVisible: true,
     flags: {},
+    choiceSelections: {},
     dialogue: null,
     choices: null,
     movie: null,
@@ -706,7 +707,8 @@ export function fastForwardToStep(
   script: ParsedScript,
   targetStepIndex: number,
   savedFlags: Record<string, string>,
-  ctx: ExecutionContext
+  ctx: ExecutionContext,
+  savedChoices?: Record<number, number>
 ): FastForwardResult {
   let state = createInitialStageState();
   state.flags = { ...savedFlags };
@@ -716,7 +718,11 @@ export function fastForwardToStep(
   while (state.stepIndex < targetStepIndex && !state.ended && safety < 5000) {
     safety++;
     if (state.choices && state.choices.length > 0) {
-      const opt = state.choices[0];
+      const savedTarget = savedChoices?.[state.pc];
+      const opt =
+        (savedTarget !== undefined
+          ? state.choices.find((c) => c.targetPc === savedTarget)
+          : undefined) ?? state.choices[0];
       history.push({
         id: history.length + 1,
         stepIndex: state.stepIndex,
@@ -725,6 +731,7 @@ export function fastForwardToStep(
         chosenText: dialogueNodesToPlainText(opt.optionNodes, ctx),
         snapshot: cloneStageState(state),
       });
+      state.choiceSelections[state.pc] = opt.targetPc;
       state.pc = opt.targetPc;
       state.choices = null;
     }
@@ -766,6 +773,7 @@ export function fastForwardToPc(
         chosenText: dialogueNodesToPlainText(matchingOpt.optionNodes, ctx),
         snapshot: cloneStageState(state),
       });
+      state.choiceSelections[state.pc] = matchingOpt.targetPc;
       state.pc = matchingOpt.targetPc;
       state.choices = null;
     }
