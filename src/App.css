@@ -262,9 +262,23 @@
 
 .dialogue-body {
   font-size: calc(22px * var(--ui-scale));
-  line-height: 1.5;
+  line-height: 1.75;
   color: #f5f5f5;
   word-break: break-word;
+}
+
+ruby {
+  ruby-position: over;
+  ruby-align: center;
+}
+
+rt {
+  position: relative;
+  top: -0.2em;
+  font-size: 0.48em;
+  line-height: 1.15;
+  font-weight: 400;
+  letter-spacing: 0.04em;
 }
 
 .dialogue-inline-img {
@@ -311,6 +325,7 @@
 .choice-btn {
   padding: calc(13px * var(--ui-scale)) calc(18px * var(--ui-scale));
   font-size: calc(17px * var(--ui-scale));
+  line-height: 1.65;
   background: rgba(20, 26, 42, 0.92);
   border: 1px solid #6b84b4;
   border-radius: calc(5px * var(--ui-scale));
@@ -570,7 +585,7 @@
 
 .history-item-body {
   font-size: 14px;
-  line-height: 1.5;
+  line-height: 1.75;
 }
 
 /* Settings */
