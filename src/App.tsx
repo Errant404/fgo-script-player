@@ -741,14 +741,16 @@ export function App() {
       {/* Minimal footer status bar */}
       {!uiHidden && (
         <footer className="status-bar">
-          <span>
-            {t.step}: {stageState.stepIndex}
-            {parsedScript ? ` · PC ${stageState.pc}/${parsedScript.commands.length}` : ''}
-          </span>
-          <span>
-            {t.bufferStatus}: {bufferStats.loaded}
-            {bufferStats.queued > 0 ? ` (+${bufferStats.queued})` : ''}
-          </span>
+          <div className="status-bar-left">
+            <span>
+              {t.step}: {stageState.stepIndex}
+              {parsedScript ? ` · PC ${stageState.pc}/${parsedScript.commands.length}` : ''}
+            </span>
+            <span>
+              {t.bufferStatus}: {bufferStats.loaded}
+              {bufferStats.queued > 0 ? ` (+${bufferStats.queued})` : ''}
+            </span>
+          </div>
           <button
             type="button"
             className="link-btn"

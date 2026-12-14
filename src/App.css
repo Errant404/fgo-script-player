@@ -373,6 +373,12 @@ rt {
   border-top: 1px solid #2b2b2b;
 }
 
+.status-bar-left {
+  display: flex;
+  align-items: center;
+  gap: calc(14px * var(--bar-scale));
+}
+
 .link-btn {
   background: transparent;
   border: none;
