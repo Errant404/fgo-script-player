@@ -219,6 +219,7 @@ export type ScriptCommand =
     }
   | { type: 'CHOICES'; lineNumber: number; optionLineNumbers?: number[]; options: ParsedChoiceOption[] }
   | { type: 'END'; lineNumber: number }
+  | { type: 'NOOP'; lineNumber: number; name: string; args: string[] }
   | { type: 'UNPARSED'; lineNumber: number; raw: string; parameters: string[] };
 
 export interface ParsedScript {

@@ -211,14 +211,18 @@ async function main() {
       }
     }
 
-    // Runtime walkthrough check
+    // Runtime walkthrough check (rotates choice index on repeated visits to exit quiz/menu loops)
     try {
       let st = createInitialStageState();
+      const choiceVisitCount = new Map<number, number>();
       let guard = 0;
       while (!st.ended && guard < 1500) {
         guard++;
         if (st.choices && st.choices.length > 0) {
-          st.pc = st.choices[0].targetPc;
+          const visits = choiceVisitCount.get(st.pc) ?? 0;
+          choiceVisitCount.set(st.pc, visits + 1);
+          const pick = st.choices[visits % st.choices.length];
+          st.pc = pick.targetPc;
           st.choices = null;
         }
         const res = advanceExecution(parsed, st, execCtx, { skipWaits: true });

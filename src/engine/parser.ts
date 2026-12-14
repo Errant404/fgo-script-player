@@ -128,7 +128,7 @@ interface ParseContext {
   unparsedCount: number;
 }
 
-const KNOWN_INLINE_IGNORES = new Set(['k', 'q', 'page', 'c', 'g', 't', 'l', 'clear', 'wait', 'wt']);
+const KNOWN_INLINE_IGNORES = new Set(['k', 'q', 'page', 'c', 'g', 't', 'l', 'clear', 'wait', 'wt', 'twt']);
 
 function parseDialogueContent(
   raw: string,
@@ -1247,6 +1247,60 @@ function parseBracketCommand(
     case 'end':
       return { type: 'END', lineNumber };
 
+    case 'skip':
+    case 'clear':
+    case 'enableWaitLoadAssetWhenResume':
+    case 's':
+    case 'speed':
+    case 'backCameraColor':
+    case 'tapSkip':
+    case 'input':
+    case 'backlogStart':
+    case 'backlogEnd':
+    case 'turnPageOn':
+    case 'turnPageOff':
+    case 'messageSpeedForcedNormal':
+    case 'messageChange':
+    case 'messageAlign':
+    case 'autoAndBackLog':
+    case 'selectionUse':
+    case 'selectionCentering':
+    case 'talkNameBack':
+    case 'capture':
+    case 'captureRelease':
+    case 'useSimpleMeshFigure':
+    case 'questMessageOverwrite':
+    case 'spriteMaskSet':
+    case 'spriteMaskOff':
+    case 'interruption':
+    case 'warEffectOff':
+    case 'warEffectPiece':
+    case 'warCharaFadein':
+    case 'warBoardTalkScreen':
+    case 'warMoveCameraPiece':
+    case 'warMoveCameraPos':
+    case 'warEventScript':
+    case 'fsmObjSet':
+    case 'fsmObjSetState':
+    case 'fsmObjLayer':
+    case 'fsmObjDestroy':
+    case 'fsmObjSetFloat':
+    case 'fsmObjSetString':
+    case 'fsmObjSendEvent':
+    case 'insertionAnimationSet':
+    case 'insertionAnimationSetFSSideL':
+    case 'insertionAnimationSetFSSideR':
+    case 'insertionAnimationStart':
+    case 'insertionAnimationEnd':
+    case 'advSet':
+    case 'advSoundSet':
+    case 'advPrepare':
+    case 'advPlayAnimator':
+    case 'advActorShow':
+    case 'advActorHide':
+    case 'advRelease':
+      return { type: 'NOOP', lineNumber, name: cmd, args: params.slice(1) };
+
     default:
       ctx.unparsedCount++;
       return { type: 'UNPARSED', lineNumber, raw, parameters: params };
@@ -1495,7 +1549,7 @@ export function parseScript(region: Region, scriptId: string, rawScript: string)
         continue;
       }
 
-      // Also handle narration lines that start with a color/ruby/line/font/gender tag even without ＠
+      // Also handle narration lines that start with a color/ruby/line/font/gender/image/servantName tag even without ＠
       if (
         !inDialogue &&
         (/^[0-9a-fA-F]{6}$/.test(head) ||
@@ -1503,6 +1557,7 @@ export function parseScript(region: Region, scriptId: string, rawScript: string)
           line.startsWith('[&') ||
           head === '%1' ||
           head === 'line' ||
+          /^line\d/.test(head) ||
           head === 'f' ||
           head === 'font' ||
           head === 'fontSize' ||
@@ -1527,12 +1582,18 @@ export function parseScript(region: Region, scriptId: string, rawScript: string)
           head === 'sr' ||
           head === 'csr' ||
           head === '-' ||
+          head === 's' ||
+          head === 'speed' ||
           head === 'line' ||
+          /^line\d/.test(head) ||
           head === '%1' ||
           head === 'f' ||
           head === 'font' ||
           head === 'fontSize' ||
           head === 'align' ||
+          head === 'image' ||
+          head === 'i' ||
+          head === 'servantName' ||
           line.startsWith('[#') ||
           line.startsWith('[&')
         ) {

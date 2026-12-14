@@ -703,6 +703,7 @@ function applySingleCommand(
       state.movie = null;
       return { stop: true };
 
+    case 'NOOP':
     case 'UNPARSED':
     default:
       return {};
