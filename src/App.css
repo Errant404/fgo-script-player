@@ -1,4 +1,8 @@
 .app-shell {
+  --stage-scale: 1;
+  --ui-scale: 1;
+  --bar-scale: 1;
+  position: relative;
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -6,13 +10,24 @@
   overflow: hidden;
 }
 
+.app-shell.force-landscape {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  width: 100dvh;
+  height: 100dvw;
+  transform: translate(-50%, -50%) rotate(90deg);
+  transform-origin: center center;
+}
+
 /* Top bar */
 .top-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 6px 8px;
+  gap: calc(6px * var(--bar-scale));
+  padding: calc(5px * var(--bar-scale)) calc(8px * var(--bar-scale));
+  font-size: calc(13px * var(--bar-scale));
   background: #1a1a1a;
   border-bottom: 1px solid #333;
   flex-wrap: wrap;
@@ -23,14 +38,14 @@
 .top-bar-right {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: calc(6px * var(--bar-scale));
   flex-wrap: wrap;
 }
 
 .current-script-label {
-  font-size: 12px;
+  font-size: 0.9em;
   color: #aaa;
-  max-width: 240px;
+  max-width: 28vw;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -210,18 +225,18 @@
   padding: 8px;
 }
 
-/* Dialogue & Choices */
+/* Dialogue & Choices — scaled proportionally with the stage */
 .dialogue-panel {
   position: absolute;
   left: 50%;
-  bottom: 10px;
+  bottom: calc(14px * var(--ui-scale));
   transform: translateX(-50%);
-  width: min(94%, 880px);
-  min-height: 112px;
-  padding: 10px 14px;
+  width: min(92%, calc(880px * var(--ui-scale)));
+  min-height: calc(116px * var(--ui-scale));
+  padding: calc(12px * var(--ui-scale)) calc(18px * var(--ui-scale));
   background: rgba(12, 14, 22, 0.86);
   border: 1px solid #4a5568;
-  border-radius: 6px;
+  border-radius: calc(6px * var(--ui-scale));
   z-index: 20;
   cursor: pointer;
 }
@@ -230,23 +245,23 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: 22px;
-  margin-bottom: 4px;
+  min-height: calc(22px * var(--ui-scale));
+  margin-bottom: calc(4px * var(--ui-scale));
 }
 
 .dialogue-speaker {
   font-weight: 700;
-  font-size: 15px;
+  font-size: calc(16px * var(--ui-scale));
   color: #f0d080;
 }
 
 .dialogue-voice-btn {
-  font-size: 12px;
-  padding: 2px 6px;
+  font-size: calc(12px * var(--ui-scale));
+  padding: calc(2px * var(--ui-scale)) calc(8px * var(--ui-scale));
 }
 
 .dialogue-body {
-  font-size: 16px;
+  font-size: calc(18px * var(--ui-scale));
   line-height: 1.55;
   color: #f5f5f5;
   word-break: break-word;
@@ -255,13 +270,6 @@
 .dialogue-inline-img {
   height: 1.3em;
   vertical-align: middle;
-}
-
-.dialogue-footer-hint {
-  margin-top: 6px;
-  text-align: right;
-  font-size: 11px;
-  color: #888;
 }
 
 .dialogue-touch-hint {
@@ -276,14 +284,16 @@
 }
 
 .dialogue-ended-title {
-  margin-bottom: 10px;
+  margin-bottom: calc(10px * var(--ui-scale));
+  font-size: calc(17px * var(--ui-scale));
   font-weight: 600;
 }
 
 .dialogue-ended-actions {
   display: flex;
   justify-content: center;
-  gap: 10px;
+  gap: calc(10px * var(--ui-scale));
+  font-size: calc(15px * var(--ui-scale));
 }
 
 .choices-panel {
@@ -291,18 +301,19 @@
   left: 50%;
   top: 50%;
   transform: translate(-50%, -50%);
-  width: min(90%, 560px);
+  width: min(86%, calc(600px * var(--ui-scale)));
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: calc(12px * var(--ui-scale));
   z-index: 25;
 }
 
 .choice-btn {
-  padding: 12px 16px;
-  font-size: 15px;
+  padding: calc(13px * var(--ui-scale)) calc(18px * var(--ui-scale));
+  font-size: calc(17px * var(--ui-scale));
   background: rgba(20, 26, 42, 0.92);
   border: 1px solid #6b84b4;
+  border-radius: calc(5px * var(--ui-scale));
   text-align: center;
 }
 
@@ -324,8 +335,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 3px 10px;
-  font-size: 12px;
+  padding: calc(3px * var(--bar-scale)) calc(10px * var(--bar-scale));
+  font-size: calc(12px * var(--bar-scale));
   color: #999;
   background: #161616;
   border-top: 1px solid #2b2b2b;
@@ -336,7 +347,7 @@
   border: none;
   color: #88aadd;
   padding: 0 4px;
-  font-size: 12px;
+  font-size: 1em;
 }
 
 .debug-strip {
@@ -365,9 +376,9 @@
   z-index: 45;
 }
 
-/* Modals (Chapter Selector, History, Settings) */
+/* Modals (Chapter Selector, History, Settings) — absolute inside app-shell so forced landscape rotates them too */
 .modal-backdrop {
-  position: fixed;
+  position: absolute;
   inset: 0;
   background: rgba(0, 0, 0, 0.72);
   display: flex;
@@ -378,8 +389,9 @@
 }
 
 .modal-panel {
-  width: min(100%, 760px);
-  max-height: 90dvh;
+  width: min(100%, calc(760px * var(--bar-scale)));
+  max-height: 92%;
+  font-size: calc(14px * var(--bar-scale));
   background: #1a1a1a;
   border: 1px solid #3a3a3a;
   border-radius: 6px;
@@ -589,39 +601,35 @@
   padding-top: 6px;
 }
 
-/* Mobile adjustments */
-@media (max-width: 640px) {
+/* Compact bar on short landscape screens (mobile landscape & forced landscape) */
+.app-shell.force-landscape .top-bar,
+.app-shell.force-landscape .status-bar {
+  padding-top: 3px;
+  padding-bottom: 3px;
+}
+
+.app-shell.force-landscape .current-script-label {
+  display: none;
+}
+
+@media (max-height: 480px) {
   .top-bar {
-    padding: 4px 6px;
+    padding: 3px 6px;
     gap: 4px;
+    font-size: 12px;
   }
 
   .top-bar button,
   .top-bar select {
-    padding: 4px 6px;
-    font-size: 12px;
+    padding: 2px 6px;
+  }
+
+  .status-bar {
+    padding: 2px 8px;
+    font-size: 11px;
   }
 
   .current-script-label {
     display: none;
-  }
-
-  .dialogue-panel {
-    position: relative;
-    left: auto;
-    bottom: auto;
-    transform: none;
-    width: 100%;
-    border-radius: 0;
-    border-left: none;
-    border-right: none;
-    border-bottom: none;
-    min-height: 120px;
-    max-height: 42dvh;
-    overflow-y: auto;
-  }
-
-  .dialogue-body {
-    font-size: 14px;
   }
 }

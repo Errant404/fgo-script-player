@@ -212,7 +212,6 @@ export function DialogueBox({
       <div className="dialogue-body" style={{ textAlign }}>
         {renderDialogueNodes(dialogue.nodes, ctx, 'body')}
       </div>
-      <div className="dialogue-footer-hint">{labels.tapToContinue}</div>
     </div>
   );
 }

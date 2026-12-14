@@ -8,6 +8,7 @@ interface StageProps {
   state: StageState;
   onStageClick: () => void;
   onSkipMovie: () => void;
+  onScaleChange?: (scale: number, logicalWidth: number) => void;
   skipMovieLabel: string;
   movieNoteLabel: string;
 }
@@ -19,6 +20,7 @@ export function Stage({
   state,
   onStageClick,
   onSkipMovie,
+  onScaleChange,
   skipMovieLabel,
   movieNoteLabel,
 }: StageProps) {
@@ -31,18 +33,20 @@ export function Stage({
     const el = containerRef.current;
     if (!el) return;
     const updateScale = () => {
-      const rect = el.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0) {
-        const sx = rect.width / logicalWidth;
-        const sy = rect.height / LOGICAL_HEIGHT;
-        setScale(Math.min(sx, sy));
+      // Use clientWidth/clientHeight (layout dimensions) so CSS rotate(90deg) forced landscape works accurately
+      const w = el.clientWidth;
+      const h = el.clientHeight;
+      if (w > 0 && h > 0) {
+        const nextScale = Math.min(w / logicalWidth, h / LOGICAL_HEIGHT);
+        setScale(nextScale);
+        onScaleChange?.(nextScale, logicalWidth);
       }
     };
     updateScale();
     const ro = new ResizeObserver(updateScale);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [logicalWidth]);
+  }, [logicalWidth, onScaleChange]);
 
   const [bgFallback, setBgFallback] = useState(false);
 

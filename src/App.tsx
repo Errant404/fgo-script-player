@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react';
 import { REGIONS, type Region } from './types/atlas';
 import { getMessages, REGION_LABELS } from './i18n';
 import { fetchScriptText, fetchSvtScripts } from './services/atlasApi';
@@ -64,6 +71,30 @@ export function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [showDebug, setShowDebug] = useState(false);
   const [uiHidden, setUiHidden] = useState(false);
+  const [stageScale, setStageScale] = useState(1);
+  const [forceLandscape, setForceLandscape] = useState(false);
+
+  // Detect phone/mobile portrait and force landscape rotation
+  useEffect(() => {
+    const checkOrientation = () => {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const isCoarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+      const isSmallPortrait = h > w && (Math.min(w, h) <= 640 || (isCoarse && w <= 900));
+      setForceLandscape(isSmallPortrait);
+    };
+    checkOrientation();
+    window.addEventListener('resize', checkOrientation);
+    window.addEventListener('orientationchange', checkOrientation);
+    return () => {
+      window.removeEventListener('resize', checkOrientation);
+      window.removeEventListener('orientationchange', checkOrientation);
+    };
+  }, []);
+
+  const handleStageScaleChange = useCallback((scale: number) => {
+    setStageScale(scale);
+  }, []);
 
   const waitTimerRef = useRef<number | null>(null);
   const autoTimerRef = useRef<number | null>(null);
@@ -448,8 +479,21 @@ export function App() {
     }
   };
 
+  const shellStyle = useMemo(() => {
+    const uiScale = Math.min(2.4, Math.max(0.7, stageScale));
+    const barScale = Math.min(1.45, Math.max(0.85, stageScale * 0.85));
+    return {
+      '--stage-scale': String(stageScale),
+      '--ui-scale': String(uiScale),
+      '--bar-scale': String(barScale),
+    } as CSSProperties;
+  }, [stageScale]);
+
   return (
-    <div className="app-shell">
+    <div
+      className={`app-shell ${forceLandscape ? 'force-landscape' : ''}`}
+      style={shellStyle}
+    >
       {/* Top minimal toolbar */}
       {!uiHidden && (
         <header className="top-bar">
@@ -538,6 +582,7 @@ export function App() {
           state={stageState}
           onStageClick={handleAdvance}
           onSkipMovie={handleSkipMovie}
+          onScaleChange={handleStageScaleChange}
           skipMovieLabel={t.skipMovie}
           movieNoteLabel={t.movieNote}
         />
