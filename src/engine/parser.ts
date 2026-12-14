@@ -890,11 +890,18 @@ function parseBracketCommand(
       const isSubCameraLayer =
         params[2] === 'sub' ||
         params.some((p) => p.startsWith('#'));
+      const isNormalLayer = params[2] === 'normal';
+      const subTarget = isSubCameraLayer
+        ? (params.find((p) => p.startsWith('#')) ?? 'sub')
+        : isNormalLayer
+          ? ''
+          : undefined;
       return {
         type: 'CHARA_LAYER',
         lineNumber,
-        parentCode: !isSubCameraLayer && params[2] ? params[1] : undefined,
-        childCode: isSubCameraLayer ? (params[1] ?? '') : (params[2] ?? params[1] ?? ''),
+        parentCode: !isSubCameraLayer && !isNormalLayer && params[2] ? params[1] : undefined,
+        childCode: isSubCameraLayer || isNormalLayer ? (params[1] ?? '') : (params[2] ?? params[1] ?? ''),
+        subCameraLayer: subTarget,
         gap: isSubCameraLayer
           ? {
               level: 'unimplemented',

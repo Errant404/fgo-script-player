@@ -402,7 +402,11 @@ function applySingleCommand(
 
     case 'CHARA_LAYER': {
       const slot = getOrCreateSlot(state.characters, cmd.childCode);
-      slot.layerParent = cmd.parentCode;
+      if (cmd.subCameraLayer !== undefined) {
+        slot.subCameraLayer = cmd.subCameraLayer || undefined;
+      } else {
+        slot.layerParent = cmd.parentCode;
+      }
       return {};
     }
 

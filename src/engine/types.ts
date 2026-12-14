@@ -171,7 +171,13 @@ export type ScriptCommandPayload =
       position?: ScriptPosition;
       face?: number;
     }
-  | { type: 'CHARA_LAYER'; lineNumber: number; childCode: string; parentCode?: string }
+  | {
+      type: 'CHARA_LAYER';
+      lineNumber: number;
+      childCode: string;
+      parentCode?: string;
+      subCameraLayer?: string;
+    }
   | { type: 'CHARA_SPECIAL_EFFECT'; lineNumber: number; code: string; effect: string; durationSec: number }
   | { type: 'CHARA_CUT_IN'; lineNumber: number; code: string; effect: string; durationSec: number; pause: boolean }
   | { type: 'CHARA_EFFECT'; lineNumber: number; code: string; effect: string; stop?: boolean }
@@ -268,6 +274,7 @@ export interface CharacterSlotState {
   shakeNonce: number;
   specialEffect?: { name: string; durationSec: number; nonce: number };
   layerParent?: string;
+  subCameraLayer?: string;
   activeEffects: string[];
 }
 

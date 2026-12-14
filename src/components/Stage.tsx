@@ -75,7 +75,9 @@ export function Stage({
 
   const hasSepia = state.activeEffects.some((e) => e.includes('sepia'));
 
-  const characterList = Object.values(state.characters).map((slot) => {
+  const characterList = Object.values(state.characters)
+    .filter((slot) => !slot.subCameraLayer)
+    .map((slot) => {
     if (slot.layerParent && state.characters[slot.layerParent]) {
       const parent = state.characters[slot.layerParent];
       return {
