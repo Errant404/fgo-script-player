@@ -6,6 +6,25 @@ import {
   getCachedSvtScript,
   getCharaFigureBaseUrl,
 } from '../services/atlasApi';
+import {
+  CHARA_FACE_DEFAULT_SIZE,
+  CHARA_FACE_PAGE_SIZE,
+  CHARA_FIGURE_DEFAULT_SIZE,
+  DIMMED_CHARACTER_BRIGHTNESS,
+  EQUIP_DEFAULT_TOP,
+  EQUIP_DISPLAY_WIDTH,
+  FILTER_TRANSITION_SEC,
+  MAX_TRANSITION_DURATION_SEC,
+  SCENE_SET_CENTER_Y,
+  SCENE_TEXTURE_HEIGHT,
+  SCENE_VERTICAL_BLEED_OFFSET,
+  SLOT_Z_INDEX_BASE,
+  SLOT_Z_INDEX_DEPTH_STEP,
+  SLOT_Z_INDEX_EQUIP_OFFSET,
+  SLOT_Z_INDEX_IMAGE_OFFSET,
+  SLOT_Z_INDEX_TALKING_BOOST,
+  STAGE_CENTER_Y,
+} from '../engine/constants';
 import { resourceCache } from '../services/cache';
 import { useCachedAssetUrl } from '../hooks/useCachedAssetUrl';
 
@@ -31,8 +50,8 @@ export function CharacterSprite({
     charaGraphId ? getCachedSvtScript(region, charaGraphId) : undefined
   );
   const [baseDims, setBaseDims] = useState<{ width: number; height: number }>({
-    width: 1024,
-    height: 1024,
+    width: CHARA_FIGURE_DEFAULT_SIZE,
+    height: CHARA_FIGURE_DEFAULT_SIZE,
   });
 
   useEffect(() => {
@@ -68,31 +87,33 @@ export function CharacterSprite({
   if (slot.filter === 'silhouette') {
     filters.push('brightness(0)');
   } else if (dimmed) {
-    filters.push('brightness(0.62)');
+    filters.push(`brightness(${DIMMED_CHARACTER_BRIGHTNESS})`);
   }
   if (cameraFilter === 'gray') {
     filters.push('grayscale(1)');
   }
   const filterCss = filters.length > 0 ? filters.join(' ') : 'none';
 
-  const zIndex = 10 + Math.round(slot.depth * 10) + (isTalking ? 2 : 0);
+  const zIndex =
+    SLOT_Z_INDEX_BASE +
+    Math.round(slot.depth * SLOT_Z_INDEX_DEPTH_STEP) +
+    (isTalking ? SLOT_Z_INDEX_TALKING_BOOST : 0);
   const opacity = slot.visible ? slot.alpha : 0;
-  const transitionDuration = `${Math.max(0, Math.min(slot.transitionSec, 20))}s`;
+  const transitionDuration = `${Math.max(0, Math.min(slot.transitionSec, MAX_TRANSITION_DURATION_SEC))}s`;
 
   // Handle Equip (Craft Essence / CharaGraph)
   if (slot.assetType === 'equip') {
-    const equipWidth = 280;
-    const left = (stageWidth - equipWidth) / 2 + slot.x;
-    const top = 60 - slot.y;
+    const left = (stageWidth - EQUIP_DISPLAY_WIDTH) / 2 + slot.x;
+    const top = EQUIP_DEFAULT_TOP - slot.y;
     return (
       <div
         className="stage-slot stage-slot-equip"
         style={{
           left,
           top,
-          width: equipWidth,
+          width: EQUIP_DISPLAY_WIDTH,
           opacity,
-          zIndex: zIndex + 20,
+          zIndex: zIndex + SLOT_Z_INDEX_EQUIP_OFFSET,
           transform: `scale(${slot.scale}) rotate(${slot.rotation}deg)`,
           transition: `opacity ${transitionDuration} ease, left ${transitionDuration} ease, top ${transitionDuration} ease, transform ${transitionDuration} ease`,
           filter: filterCss,
@@ -103,16 +124,17 @@ export function CharacterSprite({
     );
   }
 
-  // Handle SceneSet (background used as slot; Unity pivot is bottom-center with y=-200 baseline)
+  // Handle SceneSet (background used as slot; Unity pivot is bottom-center with SCENE_SET_CENTER_Y baseline)
   if (slot.assetType === 'scene') {
+    const top = SCENE_VERTICAL_BLEED_OFFSET - (slot.y - SCENE_SET_CENTER_Y);
     return (
       <div
         className="stage-slot stage-slot-scene"
         style={{
           left: slot.x,
-          top: -225 - slot.y,
+          top,
           width: stageWidth,
-          height: 626,
+          height: SCENE_TEXTURE_HEIGHT,
           opacity,
           zIndex: Math.max(1, zIndex),
           transformOrigin: 'center bottom',
@@ -134,9 +156,9 @@ export function CharacterSprite({
         className="stage-slot stage-slot-image"
         style={{
           left: stageWidth / 2 + slot.x,
-          top: 288 - slot.y,
+          top: STAGE_CENTER_Y - slot.y,
           opacity,
-          zIndex: zIndex + 15,
+          zIndex: zIndex + SLOT_Z_INDEX_IMAGE_OFFSET,
           transform: `translate(-50%, -50%) scale(${slot.scale * (slot.flipX ? -1 : 1)}, ${slot.scale}) rotate(${slot.rotation}deg)`,
           transition: `opacity ${transitionDuration} ease, left ${transitionDuration} ease, top ${transitionDuration} ease, transform ${transitionDuration} ease`,
           filter: filterCss,
@@ -154,21 +176,19 @@ export function CharacterSprite({
   const offsetY = svtScript?.offsetY ?? 0;
   const svtScale = svtScript?.scale ?? 1;
 
-  const defaultFaceSize = 256;
-  const defaultFigureHeight = 1024;
   const faceW =
     svtScript?.extendData?.faceSizeRect?.[0] ??
     svtScript?.extendData?.faceSize ??
-    defaultFaceSize;
+    CHARA_FACE_DEFAULT_SIZE;
   const faceH =
     svtScript?.extendData?.faceSizeRect?.[1] ??
     svtScript?.extendData?.faceSize ??
-    defaultFaceSize;
+    CHARA_FACE_DEFAULT_SIZE;
 
-  // Clip body height to 768 when bottom 256px of 1024x1024 base contains the first face row
+  // Clip body height when bottom face row is packed inside the default 1024x1024 base sheet
   const bodyClipHeight =
-    faceH === defaultFaceSize && figureHeight === defaultFigureHeight
-      ? defaultFigureHeight - defaultFaceSize
+    faceH === CHARA_FACE_DEFAULT_SIZE && figureHeight === CHARA_FIGURE_DEFAULT_SIZE
+      ? CHARA_FIGURE_DEFAULT_SIZE - CHARA_FACE_DEFAULT_SIZE
       : figureHeight;
 
   const left = (stageWidth - figureWidth) / 2 + offsetX + slot.x;
@@ -177,18 +197,16 @@ export function CharacterSprite({
   let faceNode = null;
   if (slot.face > 0 && svtScript) {
     const faceIdx = slot.face - 1;
-    const facePageW = 1024;
-    const facePageH = 1024;
-    const perRow = Math.max(1, Math.floor(facePageW / faceW));
+    const perRow = Math.max(1, Math.floor(CHARA_FACE_PAGE_SIZE / faceW));
     const col = faceIdx % perRow;
     const row = Math.floor(faceIdx / perRow);
     const page = Math.floor(row / perRow);
     const rowInPage = row % perRow;
     const srcX = col * faceW;
     const srcY =
-      faceH === defaultFaceSize && figureHeight === defaultFigureHeight
-        ? defaultFigureHeight - defaultFaceSize + defaultFaceSize * row
-        : figureHeight + facePageH * page + rowInPage * faceH;
+      faceH === CHARA_FACE_DEFAULT_SIZE && figureHeight === CHARA_FIGURE_DEFAULT_SIZE
+        ? CHARA_FIGURE_DEFAULT_SIZE - CHARA_FACE_DEFAULT_SIZE + CHARA_FACE_DEFAULT_SIZE * row
+        : figureHeight + CHARA_FACE_PAGE_SIZE * page + rowInPage * faceH;
 
     faceNode = (
       <div
@@ -220,9 +238,9 @@ export function CharacterSprite({
         height: bodyClipHeight,
         opacity,
         zIndex,
-        transformOrigin: 'center 288px',
+        transformOrigin: `center ${STAGE_CENTER_Y}px`,
         transform: `scale(${scaleX}, ${totalScale}) rotate(${slot.rotation}deg)`,
-        transition: `opacity ${transitionDuration} ease, left ${transitionDuration} ease, top ${transitionDuration} ease, transform ${transitionDuration} ease, filter 0.15s ease`,
+        transition: `opacity ${transitionDuration} ease, left ${transitionDuration} ease, top ${transitionDuration} ease, transform ${transitionDuration} ease, filter ${FILTER_TRANSITION_SEC}s ease`,
         filter: filterCss,
       }}
     >

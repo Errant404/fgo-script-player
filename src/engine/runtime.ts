@@ -1,4 +1,15 @@
 import { getCharaFigureBaseUrl } from '../services/atlasApi';
+import {
+  COMM_CHARA_ALPHA,
+  COMM_CHARA_DEPTH,
+  COMM_CHARA_TRANSITION_SEC,
+  COMM_CHARA_VERTICAL_OFFSET,
+  EQUIP_DEFAULT_DEPTH,
+  FS_SIDE_OFFSET_X,
+  MAX_EXECUTION_STEPS,
+  MAX_WAIT_MS,
+  SCENE_SET_DEFAULT_DEPTH,
+} from './constants';
 import type {
   CharacterSlotState,
   DialogueNode,
@@ -108,8 +119,8 @@ function getOrCreateSlot(
 }
 
 function applyFsOffset(x: number, fsOffset?: 'left' | 'right'): number {
-  if (fsOffset === 'left') return x - 150;
-  if (fsOffset === 'right') return x + 150;
+  if (fsOffset === 'left') return x - FS_SIDE_OFFSET_X;
+  if (fsOffset === 'right') return x + FS_SIDE_OFFSET_X;
   return x;
 }
 
@@ -208,7 +219,7 @@ function applySingleCommand(
         x: 0,
         y: 0,
         scale: 1,
-        depth: 10,
+        depth: EQUIP_DEFAULT_DEPTH,
         filter: 'normal',
         flipX: false,
         rotation: 0,
@@ -230,7 +241,7 @@ function applySingleCommand(
         x: 0,
         y: 0,
         scale: 1,
-        depth: -5,
+        depth: SCENE_SET_DEFAULT_DEPTH,
         filter: 'normal',
         flipX: false,
         rotation: 0,
@@ -384,15 +395,15 @@ function applySingleCommand(
           baseName: 'Communication',
           face: cmd.face ?? 0,
           visible: true,
-          alpha: 0.9,
+          alpha: COMM_CHARA_ALPHA,
           x: cmd.position?.x ?? 0,
-          y: (cmd.position?.y ?? 0) - 140,
+          y: (cmd.position?.y ?? 0) + COMM_CHARA_VERTICAL_OFFSET,
           scale: 1,
-          depth: 15,
+          depth: COMM_CHARA_DEPTH,
           filter: 'normal',
           flipX: false,
           rotation: 0,
-          transitionSec: 0.2,
+          transitionSec: COMM_CHARA_TRANSITION_SEC,
           shakeNonce: 0,
           activeEffects: ['communication'],
         };
@@ -596,7 +607,7 @@ function applySingleCommand(
         return { stop: true };
       }
       if (cmd.kind === 'time' || cmd.kind === 'fade') {
-        const ms = Math.min(Math.max(0, Math.round(cmd.durationSec * 1000)), 2500);
+        const ms = Math.min(Math.max(0, Math.round(cmd.durationSec * 1000)), MAX_WAIT_MS);
         if (ms > 0) return { waitMs: ms };
       }
       return {};
@@ -733,9 +744,8 @@ export function advanceExecution(
   const audioEffects: AudioSideEffect[] = [];
 
   let guard = 0;
-  const MAX_STEPS = 4000;
 
-  while (state.pc < script.commands.length && guard < MAX_STEPS) {
+  while (state.pc < script.commands.length && guard < MAX_EXECUTION_STEPS) {
     guard++;
     const cmd = script.commands[state.pc];
     const outcome = applySingleCommand(cmd, state, script, ctx, audioEffects);

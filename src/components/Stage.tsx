@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Region } from '../types/atlas';
 import type { StageState } from '../engine/types';
+import {
+  MAX_BLUR_PX,
+  SLOT_CHILD_DEPTH_OFFSET,
+  STAGE_HEIGHT,
+  STAGE_WIDTH_FULLSCREEN,
+  STAGE_WIDTH_STANDARD,
+} from '../engine/constants';
 import { CharacterSprite } from './CharacterSprite';
 import { useCachedAssetUrl } from '../hooks/useCachedAssetUrl';
 
@@ -14,8 +21,6 @@ interface StageProps {
   movieNoteLabel: string;
 }
 
-const LOGICAL_HEIGHT = 576;
-
 export function Stage({
   region,
   state,
@@ -28,7 +33,7 @@ export function Stage({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [scale, setScale] = useState(1);
 
-  const logicalWidth = state.fullScreen ? 1344 : 1024;
+  const logicalWidth = state.fullScreen ? STAGE_WIDTH_FULLSCREEN : STAGE_WIDTH_STANDARD;
 
   useEffect(() => {
     const el = containerRef.current;
@@ -38,7 +43,7 @@ export function Stage({
       const w = el.clientWidth;
       const h = el.clientHeight;
       if (w > 0 && h > 0) {
-        const nextScale = Math.min(w / logicalWidth, h / LOGICAL_HEIGHT);
+        const nextScale = Math.min(w / logicalWidth, h / STAGE_HEIGHT);
         setScale(nextScale);
         onScaleChange?.(nextScale, logicalWidth);
       }
@@ -71,7 +76,7 @@ export function Stage({
 
   const cameraFilters: string[] = [];
   if (state.cameraFilter === 'gray') cameraFilters.push('grayscale(1)');
-  if (state.blurAmount > 0) cameraFilters.push(`blur(${Math.min(state.blurAmount, 12)}px)`);
+  if (state.blurAmount > 0) cameraFilters.push(`blur(${Math.min(state.blurAmount, MAX_BLUR_PX)}px)`);
 
   const hasSepia = state.activeEffects.some((e) => e.includes('sepia'));
 
@@ -86,7 +91,7 @@ export function Stage({
         y: parent.y + slot.y,
         visible: slot.visible && parent.visible,
         alpha: slot.alpha * parent.alpha,
-        depth: parent.depth + 0.1,
+        depth: parent.depth + SLOT_CHILD_DEPTH_OFFSET,
       };
     }
     return slot;
@@ -104,7 +109,7 @@ export function Stage({
         key={state.shakeNonce > 0 ? `stage-${state.shakeNonce}` : 'stage'}
         style={{
           width: logicalWidth,
-          height: LOGICAL_HEIGHT,
+          height: STAGE_HEIGHT,
           transform: `scale(${scale})`,
         }}
       >
@@ -113,7 +118,7 @@ export function Stage({
           className="stage-camera"
           style={{
             width: logicalWidth,
-            height: LOGICAL_HEIGHT,
+            height: STAGE_HEIGHT,
             transform: `translate(${-state.camera.x}px, ${state.camera.y}px) scale(${state.camera.scale})`,
             transition: `transform ${state.camera.durationSec}s ease`,
             filter: cameraFilters.length > 0 ? cameraFilters.join(' ') : 'none',
