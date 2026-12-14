@@ -281,9 +281,7 @@ function parseDialogueContent(
 
       // Otherwise treat as inline bracket command (e.g. [se ...], [charaFace ...], [shake ...], [voice ...])
       const inlineCmd = parseBracketCommand(params, token, lineNumber, ctx);
-      if (inlineCmd.type !== 'UNPARSED') {
-        inlineCommandsOut.push(inlineCmd);
-      }
+      inlineCommandsOut.push(inlineCmd);
     }
     return subNodes;
   };
@@ -355,25 +353,43 @@ function parseBracketCommand(
 
     case 'scene': {
       const bgId = params[1] ?? '';
+      const crossFadeSec = params[3] !== undefined ? parseNum(params[3], 0) : undefined;
       return {
         type: 'SCENE',
         lineNumber,
         bgId,
         assetUrl: getBackgroundAssetUrl(ctx.region, bgId, ctx.enableFullScreen),
-        crossFadeSec: params[3] !== undefined ? parseNum(params[3], 0) : undefined,
+        crossFadeSec,
+        gap:
+          crossFadeSec && crossFadeSec > 0
+            ? {
+                level: 'degraded',
+                name: `${cmd}:crossFade`,
+                reason: 'Switches background immediately (no cross-fade blend)',
+              }
+            : undefined,
       };
     }
 
     case 'masterScene': {
       const maleBg = params[1] ?? '';
       const femaleBg = params[2] ?? maleBg;
+      const crossFadeSec = params[3] !== undefined ? parseNum(params[3], 0) : undefined;
       return {
         type: 'SCENE',
         lineNumber,
         bgId: maleBg,
         assetUrl: getBackgroundAssetUrl(ctx.region, maleBg, ctx.enableFullScreen),
         femaleAssetUrl: getBackgroundAssetUrl(ctx.region, femaleBg, ctx.enableFullScreen),
-        crossFadeSec: params[3] !== undefined ? parseNum(params[3], 0) : undefined,
+        crossFadeSec,
+        gap:
+          crossFadeSec && crossFadeSec > 0
+            ? {
+                level: 'degraded',
+                name: `${cmd}:crossFade`,
+                reason: 'Switches background immediately (no cross-fade blend)',
+              }
+            : undefined,
       };
     }
 
@@ -498,6 +514,7 @@ function parseBracketCommand(
     case 'charaChange': {
       const charaGraphId = parseInt(params[2] ?? '0', 10) || 0;
       if (charaGraphId > 0) ctx.charaGraphIds.add(charaGraphId);
+      const durationSec = parseNum(params[5], 0.3);
       return {
         type: 'CHARA_CHANGE',
         lineNumber,
@@ -505,7 +522,15 @@ function parseBracketCommand(
         charaGraphId,
         assetUrl: getCharaFigureMergedUrl(ctx.region, params[2] ?? '0'),
         baseFace: parseInt(params[3] ?? '1', 10) || 0,
-        durationSec: parseNum(params[5], 0.3),
+        durationSec,
+        gap:
+          durationSec > 0
+            ? {
+                level: 'degraded',
+                name: cmd,
+                reason: 'Swaps sprite immediately (no fade transition between figures)',
+              }
+            : undefined,
       };
     }
 
@@ -746,13 +771,23 @@ function parseBracketCommand(
         depth: parseNum(params[2], 0),
       };
 
-    case 'charaFlip':
+    case 'charaFlip': {
+      const dir = params[2] ?? '';
       return {
         type: 'CHARA_FLIP',
         lineNumber,
         code: params[1] ?? '',
-        flipX: params[2] === 'H' || params[2] === '1' || params[2] === 'true',
+        flipX: dir === 'H' || dir === '1' || dir === 'true',
+        gap:
+          dir === 'V'
+            ? {
+                level: 'unimplemented',
+                name: 'charaFlip:V',
+                reason: 'Vertical character flip not implemented (only horizontal flip)',
+              }
+            : undefined,
       };
+    }
 
     case 'charaRollAxis': {
       const axis = (params[2] ?? '').toLowerCase();
@@ -771,6 +806,14 @@ function parseBracketCommand(
         code: params[1] ?? '',
         angle,
         durationSec: parseNum(params[4], 0.2),
+        gap:
+          axis === 'x'
+            ? {
+                level: 'degraded',
+                name: 'charaRollAxis:x',
+                reason: 'Mapped to 2D Z-rotation (no 3D X-axis flip)',
+              }
+            : undefined,
       };
     }
 
@@ -830,16 +873,37 @@ function parseBracketCommand(
               name: cmd,
               reason: 'Fallback to shake (no relative loop movement)',
             }
-          : undefined,
+          : cmd === 'charaShakeStop'
+            ? {
+                level: 'unimplemented',
+                name: cmd,
+                reason: 'Fixed-duration CSS shake cannot be stopped early',
+              }
+            : {
+                level: 'degraded',
+                name: cmd,
+                reason: 'Fixed CSS keyframe shake (ignores duration/power parameters)',
+              },
       };
 
-    case 'charaLayer':
+    case 'charaLayer': {
+      const isSubCameraLayer =
+        params[2] === 'sub' ||
+        params.some((p) => p.startsWith('#'));
       return {
         type: 'CHARA_LAYER',
         lineNumber,
-        parentCode: params[2] ? params[1] : undefined,
-        childCode: params[2] ?? params[1] ?? '',
+        parentCode: !isSubCameraLayer && params[2] ? params[1] : undefined,
+        childCode: isSubCameraLayer ? (params[1] ?? '') : (params[2] ?? params[1] ?? ''),
+        gap: isSubCameraLayer
+          ? {
+              level: 'unimplemented',
+              name: 'charaLayer:sub',
+              reason: 'Sub-camera layer assignment not implemented',
+            }
+          : undefined,
       };
+    }
 
     case 'charaSpecialEffect':
     case 'charaSpecialEffectStop':
@@ -1031,6 +1095,11 @@ function parseBracketCommand(
         lineNumber,
         color: normalizeColor(params[3] ?? 'white'),
         durationSec: parseNum(params[2], 0.3),
+        gap: {
+          level: 'degraded',
+          name: cmd,
+          reason: 'Fixed CSS flash animation (ignores exact duration/curve)',
+        },
       };
 
     case 'flashout':
@@ -1082,7 +1151,17 @@ function parseBracketCommand(
               name: cmd,
               reason: 'Shakes whole stage instead of dialogue box only',
             }
-          : undefined,
+          : cmd === 'shakeStop'
+            ? {
+                level: 'unimplemented',
+                name: cmd,
+                reason: 'Fixed-duration CSS shake cannot be stopped early',
+              }
+            : {
+                level: 'degraded',
+                name: cmd,
+                reason: 'Fixed CSS keyframe shake (ignores duration/power parameters)',
+              },
       };
 
     case 'cameraMove':
@@ -1150,21 +1229,41 @@ function parseBracketCommand(
       };
     }
 
-    case 'blur':
+    case 'blur': {
+      const durationSec = parseNum(params[2], 0.3);
       return {
         type: 'BLUR',
         lineNumber,
         amount: parseNum(params[3] ?? params[2], 0),
-        durationSec: parseNum(params[2], 0.3),
+        durationSec,
+        gap:
+          durationSec > 0
+            ? {
+                level: 'degraded',
+                name: cmd,
+                reason: 'Applies blur immediately (no gradual blur transition)',
+              }
+            : undefined,
       };
+    }
 
-    case 'blurOff':
+    case 'blurOff': {
+      const durationSec = parseNum(params[2], 0.2);
       return {
         type: 'BLUR',
         lineNumber,
         amount: 0,
-        durationSec: parseNum(params[2], 0.2),
+        durationSec,
+        gap:
+          durationSec > 0
+            ? {
+                level: 'degraded',
+                name: cmd,
+                reason: 'Clears blur immediately (no gradual blur transition)',
+              }
+            : undefined,
       };
+    }
 
     case 'subCameraOn':
     case 'subCameraOff':
@@ -1299,13 +1398,14 @@ function parseBracketCommand(
     }
 
     case 'bgm':
-    case 'jingle':
+    case 'jingle': {
+      const fadeinSec = params[2] !== undefined ? parseNum(params[2], 0) : undefined;
       return {
         type: 'BGM',
         lineNumber,
         fileName: params[1] ?? '',
         assetUrl: getBgmAssetUrl(ctx.region, params[1] ?? ''),
-        fadeinSec: params[2] !== undefined ? parseNum(params[2], 0) : undefined,
+        fadeinSec,
         volume: params[3] !== undefined ? parseNum(params[3], 1) : undefined,
         gap:
           cmd === 'jingle'
@@ -1314,25 +1414,52 @@ function parseBracketCommand(
                 name: cmd,
                 reason: 'Played on looping BGM channel instead of one-shot jingle',
               }
-            : undefined,
+            : fadeinSec && fadeinSec > 0
+              ? {
+                  level: 'degraded',
+                  name: `${cmd}:fadein`,
+                  reason: 'Starts at target volume immediately (no fade-in ramp)',
+                }
+              : undefined,
       };
+    }
 
     case 'bgmStop':
-    case 'bgmStopEnd':
+    case 'bgmStopEnd': {
+      const fadeoutSec = parseNum(params[2], 0.5);
       return {
         type: 'BGM_STOP',
         lineNumber,
         fileName: params[1],
-        fadeoutSec: parseNum(params[2], 0.5),
+        fadeoutSec,
+        gap:
+          fadeoutSec > 0
+            ? {
+                level: 'degraded',
+                name: `${cmd}:fadeout`,
+                reason: 'Stops BGM immediately (no fade-out ramp)',
+              }
+            : undefined,
       };
+    }
 
-    case 'bgmVolume':
+    case 'bgmVolume': {
+      const durationSec = parseNum(params[3], 0.3);
       return {
         type: 'BGM_VOLUME',
         lineNumber,
         volume: parseNum(params[2], 1),
-        durationSec: parseNum(params[3], 0.3),
+        durationSec,
+        gap:
+          durationSec > 0
+            ? {
+                level: 'degraded',
+                name: `${cmd}:ramp`,
+                reason: 'Changes volume immediately (no gradual volume ramp)',
+              }
+            : undefined,
       };
+    }
 
     case 'se':
     case 'seLoop':
@@ -1358,25 +1485,45 @@ function parseBracketCommand(
     case 'seStop':
     case 'cueSeStop':
     case 'seContinueStop':
-    case 'cueSeContinueStop':
+    case 'cueSeContinueStop': {
+      const fadeoutSec = parseNum(params[2], 0.2);
       return {
         type: 'SE_STOP',
         lineNumber,
         fileName: params[1],
-        fadeoutSec: parseNum(params[2], 0.2),
+        fadeoutSec,
+        gap:
+          fadeoutSec > 0
+            ? {
+                level: 'degraded',
+                name: `${cmd}:fadeout`,
+                reason: 'Stops SE immediately (no fade-out ramp)',
+              }
+            : undefined,
       };
+    }
 
     case 'seVolume':
     case 'cueSeVolume':
     case 'seContinueVolume':
-    case 'cueSeContinueVolume':
+    case 'cueSeContinueVolume': {
+      const durationSec = parseNum(params[2], 0);
       return {
         type: 'SE_VOLUME',
         lineNumber,
         fileName: params[1] ?? '',
-        durationSec: parseNum(params[2], 0),
+        durationSec,
         volume: parseNum(params[3], 1),
+        gap:
+          durationSec > 0
+            ? {
+                level: 'degraded',
+                name: `${cmd}:ramp`,
+                reason: 'Changes SE volume immediately (no gradual volume ramp)',
+              }
+            : undefined,
       };
+    }
 
     case 'voice':
       return {
@@ -1785,6 +1932,13 @@ export function parseScript(region: Region, scriptId: string, rawScript: string)
         voiceUrl: dialogueVoiceUrl,
         maleVoiceUrl: dialogueMaleVoiceUrl,
         femaleVoiceUrl: dialogueFemaleVoiceUrl,
+        gap: currentSpeaker?.spot?.length
+          ? {
+              level: 'unimplemented',
+              name: 'speaker:spot',
+              reason: 'Multi-character =spot(...) spotlight highlighting not implemented',
+            }
+          : undefined,
       });
     }
     resetDialogue();
