@@ -448,4 +448,25 @@ describe('FGO Script Parser & Runtime Engine', () => {
     expect(t4.state.characters.U.opacityTransitionSec).toBe(0.7);
     expect(t4.state.characters.U.transitionSec).toBe(3.0);
   });
+
+  it('clears stale talkingCode on fadeout/charaTalk off and matches speaker baseName', () => {
+    const script = `
+[charaSet A 98001000 1 マシュ]
+[charaSet C 2053000 1 ツタンカーメン]
+[charaTalk A]
+[charaFadein A 0.1 1]
+[charaFadeout A 0.1]
+[charaTalk off]
+[charaFadein C 0.1 1]
+[charaTalk on]
+＠ツタンカーメン
+ほ、マスターどの[line 3]
+[k]
+[end]
+`;
+    const parsed = parseScript('JP', 'talk_test', script);
+    const res = advanceExecution(parsed, createInitialStageState(), maleCtx, { skipWaits: true });
+    expect(res.state.talkingCode).toBe('C');
+    expect(res.state.charaTalkOn).toBe(true);
+  });
 });

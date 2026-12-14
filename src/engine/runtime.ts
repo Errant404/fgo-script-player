@@ -274,8 +274,10 @@ function applySingleCommand(
 
     case 'CHARA_TALK_TOGGLE':
       if (cmd.toggle === 'on') state.charaTalkOn = true;
-      else if (cmd.toggle === 'off') state.charaTalkOn = false;
-      else if (cmd.toggle === 'depthOn') state.charaTalkDepthOn = true;
+      else if (cmd.toggle === 'off') {
+        state.charaTalkOn = false;
+        state.talkingCode = null;
+      } else if (cmd.toggle === 'depthOn') state.charaTalkDepthOn = true;
       else if (cmd.toggle === 'depthOff') state.charaTalkDepthOn = false;
       return {};
 
@@ -310,6 +312,9 @@ function applySingleCommand(
       slot.visible = false;
       slot.alpha = 0;
       slot.opacityTransitionSec = cmd.durationSec;
+      if (state.talkingCode === cmd.code) {
+        state.talkingCode = null;
+      }
       return {};
     }
 
@@ -378,6 +383,9 @@ function applySingleCommand(
       if (slot) {
         slot.visible = false;
         slot.alpha = 0;
+      }
+      if (state.talkingCode === cmd.code) {
+        state.talkingCode = null;
       }
       return {};
     }
@@ -695,6 +703,13 @@ function applySingleCommand(
 
       if (cmd.speaker?.speakerCode) {
         state.talkingCode = cmd.speaker.speakerCode;
+      } else if (cmd.speaker?.rawName) {
+        const matched = Object.values(state.characters).find(
+          (c) => c.visible && !c.subCameraLayer && c.baseName && c.baseName === cmd.speaker!.rawName
+        );
+        if (matched) {
+          state.talkingCode = matched.code;
+        }
       }
 
       // Execute inline side-effect commands embedded in the dialogue line
