@@ -1214,6 +1214,7 @@ export function parseScript(region: Region, scriptId: string, rawScript: string)
   return {
     region,
     scriptId,
+    rawLines: lines,
     commands,
     labels,
     charaGraphIds: Array.from(ctx.charaGraphIds),

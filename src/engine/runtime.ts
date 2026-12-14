@@ -33,6 +33,7 @@ export interface StepResult {
 export function createInitialStageState(): StageState {
   return {
     pc: 0,
+    lastStepStartPc: 0,
     stepIndex: 0,
     ended: false,
     fullScreen: false,
@@ -602,6 +603,9 @@ export function advanceExecution(
   options?: { skipWaits?: boolean }
 ): StepResult {
   const state = cloneStageState(prevState);
+  if (prevState.dialogue || prevState.choices || prevState.waitingTouch || prevState.movie || prevState.pc === 0) {
+    state.lastStepStartPc = prevState.pc;
+  }
   state.waitingTouch = false;
   state.movie = null;
   const audioEffects: AudioSideEffect[] = [];
@@ -669,6 +673,35 @@ export function fastForwardToStep(
     if (state.choices && state.choices.length > 0) {
       // Auto-pick first option during fast-forward if no explicit choice history
       state.pc = state.choices[0].targetPc;
+      state.choices = null;
+    }
+    const res = advanceExecution(script, state, ctx, { skipWaits: true });
+    state = res.state;
+  }
+
+  return state;
+}
+
+/**
+ * Fast-forward from start of script until `state.pc` reaches or passes `targetPc`.
+ */
+export function fastForwardToPc(
+  script: ParsedScript,
+  targetPc: number,
+  ctx: ExecutionContext
+): StageState {
+  let state = createInitialStageState();
+  const clamped = Math.max(0, Math.min(targetPc, script.commands.length - 1));
+  let safety = 0;
+
+  while (state.pc <= clamped && !state.ended && safety < 5000) {
+    safety++;
+    if (state.choices && state.choices.length > 0) {
+      // Pick the branch closest to targetPc if targetPc falls inside a choice block
+      const matchingOpt = state.choices.reduce((best, opt) =>
+        opt.targetPc <= clamped && opt.targetPc >= best.targetPc ? opt : best
+      , state.choices[0]);
+      state.pc = matchingOpt.targetPc;
       state.choices = null;
     }
     const res = advanceExecution(script, state, ctx, { skipWaits: true });

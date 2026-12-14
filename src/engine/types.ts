@@ -183,6 +183,7 @@ export type ScriptCommand =
 export interface ParsedScript {
   region: Region;
   scriptId: string;
+  rawLines: string[];
   commands: ScriptCommand[];
   labels: Record<string, number>;
   charaGraphIds: number[];
@@ -223,6 +224,7 @@ export interface ActiveDialogue {
 
 export interface StageState {
   pc: number;
+  lastStepStartPc: number;
   stepIndex: number;
   ended: boolean;
   fullScreen: boolean;
