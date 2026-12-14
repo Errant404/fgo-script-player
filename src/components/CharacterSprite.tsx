@@ -14,7 +14,6 @@ import {
   EQUIP_DEFAULT_TOP,
   EQUIP_DISPLAY_WIDTH,
   FILTER_TRANSITION_SEC,
-  MAX_TRANSITION_DURATION_SEC,
   SCENE_SET_CENTER_Y,
   SCENE_TEXTURE_HEIGHT,
   SCENE_VERTICAL_BLEED_OFFSET,
@@ -99,8 +98,8 @@ export function CharacterSprite({
     Math.round(slot.depth * SLOT_Z_INDEX_DEPTH_STEP) +
     (isTalking ? SLOT_Z_INDEX_TALKING_BOOST : 0);
   const opacity = slot.visible ? slot.alpha : 0;
-  const moveDuration = `${Math.max(0, Math.min(slot.transitionSec, MAX_TRANSITION_DURATION_SEC))}s`;
-  const opacityDuration = `${Math.max(0, Math.min(slot.opacityTransitionSec, MAX_TRANSITION_DURATION_SEC))}s`;
+  const moveDuration = `${Math.max(0, slot.transitionSec)}s`;
+  const opacityDuration = `${Math.max(0, slot.opacityTransitionSec)}s`;
 
   // Handle Equip (Craft Essence / CharaGraph)
   if (slot.assetType === 'equip') {

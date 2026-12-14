@@ -451,7 +451,7 @@ function parseBracketCommand(
         code: params[1] ?? '',
         imageName,
         assetUrl: getImageAssetUrl(ctx.region, imageName),
-        durationSec: parseNum(params[4], 0.2),
+        durationSec: parseNum(params[4], 0),
       };
     }
 
@@ -514,7 +514,7 @@ function parseBracketCommand(
     case 'charaChange': {
       const charaGraphId = parseInt(params[2] ?? '0', 10) || 0;
       if (charaGraphId > 0) ctx.charaGraphIds.add(charaGraphId);
-      const durationSec = parseNum(params[5], 0.3);
+      const durationSec = parseNum(params[5], 0);
       return {
         type: 'CHARA_CHANGE',
         lineNumber,
@@ -544,7 +544,7 @@ function parseBracketCommand(
         charaGraphId,
         assetUrl: getCharaFigureMergedUrl(ctx.region, params[2] ?? '0'),
         baseFace: parseInt(params[3] ?? '1', 10) || 0,
-        durationSec: parseNum(params[4], 0.4),
+        durationSec: parseNum(params[4], 0),
         gap: {
           level: 'degraded',
           name: cmd,
@@ -575,7 +575,7 @@ function parseBracketCommand(
         lineNumber,
         code: params[1] ?? '',
         face: parseInt(params[2] ?? '0', 10) || 0,
-        durationSec: parseNum(params[3], 0.2),
+        durationSec: parseNum(params[3], 0),
         gap: {
           level: 'degraded',
           name: cmd,
@@ -621,7 +621,7 @@ function parseBracketCommand(
         type: 'CHARA_FADE_IN',
         lineNumber,
         code: params[1] ?? '',
-        durationSec: parseNum(params[2], 0.2),
+        durationSec: parseNum(params[2], 0),
         position: params[3] !== undefined ? parsePosition(params[3]) : undefined,
         fsOffset:
           cmd.includes('FSL') || cmd.includes('SideL')
@@ -638,7 +638,7 @@ function parseBracketCommand(
         type: 'CHARA_FADE_OUT',
         lineNumber,
         code: params[1] ?? '',
-        durationSec: parseNum(params[2], 0.2),
+        durationSec: parseNum(params[2], 0),
         gap:
           cmd !== 'charaFadeout'
             ? {
@@ -663,7 +663,7 @@ function parseBracketCommand(
         type: 'CHARA_FADE_TIME',
         lineNumber,
         code: params[1] ?? '',
-        durationSec: parseNum(params[2], 0.2),
+        durationSec: parseNum(params[2], 0),
         alpha: cmd === 'charaFadeTimeLoopStop' ? 1 : parseNum(params[3], 1),
         gap:
           cmd !== 'charaFadeTime'
@@ -701,7 +701,7 @@ function parseBracketCommand(
         lineNumber,
         code: params[1] ?? '',
         position: parsePosition(params[2]),
-        durationSec: parseNum(params[3], 0.3),
+        durationSec: parseNum(params[3], 0),
         fsOffset:
           cmd.includes('FSL') || cmd.includes('SideL')
             ? 'left'
@@ -752,7 +752,7 @@ function parseBracketCommand(
         lineNumber,
         code: params[1] ?? '',
         scale: parseNum(params[2], 1),
-        durationSec: cmd === 'charaScale' ? 0 : parseNum(params[3], 0.3),
+        durationSec: cmd === 'charaScale' ? 0 : parseNum(params[3], 0),
         gap:
           cmd === 'charaMoveScaleEase'
             ? {
@@ -805,7 +805,7 @@ function parseBracketCommand(
         lineNumber,
         code: params[1] ?? '',
         angle,
-        durationSec: parseNum(params[4], 0.2),
+        durationSec: parseNum(params[4], 0),
         gap:
           axis === 'x'
             ? {
@@ -826,7 +826,7 @@ function parseBracketCommand(
         lineNumber,
         code: params[1] ?? '',
         angle: cmd === 'charaRollAxisLoopStop' ? 0 : parseNum(params[2], 0),
-        durationSec: parseNum(params[3], 0.2),
+        durationSec: parseNum(params[3], 0),
         gap:
           cmd === 'charaRollMoveEx' || cmd === 'charaRollAxisLoopStop'
             ? {
@@ -847,7 +847,7 @@ function parseBracketCommand(
         lineNumber,
         code: params[1] ?? '',
         position: parsePosition(params[3]),
-        durationSec: parseNum(params[4], 0.4),
+        durationSec: parseNum(params[4], 0),
         gap: {
           level: 'degraded',
           name: cmd,
@@ -865,7 +865,7 @@ function parseBracketCommand(
         lineNumber,
         code: params[1] ?? '',
         power: parseNum(params[2], 5),
-        durationSec: parseNum(params[5] ?? params[4], 0.4),
+        durationSec: parseNum(params[5] ?? params[4], 0),
         stop: cmd.endsWith('Stop'),
         gap: cmd.startsWith('charaRelativeLoopMove')
           ? {
@@ -919,7 +919,7 @@ function parseBracketCommand(
         lineNumber,
         code: params[1] ?? '',
         effect: cmd === 'charaSpecialEffectStop' ? '' : (params[2] ?? ''),
-        durationSec: parseNum(params[4] ?? params[3], 1.0),
+        durationSec: parseNum(params[4] ?? params[3], 0),
         gap: {
           level: 'degraded',
           name: cmd,
@@ -934,7 +934,7 @@ function parseBracketCommand(
         lineNumber,
         code: params[1] ?? '',
         effect: params[2] ?? 'leftToRight',
-        durationSec: parseNum(params[3], 0.3),
+        durationSec: parseNum(params[3], 0),
         pause: cmd === 'charaCutinPause',
         gap: {
           level: 'degraded',
@@ -1028,7 +1028,7 @@ function parseBracketCommand(
         lineNumber,
         direction: 'out',
         color: normalizeColor(params[1]),
-        durationSec: parseNum(params[2], 0.5),
+        durationSec: parseNum(params[2], 0),
         gap:
           cmd === 'maskout'
             ? {
@@ -1046,7 +1046,7 @@ function parseBracketCommand(
         lineNumber,
         direction: 'in',
         color: normalizeColor(params[1]),
-        durationSec: parseNum(params[2], 0.5),
+        durationSec: parseNum(params[2], 0),
         gap:
           cmd === 'maskin'
             ? {
@@ -1063,7 +1063,7 @@ function parseBracketCommand(
         lineNumber,
         color: normalizeColor(params[1]),
         alpha: parseNum(params[3], 0.5),
-        durationSec: parseNum(params[2], 0.5),
+        durationSec: parseNum(params[2], 0),
       };
 
     case 'wipeout':
@@ -1073,7 +1073,7 @@ function parseBracketCommand(
         lineNumber,
         direction: 'out',
         style: params[1] ?? 'leftToRight',
-        durationSec: parseNum(params[2], 0.5),
+        durationSec: parseNum(params[2], 0),
         gap: {
           level: 'degraded',
           name: cmd,
@@ -1088,7 +1088,7 @@ function parseBracketCommand(
         lineNumber,
         direction: 'in',
         style: params[1] ?? 'leftToRight',
-        durationSec: parseNum(params[2], 0.5),
+        durationSec: parseNum(params[2], 0),
         gap: {
           level: 'degraded',
           name: cmd,
@@ -1101,7 +1101,7 @@ function parseBracketCommand(
         type: 'FLASH',
         lineNumber,
         color: normalizeColor(params[3] ?? 'white'),
-        durationSec: parseNum(params[2], 0.3),
+        durationSec: parseNum(params[2], 0),
         gap: {
           level: 'degraded',
           name: cmd,
@@ -1116,7 +1116,7 @@ function parseBracketCommand(
         lineNumber,
         direction: 'in',
         color: '#ffffff',
-        durationSec: parseNum(params[1], 0.3),
+        durationSec: parseNum(params[1], 0),
         gap: {
           level: 'degraded',
           name: cmd,
@@ -1130,7 +1130,7 @@ function parseBracketCommand(
         lineNumber,
         color: normalizeColor(params[3] ?? 'black'),
         alpha: parseNum(params[2], 0.5),
-        durationSec: parseNum(params[1], 0.3),
+        durationSec: parseNum(params[1], 0),
       };
 
     case 'overlayFadeout':
@@ -1139,7 +1139,7 @@ function parseBracketCommand(
         lineNumber,
         color: '#000000',
         alpha: 0,
-        durationSec: parseNum(params[1], 0.3),
+        durationSec: parseNum(params[1], 0),
       };
 
     case 'shake':
@@ -1149,7 +1149,7 @@ function parseBracketCommand(
       return {
         type: 'SHAKE',
         lineNumber,
-        durationSec: parseNum(params[1], 0.4),
+        durationSec: parseNum(params[1], 0),
         power: parseNum(params[3] ?? params[2], 8),
         stop: cmd.endsWith('Stop'),
         gap: cmd.startsWith('messageShake')
@@ -1175,7 +1175,7 @@ function parseBracketCommand(
       return {
         type: 'CAMERA_MOVE',
         lineNumber,
-        durationSec: parseNum(params[1], 0.5),
+        durationSec: parseNum(params[1], 0),
         x: parseNum(params[2], 0),
         y: parseNum(params[3], 0),
         scale: parseNum(params[4], 1),
@@ -1190,7 +1190,7 @@ function parseBracketCommand(
         x: pos.x,
         y: pos.y,
         scale: parseNum(params[2], 1),
-        durationSec: parseNum(params[4], 0.5),
+        durationSec: parseNum(params[4], 0),
         gap: {
           level: 'degraded',
           name: cmd,
@@ -1203,7 +1203,7 @@ function parseBracketCommand(
       return {
         type: 'CAMERA_HOME',
         lineNumber,
-        durationSec: parseNum(params[1], 0.5),
+        durationSec: parseNum(params[1], 0),
       };
 
     case 'cameraRoll':
@@ -1211,7 +1211,7 @@ function parseBracketCommand(
       return {
         type: 'CAMERA_HOME',
         lineNumber,
-        durationSec: parseNum(params[1], 0.5),
+        durationSec: parseNum(params[1], 0),
         gap: {
           level: 'unimplemented',
           name: cmd,
@@ -1237,7 +1237,7 @@ function parseBracketCommand(
     }
 
     case 'blur': {
-      const durationSec = parseNum(params[2], 0.3);
+      const durationSec = parseNum(params[2], 0);
       return {
         type: 'BLUR',
         lineNumber,
@@ -1255,7 +1255,7 @@ function parseBracketCommand(
     }
 
     case 'blurOff': {
-      const durationSec = parseNum(params[2], 0.2);
+      const durationSec = parseNum(params[2], 0);
       return {
         type: 'BLUR',
         lineNumber,
@@ -1433,7 +1433,7 @@ function parseBracketCommand(
 
     case 'bgmStop':
     case 'bgmStopEnd': {
-      const fadeoutSec = parseNum(params[2], 0.5);
+      const fadeoutSec = parseNum(params[2], 0);
       return {
         type: 'BGM_STOP',
         lineNumber,
@@ -1451,7 +1451,7 @@ function parseBracketCommand(
     }
 
     case 'bgmVolume': {
-      const durationSec = parseNum(params[3], 0.3);
+      const durationSec = parseNum(params[3], 0);
       return {
         type: 'BGM_VOLUME',
         lineNumber,
@@ -1493,7 +1493,7 @@ function parseBracketCommand(
     case 'cueSeStop':
     case 'seContinueStop':
     case 'cueSeContinueStop': {
-      const fadeoutSec = parseNum(params[2], 0.2);
+      const fadeoutSec = parseNum(params[2], 0);
       return {
         type: 'SE_STOP',
         lineNumber,
@@ -1553,7 +1553,7 @@ function parseBracketCommand(
       return {
         type: 'SOUND_STOP_ALL',
         lineNumber,
-        fadeoutSec: cmd === 'soundStopAllFade' ? parseNum(params[1], 0.4) : undefined,
+        fadeoutSec: cmd === 'soundStopAllFade' ? parseNum(params[1], 0) : undefined,
         gap:
           cmd === 'soundStopAllFade'
             ? {
@@ -1571,7 +1571,7 @@ function parseBracketCommand(
       return { type: 'MESSAGE_VISIBLE', lineNumber, visible: true };
 
     case 'wt':
-      return { type: 'WAIT', lineNumber, kind: 'time', durationSec: parseNum(params[1], 0.3) };
+      return { type: 'WAIT', lineNumber, kind: 'time', durationSec: parseNum(params[1], 0) };
 
     case 'wait': {
       const waitKind = params[1] ?? 'other';
@@ -1579,10 +1579,10 @@ function parseBracketCommand(
         return { type: 'WAIT', lineNumber, kind: 'touch', durationSec: 0 };
       }
       if (waitKind === 'time') {
-        return { type: 'WAIT', lineNumber, kind: 'time', durationSec: parseNum(params[2], 0.3) };
+        return { type: 'WAIT', lineNumber, kind: 'time', durationSec: parseNum(params[2], 0) };
       }
       if (waitKind === 'fade' || waitKind === 'wipe') {
-        return { type: 'WAIT', lineNumber, kind: 'fade', durationSec: 0.25 };
+        return { type: 'WAIT', lineNumber, kind: 'fade', durationSec: 0 };
       }
       return {
         type: 'WAIT',

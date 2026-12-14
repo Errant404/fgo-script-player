@@ -82,7 +82,7 @@ export function renderDialogueNodes(
       case 'line':
         return (
           <span key={key} className="dialogue-inline-line" style={style}>
-            {'―'.repeat(Math.min(Math.max(1, node.length), 12))}
+            {'―'.repeat(Math.max(1, node.length))}
           </span>
         );
       case 'hiddenName':

@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Region } from '../types/atlas';
 import type { StageState } from '../engine/types';
 import {
-  MAX_BLUR_PX,
   SLOT_CHILD_DEPTH_OFFSET,
   STAGE_HEIGHT,
   STAGE_WIDTH_FULLSCREEN,
@@ -76,7 +75,7 @@ export function Stage({
 
   const cameraFilters: string[] = [];
   if (state.cameraFilter === 'gray') cameraFilters.push('grayscale(1)');
-  if (state.blurAmount > 0) cameraFilters.push(`blur(${Math.min(state.blurAmount, MAX_BLUR_PX)}px)`);
+  if (state.blurAmount > 0) cameraFilters.push(`blur(${state.blurAmount}px)`);
 
   const hasSepia = state.activeEffects.some((e) => e.includes('sepia'));
 

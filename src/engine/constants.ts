@@ -41,12 +41,9 @@ export const SLOT_Z_INDEX_IMAGE_OFFSET = 15;
 export const SLOT_CHILD_DEPTH_OFFSET = 0.1;
 
 export const DIMMED_CHARACTER_BRIGHTNESS = 0.62;
-export const MAX_BLUR_PX = 12;
-export const MAX_TRANSITION_DURATION_SEC = 20;
 export const FILTER_TRANSITION_SEC = 0.15;
 
 // Runtime execution limits
-export const MAX_WAIT_MS = 6000;
 export const COMMIT_FRAME_WAIT_MS = 32;
 export const MAX_EXECUTION_STEPS = 4000;
 export const PRELOAD_WAIT_TIMEOUT_MS = 8000;

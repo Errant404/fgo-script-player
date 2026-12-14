@@ -8,7 +8,6 @@ import {
   EQUIP_DEFAULT_DEPTH,
   FS_SIDE_OFFSET_X,
   MAX_EXECUTION_STEPS,
-  MAX_WAIT_MS,
   SCENE_SET_DEFAULT_DEPTH,
 } from './constants';
 import type {
@@ -625,11 +624,11 @@ function applySingleCommand(
       if (cmd.kind === 'fade') {
         const sec =
           state.fadeOverlay.durationSec > 0 ? state.fadeOverlay.durationSec : cmd.durationSec;
-        const ms = Math.min(Math.max(0, Math.round(sec * 1000)), MAX_WAIT_MS);
+        const ms = Math.max(0, Math.round(sec * 1000));
         if (ms > 0) return { waitMs: ms };
       }
       if (cmd.kind === 'time') {
-        const ms = Math.min(Math.max(0, Math.round(cmd.durationSec * 1000)), MAX_WAIT_MS);
+        const ms = Math.max(0, Math.round(cmd.durationSec * 1000));
         if (ms > 0) return { waitMs: ms };
       }
       return {};
@@ -1067,7 +1066,7 @@ export function dialogueNodesToPlainText(
         out += ctx.masterName;
         break;
       case 'line':
-        out += '—'.repeat(Math.min(n.length, 10));
+        out += '—'.repeat(Math.max(1, n.length));
         break;
       case 'hiddenName':
         out += n.trueName || n.hiddenName;
