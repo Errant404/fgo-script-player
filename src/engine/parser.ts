@@ -378,6 +378,36 @@ function parseBracketCommand(
       };
     }
 
+    case 'masterSet': {
+      const maleId = parseInt(params[2] ?? '0', 10) || 0;
+      const femaleId = parseInt(params[3] ?? '0', 10) || maleId;
+      if (maleId > 0) ctx.charaGraphIds.add(maleId);
+      if (femaleId > 0) ctx.charaGraphIds.add(femaleId);
+      return {
+        type: 'CHARA_SET',
+        lineNumber,
+        code: params[1] ?? '',
+        charaGraphId: maleId,
+        assetUrl: getCharaFigureMergedUrl(ctx.region, params[2] ?? '0'),
+        femaleCharaGraphId: femaleId,
+        femaleAssetUrl: getCharaFigureMergedUrl(ctx.region, params[3] ?? params[2] ?? '0'),
+        baseFace: parseInt(params[4] ?? '0', 10) || 0,
+        baseName: params[5] ?? '',
+      };
+    }
+
+    case 'imageChange': {
+      const imageName = params[2] ?? '';
+      return {
+        type: 'IMAGE_CHANGE',
+        lineNumber,
+        code: params[1] ?? '',
+        imageName,
+        assetUrl: getImageAssetUrl(ctx.region, imageName),
+        durationSec: parseNum(params[4], 0.2),
+      };
+    }
+
     case 'imageSet':
     case 'verticalImageSet':
     case 'horizontalImageSet':
@@ -488,19 +518,38 @@ function parseBracketCommand(
         colorHex: params[3],
       };
 
+    case 'charaShadow':
+      return {
+        type: 'CHARA_FILTER',
+        lineNumber,
+        code: params[1] ?? '',
+        filter: params[2] === 'true' ? 'silhouette' : 'normal',
+      };
+
     case 'charaFadein':
     case 'charaFadeinFSL':
     case 'charaFadeinFSR':
+    case 'charaFadeinFSSideL':
+    case 'charaFadeinFSSideR':
+    case 'charaFadeinFSLNotNotch':
+    case 'charaFadeinFSRNotNotch':
       return {
         type: 'CHARA_FADE_IN',
         lineNumber,
         code: params[1] ?? '',
         durationSec: parseNum(params[2], 0.2),
         position: params[3] !== undefined ? parsePosition(params[3]) : undefined,
-        fsOffset: cmd === 'charaFadeinFSL' ? 'left' : cmd === 'charaFadeinFSR' ? 'right' : undefined,
+        fsOffset:
+          cmd.includes('FSL') || cmd.includes('SideL')
+            ? 'left'
+            : cmd.includes('FSR') || cmd.includes('SideR')
+              ? 'right'
+              : undefined,
       };
 
     case 'charaFadeout':
+    case 'charaCutout':
+    case 'charaCutStop':
       return {
         type: 'CHARA_FADE_OUT',
         lineNumber,
@@ -508,48 +557,89 @@ function parseBracketCommand(
         durationSec: parseNum(params[2], 0.2),
       };
 
+    case 'charaClear':
+      return {
+        type: 'CHARA_CLEAR',
+        lineNumber,
+        code: params[1] ?? '',
+      };
+
     case 'charaFadeTime':
+    case 'charaFadeTimeLoop':
+    case 'charaFadeTimeLoopStop':
       return {
         type: 'CHARA_FADE_TIME',
         lineNumber,
         code: params[1] ?? '',
         durationSec: parseNum(params[2], 0.2),
-        alpha: parseNum(params[3], 1),
+        alpha: cmd === 'charaFadeTimeLoopStop' ? 1 : parseNum(params[3], 1),
       };
 
     case 'charaMove':
     case 'charaMoveFSL':
     case 'charaMoveFSR':
+    case 'charaMoveFSSideL':
+    case 'charaMoveFSSideR':
+    case 'charaMoveEase':
+    case 'charaMoveEaseFSL':
+    case 'charaMoveEaseFSR':
+    case 'charaMoveEaseFSSideL':
+    case 'charaMoveEaseFSSideR':
     case 'charaMoveReturn':
     case 'charaMoveReturnFSL':
     case 'charaMoveReturnFSR':
+    case 'charaMoveReturnFSSideL':
+    case 'charaMoveReturnFSSideR':
+    case 'charaMoveReturnEase':
+    case 'charaMoveReturnEaseFSL':
+    case 'charaMoveReturnEaseFSR':
+    case 'charaMoveReturnEaseFSSideL':
+    case 'charaMoveReturnEaseFSSideR':
+    case 'charaReturn':
       return {
         type: 'CHARA_MOVE',
         lineNumber,
         code: params[1] ?? '',
         position: parsePosition(params[2]),
         durationSec: parseNum(params[3], 0.3),
-        fsOffset: cmd.endsWith('FSL') ? 'left' : cmd.endsWith('FSR') ? 'right' : undefined,
+        fsOffset:
+          cmd.includes('FSL') || cmd.includes('SideL')
+            ? 'left'
+            : cmd.includes('FSR') || cmd.includes('SideR')
+              ? 'right'
+              : undefined,
         isReturn: cmd.includes('Return'),
       };
 
     case 'charaPut':
     case 'charaPutFSL':
     case 'charaPutFSR':
+    case 'charaPutFSSideL':
+    case 'charaPutFSSideR':
+    case 'charaPutFSLNotNotch':
+    case 'charaPutFSRNotNotch':
       return {
         type: 'CHARA_PUT',
         lineNumber,
         code: params[1] ?? '',
         position: parsePosition(params[2]),
-        fsOffset: cmd === 'charaPutFSL' ? 'left' : cmd === 'charaPutFSR' ? 'right' : undefined,
+        fsOffset:
+          cmd.includes('FSL') || cmd.includes('SideL')
+            ? 'left'
+            : cmd.includes('FSR') || cmd.includes('SideR')
+              ? 'right'
+              : undefined,
       };
 
     case 'charaScale':
+    case 'charaMoveScale':
+    case 'charaMoveScaleEase':
       return {
         type: 'CHARA_SCALE',
         lineNumber,
         code: params[1] ?? '',
         scale: parseNum(params[2], 1),
+        durationSec: cmd === 'charaScale' ? 0 : parseNum(params[3], 0.3),
       };
 
     case 'charaDepth':
@@ -568,23 +658,51 @@ function parseBracketCommand(
         flipX: params[2] === 'H' || params[2] === '1' || params[2] === 'true',
       };
 
-    case 'charaRoll':
-    case 'charaRollMove':
+    case 'charaRollAxis': {
+      const axis = (params[2] ?? '').toLowerCase();
+      const angle = parseNum(params[3], 0);
+      if (axis === 'y') {
+        return {
+          type: 'CHARA_FLIP',
+          lineNumber,
+          code: params[1] ?? '',
+          flipX: Math.abs(angle % 360) >= 90 && Math.abs(angle % 360) <= 270,
+        };
+      }
       return {
         type: 'CHARA_ROLL',
         lineNumber,
         code: params[1] ?? '',
-        angle: parseNum(params[2], 0),
+        angle,
+        durationSec: parseNum(params[4], 0.2),
+      };
+    }
+
+    case 'charaRoll':
+    case 'charaRollMove':
+    case 'charaRollMoveEx':
+    case 'charaRollAxisLoopStop':
+      return {
+        type: 'CHARA_ROLL',
+        lineNumber,
+        code: params[1] ?? '',
+        angle: cmd === 'charaRollAxisLoopStop' ? 0 : parseNum(params[2], 0),
         durationSec: parseNum(params[3], 0.2),
       };
 
     case 'charaShake':
+    case 'charaShakeStop':
+    case 'charaAttack':
+    case 'charaRelativeLoopMove':
+    case 'charaRelativeLoopMoveEase':
+    case 'charaRelativeLoopMoveStop':
       return {
         type: 'CHARA_SHAKE',
         lineNumber,
         code: params[1] ?? '',
         power: parseNum(params[2], 5),
         durationSec: parseNum(params[5] ?? params[4], 0.4),
+        stop: cmd.endsWith('Stop'),
       };
 
     case 'charaLayer':
@@ -596,11 +714,12 @@ function parseBracketCommand(
       };
 
     case 'charaSpecialEffect':
+    case 'charaSpecialEffectStop':
       return {
         type: 'CHARA_SPECIAL_EFFECT',
         lineNumber,
         code: params[1] ?? '',
-        effect: params[2] ?? '',
+        effect: cmd === 'charaSpecialEffectStop' ? '' : (params[2] ?? ''),
         durationSec: parseNum(params[4] ?? params[3], 1.0),
       };
 
@@ -617,11 +736,17 @@ function parseBracketCommand(
 
     case 'charaEffect':
     case 'charaBackEffect':
+    case 'charaEffectEdgeBlur':
+    case 'charaEffectEdgeBlurPause':
+    case 'charaEffectEdgeBlurStart':
+    case 'charaEffectPause':
+    case 'charaEffectStart':
+    case 'charaMask':
       return {
         type: 'CHARA_EFFECT',
         lineNumber,
         code: params[1] ?? '',
-        effect: params[2] ?? '',
+        effect: params[2] ?? cmd,
         stop: false,
       };
 
@@ -629,12 +754,44 @@ function parseBracketCommand(
     case 'charaEffectDestroy':
     case 'charaBackEffectStop':
     case 'charaBackEffectDestroy':
+    case 'charaEffectEdgeBlurStop':
+    case 'charaEffectEdgeBlurDestroy':
       return {
         type: 'CHARA_EFFECT',
         lineNumber,
         code: params[1] ?? '',
         effect: params[2] ?? '',
         stop: true,
+      };
+
+    case 'communicationChara':
+    case 'communicationCharaLoop': {
+      const charaGraphId = parseInt(params[1] ?? '0', 10) || 0;
+      if (charaGraphId > 0) ctx.charaGraphIds.add(charaGraphId);
+      return {
+        type: 'COMM_CHARA',
+        lineNumber,
+        action: 'show',
+        charaGraphId,
+        assetUrl: getCharaFigureMergedUrl(ctx.region, params[1] ?? '0'),
+        face: parseInt(params[2] ?? '0', 10) || 0,
+      };
+    }
+
+    case 'communicationCharaFace':
+      return {
+        type: 'COMM_CHARA',
+        lineNumber,
+        action: 'face',
+        face: parseInt(params[1] ?? '0', 10) || 0,
+      };
+
+    case 'communicationCharaClear':
+    case 'communicationCharaStop':
+      return {
+        type: 'COMM_CHARA',
+        lineNumber,
+        action: 'clear',
       };
 
     case 'fadeout':

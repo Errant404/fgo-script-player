@@ -132,11 +132,12 @@ function applySingleCommand(
 
     case 'CHARA_SET': {
       const prev = state.characters[cmd.code];
+      const useFemale = ctx.masterGender === 'female' && cmd.femaleCharaGraphId !== undefined;
       state.characters[cmd.code] = {
         code: cmd.code,
         assetType: 'chara',
-        charaGraphId: cmd.charaGraphId,
-        assetUrl: cmd.assetUrl,
+        charaGraphId: useFemale ? cmd.femaleCharaGraphId : cmd.charaGraphId,
+        assetUrl: useFemale && cmd.femaleAssetUrl ? cmd.femaleAssetUrl : cmd.assetUrl,
         baseName: cmd.baseName,
         face: cmd.baseFace,
         visible: false,
@@ -152,6 +153,15 @@ function applySingleCommand(
         shakeNonce: 0,
         activeEffects: [],
       };
+      return {};
+    }
+
+    case 'IMAGE_CHANGE': {
+      const slot = getOrCreateSlot(state.characters, cmd.code);
+      slot.assetType = 'image';
+      slot.assetUrl = cmd.assetUrl;
+      slot.baseName = cmd.imageName;
+      slot.transitionSec = cmd.durationSec;
       return {};
     }
 
@@ -311,6 +321,7 @@ function applySingleCommand(
     case 'CHARA_SCALE': {
       const slot = getOrCreateSlot(state.characters, cmd.code);
       slot.scale = cmd.scale;
+      if (cmd.durationSec !== undefined) slot.transitionSec = cmd.durationSec;
       return {};
     }
 
@@ -334,8 +345,55 @@ function applySingleCommand(
     }
 
     case 'CHARA_SHAKE': {
-      const slot = getOrCreateSlot(state.characters, cmd.code);
-      slot.shakeNonce++;
+      if (!cmd.stop) {
+        const slot = getOrCreateSlot(state.characters, cmd.code);
+        slot.shakeNonce++;
+      }
+      return {};
+    }
+
+    case 'CHARA_CLEAR': {
+      const slot = state.characters[cmd.code];
+      if (slot) {
+        slot.visible = false;
+        slot.alpha = 0;
+      }
+      return {};
+    }
+
+    case 'COMM_CHARA': {
+      const commCode = '_COMM';
+      if (cmd.action === 'clear') {
+        const slot = state.characters[commCode];
+        if (slot) {
+          slot.visible = false;
+          slot.alpha = 0;
+        }
+      } else if (cmd.action === 'face') {
+        const slot = getOrCreateSlot(state.characters, commCode);
+        slot.face = cmd.face ?? 0;
+      } else if (cmd.action === 'show') {
+        state.characters[commCode] = {
+          code: commCode,
+          assetType: 'chara',
+          charaGraphId: cmd.charaGraphId,
+          assetUrl: cmd.assetUrl ?? '',
+          baseName: 'Communication',
+          face: cmd.face ?? 0,
+          visible: true,
+          alpha: 0.9,
+          x: 0,
+          y: 0,
+          scale: 1,
+          depth: 15,
+          filter: 'normal',
+          flipX: false,
+          rotation: 0,
+          transitionSec: 0.2,
+          shakeNonce: 0,
+          activeEffects: ['communication'],
+        };
+      }
       return {};
     }
 

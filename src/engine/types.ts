@@ -48,6 +48,8 @@ export type ScriptCommand =
       code: string;
       charaGraphId: number;
       assetUrl: string;
+      femaleCharaGraphId?: number;
+      femaleAssetUrl?: string;
       baseFace: number;
       baseName: string;
     }
@@ -131,11 +133,28 @@ export type ScriptCommand =
       position: ScriptPosition;
       fsOffset?: 'left' | 'right';
     }
-  | { type: 'CHARA_SCALE'; lineNumber: number; code: string; scale: number }
+  | {
+      type: 'IMAGE_CHANGE';
+      lineNumber: number;
+      code: string;
+      imageName: string;
+      assetUrl: string;
+      durationSec: number;
+    }
+  | { type: 'CHARA_SCALE'; lineNumber: number; code: string; scale: number; durationSec?: number }
   | { type: 'CHARA_DEPTH'; lineNumber: number; code: string; depth: number }
   | { type: 'CHARA_FLIP'; lineNumber: number; code: string; flipX: boolean }
   | { type: 'CHARA_ROLL'; lineNumber: number; code: string; angle: number; durationSec: number }
-  | { type: 'CHARA_SHAKE'; lineNumber: number; code: string; durationSec: number; power: number }
+  | { type: 'CHARA_SHAKE'; lineNumber: number; code: string; durationSec: number; power: number; stop?: boolean }
+  | { type: 'CHARA_CLEAR'; lineNumber: number; code: string }
+  | {
+      type: 'COMM_CHARA';
+      lineNumber: number;
+      action: 'show' | 'face' | 'clear';
+      charaGraphId?: number;
+      assetUrl?: string;
+      face?: number;
+    }
   | { type: 'CHARA_LAYER'; lineNumber: number; childCode: string; parentCode?: string }
   | { type: 'CHARA_SPECIAL_EFFECT'; lineNumber: number; code: string; effect: string; durationSec: number }
   | { type: 'CHARA_CUT_IN'; lineNumber: number; code: string; effect: string; durationSec: number; pause: boolean }
