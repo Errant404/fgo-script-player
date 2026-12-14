@@ -238,7 +238,7 @@ export function CharacterSprite({
         height: bodyClipHeight,
         opacity,
         zIndex,
-        transformOrigin: `center ${STAGE_CENTER_Y}px`,
+        transformOrigin: 'center top',
         transform: `scale(${scaleX}, ${totalScale}) rotate(${slot.rotation}deg)`,
         transition: `opacity ${opacityDuration} ease, left ${moveDuration} ease, top ${moveDuration} ease, transform ${moveDuration} ease, filter ${FILTER_TRANSITION_SEC}s ease`,
         filter: filterCss,
