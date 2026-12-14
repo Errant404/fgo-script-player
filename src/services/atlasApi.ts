@@ -1,0 +1,155 @@
+import type { Region, SvtScript, WarBasic, WarNice } from '../types/atlas';
+import { resourceCache } from './cache';
+
+export const API_HOST = 'https://api.atlasacademy.io';
+export const ASSET_HOST = 'https://static.atlasacademy.io';
+
+export function getScriptAssetUrl(region: Region, scriptId: string): string {
+  let scriptPath = '';
+  if (scriptId === 'WarEpilogue108') {
+    scriptPath = '01/WarEpilogue108';
+  } else if (scriptId[0] === '0' || scriptId[0] === '9') {
+    if (scriptId.slice(0, 2) === '94') {
+      scriptPath = `94/${scriptId.slice(0, 4)}/${scriptId}`;
+    } else {
+      scriptPath = `${scriptId.slice(0, 2)}/${scriptId}`;
+    }
+  } else {
+    scriptPath = `Common/${scriptId}`;
+  }
+  return `${ASSET_HOST}/${region}/Script/${scriptPath}.txt`;
+}
+
+export function getCharaFigureMergedUrl(region: Region, charaGraphId: number | string): string {
+  return `${ASSET_HOST}/${region}/CharaFigure/${charaGraphId}/${charaGraphId}_merged.png`;
+}
+
+export function getCharaFigureBaseUrl(region: Region, charaGraphId: number | string): string {
+  return `${ASSET_HOST}/${region}/CharaFigure/${charaGraphId}/${charaGraphId}.png`;
+}
+
+export function getEquipAssetUrl(region: Region, equipId: string): string {
+  return `${ASSET_HOST}/${region}/CharaGraph/${equipId}/${equipId}a.png`;
+}
+
+export function getImageAssetUrl(region: Region, imageName: string): string {
+  return `${ASSET_HOST}/${region}/Image/${imageName}/${imageName}.png`;
+}
+
+export function getBackgroundAssetUrl(
+  region: Region,
+  bgId: string,
+  enableFullScreen: boolean
+): string {
+  return enableFullScreen
+    ? `${ASSET_HOST}/${region}/Back/back${bgId}_1344_626.png`
+    : `${ASSET_HOST}/${region}/Back/back${bgId}.png`;
+}
+
+export function getMarkImageUrl(region: Region, imageName: string): string {
+  return `${ASSET_HOST}/${region}/Marks/${imageName}.png`;
+}
+
+export function getBgmAssetUrl(region: Region, fileName: string): string {
+  return `${ASSET_HOST}/${region}/Audio/Bgm/${fileName}/${fileName}.mp3`;
+}
+
+export function getSoundEffectUrl(region: Region, fileName: string, folderOverride?: string): string {
+  let folder = 'SE';
+  switch (fileName.slice(0, 2)) {
+    case 'ba':
+      folder = 'Battle';
+      break;
+    case 'ad':
+      folder = 'SE';
+      break;
+    case 'ar':
+      folder = 'ResidentSE';
+      break;
+    case '21':
+      folder = 'SE_21';
+      break;
+  }
+  return `${ASSET_HOST}/${region}/Audio/${folderOverride ?? folder}/${fileName}.mp3`;
+}
+
+export function getVoiceAssetUrl(region: Region, scriptVoice: string): string {
+  const splitted = scriptVoice.split('_');
+  const voiceLine = splitted[splitted.length - 1] ?? '';
+  const fileName = splitted.slice(1).join('_');
+  const folderName = voiceLine.startsWith('B') ? 'Servants' : 'ChrVoice';
+  const folder = `${folderName}_${splitted[0]}`;
+  return `${ASSET_HOST}/${region}/Audio/${folder}/${fileName}.mp3`;
+}
+
+export function getTVoiceAssetUrl(region: Region, folder: string, fileName: string): string {
+  return `${ASSET_HOST}/${region}/Audio/${folder}/${fileName}.mp3`;
+}
+
+export function getMovieAssetUrl(region: Region, movieName: string): string {
+  return `${ASSET_HOST}/${region}/Movie/${movieName}.mp4`;
+}
+
+export async function fetchWarList(region: Region): Promise<WarBasic[]> {
+  return resourceCache.fetchJson<WarBasic[]>(`${API_HOST}/export/${region}/basic_war.json`);
+}
+
+export async function fetchWarDetail(region: Region, warId: number): Promise<WarNice> {
+  return resourceCache.fetchJson<WarNice>(`${API_HOST}/nice/${region}/war/${warId}`);
+}
+
+export async function fetchScriptText(region: Region, scriptId: string, customUrl?: string): Promise<string> {
+  const url = customUrl || getScriptAssetUrl(region, scriptId);
+  return resourceCache.fetchText(url);
+}
+
+const svtScriptCache = new Map<string, SvtScript>();
+
+export async function fetchSvtScripts(
+  region: Region,
+  charaIds: number[]
+): Promise<Map<number, SvtScript>> {
+  const uniqueIds = Array.from(new Set(charaIds.filter((id) => Number.isFinite(id) && id > 0)));
+  const result = new Map<number, SvtScript>();
+  const missing: number[] = [];
+
+  for (const id of uniqueIds) {
+    const key = `${region}:${id}`;
+    const cached = svtScriptCache.get(key);
+    if (cached) {
+      result.set(id, cached);
+    } else {
+      missing.push(id);
+    }
+  }
+
+  if (missing.length > 0) {
+    // Batch in chunks of 30 to avoid URL length limits
+    for (let i = 0; i < missing.length; i += 30) {
+      const chunk = missing.slice(i, i + 30);
+      const params = chunk.map((id) => `charaId=${id}`).join('&');
+      try {
+        const list = await resourceCache.fetchJson<SvtScript[]>(
+          `${API_HOST}/raw/${region}/svtScript?${params}`
+        );
+        for (const item of list) {
+          const key = `${region}:${item.id}`;
+          if (!svtScriptCache.has(key) || item.form === 0) {
+            svtScriptCache.set(key, item);
+          }
+          if (!result.has(item.id) || item.form === 0) {
+            result.set(item.id, item);
+          }
+        }
+      } catch {
+        // Fallback: individual character renders with default offsets
+      }
+    }
+  }
+
+  return result;
+}
+
+export function getCachedSvtScript(region: Region, charaId: number): SvtScript | undefined {
+  return svtScriptCache.get(`${region}:${charaId}`);
+}

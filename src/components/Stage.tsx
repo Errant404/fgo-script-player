@@ -1,0 +1,215 @@
+import { useEffect, useRef, useState } from 'react';
+import type { Region } from '../types/atlas';
+import type { StageState } from '../engine/types';
+import { CharacterSprite } from './CharacterSprite';
+
+interface StageProps {
+  region: Region;
+  state: StageState;
+  onStageClick: () => void;
+  onSkipMovie: () => void;
+  skipMovieLabel: string;
+  movieNoteLabel: string;
+}
+
+const LOGICAL_HEIGHT = 576;
+
+export function Stage({
+  region,
+  state,
+  onStageClick,
+  onSkipMovie,
+  skipMovieLabel,
+  movieNoteLabel,
+}: StageProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [scale, setScale] = useState(1);
+
+  const logicalWidth = state.fullScreen ? 1344 : 1024;
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const updateScale = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        const sx = rect.width / logicalWidth;
+        const sy = rect.height / LOGICAL_HEIGHT;
+        setScale(Math.min(sx, sy));
+      }
+    };
+    updateScale();
+    const ro = new ResizeObserver(updateScale);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [logicalWidth]);
+
+  const [bgFallback, setBgFallback] = useState(false);
+
+  useEffect(() => {
+    setBgFallback(false);
+  }, [state.backgroundUrl]);
+
+  const resolvedBgUrl =
+    state.backgroundUrl && bgFallback && state.backgroundUrl.includes('_1344_626.png')
+      ? state.backgroundUrl.replace('_1344_626.png', '.png')
+      : state.backgroundUrl;
+
+  const cameraFilters: string[] = [];
+  if (state.cameraFilter === 'gray') cameraFilters.push('grayscale(1)');
+  if (state.blurAmount > 0) cameraFilters.push(`blur(${Math.min(state.blurAmount, 12)}px)`);
+
+  const hasSepia = state.activeEffects.some((e) => e.includes('sepia'));
+
+  const characterList = Object.values(state.characters).map((slot) => {
+    if (slot.layerParent && state.characters[slot.layerParent]) {
+      const parent = state.characters[slot.layerParent];
+      return {
+        ...slot,
+        x: parent.x + slot.x,
+        y: parent.y + slot.y,
+        visible: slot.visible && parent.visible,
+        alpha: slot.alpha * parent.alpha,
+        depth: parent.depth + 0.1,
+      };
+    }
+    return slot;
+  });
+
+  return (
+    <div
+      ref={containerRef}
+      className="stage-outer"
+      onClick={onStageClick}
+      role="presentation"
+    >
+      <div
+        className={`stage-canvas ${state.shakeNonce > 0 ? 'anim-stage-shake' : ''}`}
+        key={state.shakeNonce > 0 ? `stage-${state.shakeNonce}` : 'stage'}
+        style={{
+          width: logicalWidth,
+          height: LOGICAL_HEIGHT,
+          transform: `scale(${scale})`,
+        }}
+      >
+        {/* Camera transform wrapper */}
+        <div
+          className="stage-camera"
+          style={{
+            width: logicalWidth,
+            height: LOGICAL_HEIGHT,
+            transform: `translate(${-state.camera.x}px, ${state.camera.y}px) scale(${state.camera.scale})`,
+            transition: `transform ${state.camera.durationSec}s ease`,
+            filter: cameraFilters.length > 0 ? cameraFilters.join(' ') : 'none',
+          }}
+        >
+          {/* Background */}
+          {resolvedBgUrl && (
+            <img
+              className="stage-background"
+              src={resolvedBgUrl}
+              alt=""
+              draggable={false}
+              onError={() => {
+                if (!bgFallback && state.backgroundUrl?.includes('_1344_626.png')) {
+                  setBgFallback(true);
+                }
+              }}
+            />
+          )}
+
+          {/* Characters / Images / Equips / SceneSets */}
+          {characterList.map((slot) => {
+            const isTalking =
+              state.charaTalkOn &&
+              state.talkingCode !== null &&
+              slot.code === state.talkingCode;
+            const dimmed =
+              state.charaTalkOn &&
+              state.talkingCode !== null &&
+              slot.code !== state.talkingCode &&
+              slot.assetType === 'chara';
+
+            return (
+              <CharacterSprite
+                key={slot.code}
+                region={region}
+                slot={slot}
+                stageWidth={logicalWidth}
+                dimmed={dimmed}
+                isTalking={isTalking && state.charaTalkDepthOn}
+                cameraFilter={state.cameraFilter}
+              />
+            );
+          })}
+        </div>
+
+        {/* Picture Frame */}
+        {state.pictureFrameUrl && (
+          <div
+            className="stage-picture-frame"
+            style={{ backgroundImage: `url("${state.pictureFrameUrl}")` }}
+          />
+        )}
+
+        {/* Sepia effect overlay */}
+        {hasSepia && <div className="stage-sepia-overlay" />}
+
+        {/* Tint Overlay */}
+        {state.tintOverlay.alpha > 0 && (
+          <div
+            className="stage-overlay"
+            style={{
+              backgroundColor: state.tintOverlay.color,
+              opacity: state.tintOverlay.alpha,
+              transition: `opacity ${state.tintOverlay.durationSec}s ease`,
+            }}
+          />
+        )}
+
+        {/* Fade Overlay */}
+        <div
+          className="stage-overlay"
+          style={{
+            backgroundColor: state.fadeOverlay.color,
+            opacity: state.fadeOverlay.alpha,
+            transition: `opacity ${state.fadeOverlay.durationSec}s ease`,
+          }}
+        />
+
+        {/* Flash Effect */}
+        {state.flashNonce > 0 && (
+          <div
+            key={`flash-${state.flashNonce}`}
+            className="stage-flash"
+            style={{ backgroundColor: state.flashColor }}
+          />
+        )}
+
+        {/* Movie Overlay */}
+        {state.movie && (
+          <div
+            className="stage-movie-overlay"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <video
+              src={state.movie.movieUrl}
+              controls
+              autoPlay
+              playsInline
+              onEnded={onSkipMovie}
+            />
+            <div className="stage-movie-bar">
+              <span>
+                {movieNoteLabel}: {state.movie.movieName}
+              </span>
+              <button type="button" onClick={onSkipMovie}>
+                {skipMovieLabel}
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

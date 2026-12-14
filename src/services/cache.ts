@@ -1,0 +1,217 @@
+const CACHE_NAME = 'fgo-script-player-v1';
+const MAX_CONCURRENT_PRELOADS = 6;
+const MAX_MEM_IMAGES = 120;
+
+export interface ImageDimensions {
+  width: number;
+  height: number;
+}
+
+export interface BufferStats {
+  queued: number;
+  loaded: number;
+  failed: number;
+}
+
+type StatsListener = (stats: BufferStats) => void;
+
+class ResourceCacheManager {
+  private jsonMem = new Map<string, unknown>();
+  private textMem = new Map<string, string>();
+  private imageDimMem = new Map<string, ImageDimensions>();
+  private preloadedUrls = new Set<string>();
+  private failedUrls = new Set<string>();
+  private inflightFetches = new Map<string, Promise<Response>>();
+  private preloadQueue: Array<{ url: string; kind: 'image' | 'audio' }> = [];
+  private activePreloads = 0;
+  private listeners = new Set<StatsListener>();
+
+  private stats: BufferStats = {
+    queued: 0,
+    loaded: 0,
+    failed: 0,
+  };
+
+  private emitStats() {
+    const snapshot = { ...this.stats };
+    for (const listener of this.listeners) {
+      listener(snapshot);
+    }
+  }
+
+  subscribeStats(listener: StatsListener): () => void {
+    this.listeners.add(listener);
+    listener({ ...this.stats });
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  private async openCache(): Promise<Cache | null> {
+    if (typeof caches === 'undefined') return null;
+    try {
+      return await caches.open(CACHE_NAME);
+    } catch {
+      return null;
+    }
+  }
+
+  async fetchCachedResponse(url: string): Promise<Response> {
+    const inflight = this.inflightFetches.get(url);
+    if (inflight) {
+      return inflight.then((r) => r.clone());
+    }
+
+    const promise = (async () => {
+      const cache = await this.openCache();
+      if (cache) {
+        const cached = await cache.match(url);
+        if (cached && cached.ok) {
+          return cached;
+        }
+      }
+
+      const response = await fetch(url);
+      if (response.ok && cache) {
+        cache.put(url, response.clone()).catch(() => {});
+      }
+      return response;
+    })();
+
+    this.inflightFetches.set(url, promise);
+    try {
+      const res = await promise;
+      return res.clone();
+    } finally {
+      this.inflightFetches.delete(url);
+    }
+  }
+
+  async fetchJson<T>(url: string): Promise<T> {
+    if (this.jsonMem.has(url)) {
+      return this.jsonMem.get(url) as T;
+    }
+    const res = await this.fetchCachedResponse(url);
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status} fetching ${url}`);
+    }
+    const data = (await res.json()) as T;
+    this.jsonMem.set(url, data);
+    return data;
+  }
+
+  async fetchText(url: string): Promise<string> {
+    if (this.textMem.has(url)) {
+      return this.textMem.get(url)!;
+    }
+    const res = await this.fetchCachedResponse(url);
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status} fetching ${url}`);
+    }
+    const text = await res.text();
+    this.textMem.set(url, text);
+    return text;
+  }
+
+  getImageDimensions(url: string): Promise<ImageDimensions> {
+    const cached = this.imageDimMem.get(url);
+    if (cached) return Promise.resolve(cached);
+
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.decoding = 'async';
+      img.onload = () => {
+        const dims = { width: img.naturalWidth || 1024, height: img.naturalHeight || 1024 };
+        if (this.imageDimMem.size >= MAX_MEM_IMAGES) {
+          const firstKey = this.imageDimMem.keys().next().value;
+          if (firstKey) this.imageDimMem.delete(firstKey);
+        }
+        this.imageDimMem.set(url, dims);
+        resolve(dims);
+      };
+      img.onerror = () => {
+        const fallback = { width: 1024, height: 1024 };
+        this.imageDimMem.set(url, fallback);
+        resolve(fallback);
+      };
+      img.src = url;
+    });
+  }
+
+  enqueuePreload(items: Array<{ url: string; kind: 'image' | 'audio' }>) {
+    let added = 0;
+    for (const item of items) {
+      if (!item.url) continue;
+      if (this.preloadedUrls.has(item.url) || this.failedUrls.has(item.url)) continue;
+      if (this.preloadQueue.some((q) => q.url === item.url)) continue;
+      this.preloadQueue.push(item);
+      added++;
+    }
+    if (added > 0) {
+      this.stats.queued += added;
+      this.emitStats();
+      this.drainQueue();
+    }
+  }
+
+  private drainQueue() {
+    while (this.activePreloads < MAX_CONCURRENT_PRELOADS && this.preloadQueue.length > 0) {
+      const next = this.preloadQueue.shift()!;
+      this.activePreloads++;
+      this.preloadSingle(next).finally(() => {
+        this.activePreloads--;
+        this.drainQueue();
+      });
+    }
+  }
+
+  private async preloadSingle(item: { url: string; kind: 'image' | 'audio' }) {
+    try {
+      if (item.kind === 'image') {
+        await new Promise<void>((resolve, reject) => {
+          const img = new Image();
+          img.decoding = 'async';
+          img.onload = () => {
+            if (!this.imageDimMem.has(item.url)) {
+              this.imageDimMem.set(item.url, {
+                width: img.naturalWidth || 1024,
+                height: img.naturalHeight || 1024,
+              });
+            }
+            resolve();
+          };
+          img.onerror = () => reject(new Error('Image load failed'));
+          img.src = item.url;
+        });
+      } else {
+        const res = await this.fetchCachedResponse(item.url);
+        if (!res.ok) throw new Error(`Audio HTTP ${res.status}`);
+        await res.arrayBuffer();
+      }
+      this.preloadedUrls.add(item.url);
+      this.stats.loaded++;
+    } catch {
+      this.failedUrls.add(item.url);
+      this.stats.failed++;
+    } finally {
+      this.stats.queued = Math.max(0, this.stats.queued - 1);
+      this.emitStats();
+    }
+  }
+
+  async clearAll() {
+    this.jsonMem.clear();
+    this.textMem.clear();
+    this.imageDimMem.clear();
+    this.preloadedUrls.clear();
+    this.failedUrls.clear();
+    this.preloadQueue = [];
+    this.stats = { queued: 0, loaded: 0, failed: 0 };
+    this.emitStats();
+    if (typeof caches !== 'undefined') {
+      await caches.delete(CACHE_NAME).catch(() => {});
+    }
+  }
+}
+
+export const resourceCache = new ResourceCacheManager();

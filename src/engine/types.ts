@@ -1,0 +1,265 @@
+import type { Region } from '../types/atlas';
+
+export type DialogueTextSize = 'small' | 'medium' | 'large' | 'x-large';
+export type DialogueTextAlign = 'left' | 'center' | 'right';
+
+export interface DialogueFormat {
+  colorHex?: string;
+  size?: DialogueTextSize;
+  align?: DialogueTextAlign;
+}
+
+export type DialogueNode =
+  | (DialogueFormat & { type: 'text'; text: string })
+  | (DialogueFormat & { type: 'newline' })
+  | (DialogueFormat & { type: 'ruby'; text: string; ruby: string })
+  | (DialogueFormat & { type: 'playerName' })
+  | (DialogueFormat & { type: 'line'; length: number })
+  | (DialogueFormat & { type: 'hiddenName'; svtId: number; hiddenName: string; trueName: string })
+  | (DialogueFormat & { type: 'image'; imageUrl: string; ruby?: string })
+  | (DialogueFormat & { type: 'speed'; speed: number })
+  | (DialogueFormat & { type: 'gender'; male: DialogueNode[]; female: DialogueNode[] });
+
+export interface ScriptPosition {
+  x: number;
+  y: number;
+}
+
+export interface ParsedChoiceOption {
+  id: number;
+  optionNodes: DialogueNode[];
+  targetPc: number;
+  routeType?: 'none' | 'true' | 'bad';
+}
+
+export interface ParsedSpeaker {
+  rawName: string;
+  speakerCode?: string;
+  spot?: string[];
+  nodes: DialogueNode[];
+}
+
+export type ScriptCommand =
+  | { type: 'ENABLE_FULL_SCREEN'; lineNumber: number }
+  | { type: 'SCENE'; lineNumber: number; bgId: string; assetUrl: string; crossFadeSec?: number }
+  | {
+      type: 'CHARA_SET';
+      lineNumber: number;
+      code: string;
+      charaGraphId: number;
+      assetUrl: string;
+      baseFace: number;
+      baseName: string;
+    }
+  | {
+      type: 'IMAGE_SET';
+      lineNumber: number;
+      code: string;
+      imageName: string;
+      assetUrl: string;
+      variant: 'normal' | 'vertical' | 'horizontal';
+    }
+  | {
+      type: 'EQUIP_SET';
+      lineNumber: number;
+      code: string;
+      equipId: string;
+      assetUrl: string;
+      baseFace: number;
+      baseName: string;
+    }
+  | {
+      type: 'SCENE_SET';
+      lineNumber: number;
+      code: string;
+      bgId: string;
+      assetUrl: string;
+      baseFace: number;
+    }
+  | {
+      type: 'CHARA_CHANGE';
+      lineNumber: number;
+      code: string;
+      charaGraphId: number;
+      assetUrl: string;
+      baseFace: number;
+      durationSec: number;
+    }
+  | {
+      type: 'CHARA_CROSS_FADE';
+      lineNumber: number;
+      code: string;
+      charaGraphId: number;
+      assetUrl: string;
+      baseFace: number;
+      durationSec: number;
+    }
+  | { type: 'CHARA_TALK'; lineNumber: number; code: string }
+  | { type: 'CHARA_TALK_TOGGLE'; lineNumber: number; toggle: 'on' | 'off' | 'depthOn' | 'depthOff' }
+  | { type: 'CHARA_FACE'; lineNumber: number; code: string; face: number; durationSec?: number }
+  | {
+      type: 'CHARA_FILTER';
+      lineNumber: number;
+      code: string;
+      filter: 'silhouette' | 'normal' | string;
+      colorHex?: string;
+    }
+  | {
+      type: 'CHARA_FADE_IN';
+      lineNumber: number;
+      code: string;
+      durationSec: number;
+      position?: ScriptPosition;
+      fsOffset?: 'left' | 'right';
+    }
+  | { type: 'CHARA_FADE_OUT'; lineNumber: number; code: string; durationSec: number }
+  | { type: 'CHARA_FADE_TIME'; lineNumber: number; code: string; durationSec: number; alpha: number }
+  | {
+      type: 'CHARA_MOVE';
+      lineNumber: number;
+      code: string;
+      position: ScriptPosition;
+      durationSec: number;
+      fsOffset?: 'left' | 'right';
+      isReturn?: boolean;
+    }
+  | {
+      type: 'CHARA_PUT';
+      lineNumber: number;
+      code: string;
+      position: ScriptPosition;
+      fsOffset?: 'left' | 'right';
+    }
+  | { type: 'CHARA_SCALE'; lineNumber: number; code: string; scale: number }
+  | { type: 'CHARA_DEPTH'; lineNumber: number; code: string; depth: number }
+  | { type: 'CHARA_FLIP'; lineNumber: number; code: string; flipX: boolean }
+  | { type: 'CHARA_ROLL'; lineNumber: number; code: string; angle: number; durationSec: number }
+  | { type: 'CHARA_SHAKE'; lineNumber: number; code: string; durationSec: number; power: number }
+  | { type: 'CHARA_LAYER'; lineNumber: number; childCode: string; parentCode?: string }
+  | { type: 'CHARA_SPECIAL_EFFECT'; lineNumber: number; code: string; effect: string; durationSec: number }
+  | { type: 'CHARA_CUT_IN'; lineNumber: number; code: string; effect: string; durationSec: number; pause: boolean }
+  | { type: 'CHARA_EFFECT'; lineNumber: number; code: string; effect: string; stop?: boolean }
+  | { type: 'FADE'; lineNumber: number; direction: 'in' | 'out'; color: string; durationSec: number }
+  | { type: 'WIPE'; lineNumber: number; direction: 'in' | 'out'; style: string; durationSec: number }
+  | { type: 'FLASH'; lineNumber: number; color: string; durationSec: number }
+  | { type: 'OVERLAY'; lineNumber: number; color: string; alpha: number; durationSec: number }
+  | { type: 'SHAKE'; lineNumber: number; durationSec: number; power: number }
+  | { type: 'CAMERA_MOVE'; lineNumber: number; scale: number; x: number; y: number; durationSec: number }
+  | { type: 'CAMERA_HOME'; lineNumber: number; durationSec: number }
+  | { type: 'CAMERA_FILTER'; lineNumber: number; filter: 'normal' | 'gray' | 'summon' | string }
+  | { type: 'BLUR'; lineNumber: number; amount: number; durationSec: number }
+  | { type: 'PICTURE_FRAME'; lineNumber: number; assetUrl?: string }
+  | { type: 'EFFECT'; lineNumber: number; effect: string; stop?: boolean; destroy?: boolean }
+  | { type: 'BGM'; lineNumber: number; fileName: string; assetUrl: string; volume?: number; fadeinSec?: number }
+  | { type: 'BGM_STOP'; lineNumber: number; fileName?: string; fadeoutSec: number }
+  | { type: 'BGM_VOLUME'; lineNumber: number; volume: number; durationSec: number }
+  | { type: 'SE'; lineNumber: number; fileName: string; assetUrl: string; loop?: boolean }
+  | { type: 'SE_STOP'; lineNumber: number; fileName?: string; fadeoutSec?: number }
+  | { type: 'VOICE'; lineNumber: number; fileName: string; assetUrl: string }
+  | { type: 'SOUND_STOP_ALL'; lineNumber: number }
+  | { type: 'MESSAGE_VISIBLE'; lineNumber: number; visible: boolean }
+  | { type: 'WAIT'; lineNumber: number; kind: 'time' | 'touch' | 'fade' | 'other'; durationSec: number }
+  | { type: 'CRI_MOVIE'; lineNumber: number; movieName: string; movieUrl: string }
+  | { type: 'LABEL'; lineNumber: number; name: string }
+  | { type: 'FLAG'; lineNumber: number; name: string; value: string }
+  | { type: 'BRANCH'; lineNumber: number; labelName: string; flagName?: string; flagValue?: string }
+  | { type: 'BRANCH_MASTER_GENDER'; lineNumber: number; maleLabel: string; femaleLabel: string }
+  | { type: 'BRANCH_QUEST_NOT_CLEAR'; lineNumber: number; labelName: string; questId: number }
+  | { type: 'JUMP'; lineNumber: number; targetPc: number }
+  | {
+      type: 'DIALOGUE';
+      lineNumber: number;
+      speaker?: ParsedSpeaker;
+      nodes: DialogueNode[];
+      inlineCommands: ScriptCommand[];
+      voiceUrl?: string;
+      maleVoiceUrl?: string;
+      femaleVoiceUrl?: string;
+    }
+  | { type: 'CHOICES'; lineNumber: number; options: ParsedChoiceOption[] }
+  | { type: 'END'; lineNumber: number }
+  | { type: 'UNPARSED'; lineNumber: number; raw: string; parameters: string[] };
+
+export interface ParsedScript {
+  region: Region;
+  scriptId: string;
+  commands: ScriptCommand[];
+  labels: Record<string, number>;
+  charaGraphIds: number[];
+  unparsedCount: number;
+}
+
+export interface CharacterSlotState {
+  code: string;
+  assetType: 'chara' | 'image' | 'equip' | 'scene';
+  imageVariant?: 'normal' | 'vertical' | 'horizontal';
+  charaGraphId?: number;
+  assetUrl: string;
+  baseName: string;
+  face: number;
+  visible: boolean;
+  alpha: number;
+  x: number;
+  y: number;
+  scale: number;
+  depth: number;
+  filter: 'normal' | 'silhouette' | string;
+  filterColor?: string;
+  flipX: boolean;
+  rotation: number;
+  transitionSec: number;
+  shakeNonce: number;
+  specialEffect?: { name: string; durationSec: number; nonce: number };
+  layerParent?: string;
+  activeEffects: string[];
+}
+
+export interface ActiveDialogue {
+  speaker?: ParsedSpeaker;
+  nodes: DialogueNode[];
+  voiceUrl?: string;
+  lineNumber: number;
+}
+
+export interface StageState {
+  pc: number;
+  stepIndex: number;
+  ended: boolean;
+  fullScreen: boolean;
+  backgroundUrl: string | null;
+  backgroundCrossFadeSec: number;
+  characters: Record<string, CharacterSlotState>;
+  talkingCode: string | null;
+  charaTalkOn: boolean;
+  charaTalkDepthOn: boolean;
+  bgm: { fileName: string; assetUrl: string; volume: number } | null;
+  fadeOverlay: { color: string; alpha: number; durationSec: number };
+  tintOverlay: { color: string; alpha: number; durationSec: number };
+  flashNonce: number;
+  flashColor: string;
+  shakeNonce: number;
+  shakePower: number;
+  camera: { x: number; y: number; scale: number; durationSec: number };
+  cameraFilter: string;
+  blurAmount: number;
+  pictureFrameUrl: string | null;
+  activeEffects: string[];
+  messageVisible: boolean;
+  flags: Record<string, string>;
+  dialogue: ActiveDialogue | null;
+  choices: ParsedChoiceOption[] | null;
+  movie: { movieName: string; movieUrl: string } | null;
+  waitingTouch: boolean;
+}
+
+export interface HistoryEntry {
+  id: number;
+  stepIndex: number;
+  pc: number;
+  kind: 'dialogue' | 'choice' | 'movie';
+  speakerName?: string;
+  nodes?: DialogueNode[];
+  chosenText?: string;
+  voiceUrl?: string;
+  snapshot: StageState;
+}

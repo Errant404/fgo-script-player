@@ -1,0 +1,1222 @@
+import type { Region } from '../types/atlas';
+import {
+  ASSET_HOST,
+  getBackgroundAssetUrl,
+  getBgmAssetUrl,
+  getCharaFigureMergedUrl,
+  getEquipAssetUrl,
+  getImageAssetUrl,
+  getMarkImageUrl,
+  getMovieAssetUrl,
+  getSoundEffectUrl,
+  getTVoiceAssetUrl,
+  getVoiceAssetUrl,
+} from '../services/atlasApi';
+import type {
+  DialogueFormat,
+  DialogueNode,
+  DialogueTextAlign,
+  DialogueTextSize,
+  ParsedChoiceOption,
+  ParsedScript,
+  ParsedSpeaker,
+  ScriptCommand,
+  ScriptPosition,
+} from './types';
+
+const POSITION_LIST: ScriptPosition[] = [
+  { x: -256, y: 0 },
+  { x: 0, y: 0 },
+  { x: 256, y: 0 },
+  { x: -438, y: 0 },
+  { x: -512, y: 0 },
+  { x: 438, y: 0 },
+  { x: 512, y: 0 },
+];
+
+function getPunctuation(region: Region) {
+  if (region === 'KR') {
+    return { colon: ':', questionMark: '?', exclamationMark: '!' };
+  }
+  return { colon: '：', questionMark: '？', exclamationMark: '！' };
+}
+
+function parsePosition(posStr?: string): ScriptPosition {
+  if (!posStr) return { x: 0, y: 0 };
+  if (posStr.includes(',')) {
+    const [xs, ys] = posStr.split(',');
+    const x = parseFloat(xs);
+    const y = parseFloat(ys);
+    return {
+      x: Number.isFinite(x) ? x : 0,
+      y: Number.isFinite(y) ? y : 0,
+    };
+  }
+  const idx = parseInt(posStr, 10);
+  if (Number.isFinite(idx) && POSITION_LIST[idx]) {
+    return { ...POSITION_LIST[idx] };
+  }
+  return { x: 0, y: 0 };
+}
+
+function parseNum(val: string | undefined, fallback = 0): number {
+  if (val === undefined) return fallback;
+  const n = parseFloat(val);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function stripQuotes(s: string | undefined): string {
+  if (!s) return '';
+  if (s.startsWith('"') && s.endsWith('"') && s.length >= 2) {
+    return s.slice(1, -1);
+  }
+  return s;
+}
+
+export function parseParameters(raw: string): string[] {
+  const trimmed = raw.replace(/[\r\n]/g, ' ').trim();
+  const start = trimmed.startsWith('[') ? 1 : 0;
+  const end = trimmed.endsWith(']') ? trimmed.length - 1 : trimmed.length;
+  const inner = trimmed.slice(start, end);
+  const matches = inner.match(/[^\s"]+|"([^"]*)"/g) ?? [];
+  return matches.map((m) => stripQuotes(m));
+}
+
+function splitTokens(line: string): string[] {
+  const result: string[] = [];
+  let buf = '';
+  let depth = 0;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '[') {
+      if (depth === 0) {
+        if (buf) result.push(buf);
+        buf = '[';
+      } else {
+        buf += '[';
+      }
+      depth++;
+    } else if (ch === ']') {
+      if (depth > 0) {
+        depth--;
+        buf += ']';
+        if (depth === 0) {
+          result.push(buf);
+          buf = '';
+        }
+      } else {
+        buf += ']';
+      }
+    } else {
+      buf += ch;
+    }
+  }
+  if (buf) result.push(buf);
+  return result;
+}
+
+function splitFirst(str: string, sep: string): [string, string] {
+  const idx = str.indexOf(sep);
+  if (idx === -1) return [str, ''];
+  return [str.slice(0, idx), str.slice(idx + sep.length)];
+}
+
+interface ParseContext {
+  region: Region;
+  enableFullScreen: boolean;
+  charaGraphIds: Set<number>;
+  unparsedCount: number;
+}
+
+const KNOWN_INLINE_IGNORES = new Set(['k', 'q', 'page', 'c', 'g', 't', 'l', 'clear', 'wait', 'wt']);
+
+function parseDialogueContent(
+  raw: string,
+  ctx: ParseContext,
+  lineNumber: number,
+  inlineCommandsOut: ScriptCommand[]
+): DialogueNode[] {
+  const nodes: DialogueNode[] = [];
+  const fmt: DialogueFormat = {};
+
+  const parseSub = (text: string, inheritedFmt: DialogueFormat): DialogueNode[] => {
+    const subNodes: DialogueNode[] = [];
+    const localFmt: DialogueFormat = { ...inheritedFmt };
+    for (const token of splitTokens(text)) {
+      if (!token.startsWith('[') || !token.endsWith(']')) {
+        subNodes.push({ type: 'text', text: token, ...localFmt });
+        continue;
+      }
+
+      const inner = token.slice(1, -1);
+
+      // Ruby: [#base:ruby]
+      if (inner.startsWith('#')) {
+        const body = inner.slice(1);
+        const [base, ruby] = splitFirst(body, ':');
+        subNodes.push({ type: 'ruby', text: base, ruby: ruby || '', ...localFmt });
+        continue;
+      }
+
+      // Gender ternary: [&male:female]
+      if (inner.startsWith('&') && inner.includes(':')) {
+        const body = inner.slice(1);
+        // Split on top-level colon (not inside nested brackets)
+        let colonIdx = -1;
+        let depth = 0;
+        for (let i = 0; i < body.length; i++) {
+          if (body[i] === '[') depth++;
+          else if (body[i] === ']') depth = Math.max(0, depth - 1);
+          else if (body[i] === ':' && depth === 0) {
+            colonIdx = i;
+            break;
+          }
+        }
+        if (colonIdx !== -1) {
+          const maleStr = body.slice(0, colonIdx);
+          const femaleStr = body.slice(colonIdx + 1);
+          subNodes.push({
+            type: 'gender',
+            male: parseSub(maleStr, localFmt),
+            female: parseSub(femaleStr, localFmt),
+            ...localFmt,
+          });
+          continue;
+        }
+      }
+
+      const params = parseParameters(token);
+      const cmd = params[0] ?? '';
+
+      // 6-char hex color code e.g. [51d4ff] or [FFFFFF]
+      if (/^[0-9a-fA-F]{6}$/.test(cmd)) {
+        localFmt.colorHex = cmd;
+        continue;
+      }
+
+      if (cmd === '-') {
+        localFmt.colorHex = undefined;
+        localFmt.size = undefined;
+        continue;
+      }
+
+      if (cmd === 'f' || cmd === 'fontSize' || cmd === 'font') {
+        const sz = params[1];
+        if (!sz || sz === '-') {
+          localFmt.size = undefined;
+        } else if (sz === 'small' || sz === 'medium' || sz === 'large' || sz === 'x-large') {
+          localFmt.size = sz as DialogueTextSize;
+        }
+        continue;
+      }
+
+      if (cmd === 'align') {
+        const al = params[1];
+        if (al === 'center' || al === 'right' || al === 'left') {
+          localFmt.align = al as DialogueTextAlign;
+        } else {
+          localFmt.align = undefined;
+        }
+        continue;
+      }
+
+      if (cmd === 'r' || cmd === 'sr' || cmd === 'csr') {
+        subNodes.push({ type: 'newline', ...localFmt });
+        continue;
+      }
+
+      if (cmd === 's' || cmd === 'speed') {
+        subNodes.push({
+          type: 'speed',
+          speed: params[1] === '-' ? -1 : parseNum(params[1], 1),
+          ...localFmt,
+        });
+        continue;
+      }
+
+      if (cmd === '%1') {
+        subNodes.push({ type: 'playerName', ...localFmt });
+        continue;
+      }
+
+      if (cmd === 'line' || /^line\d/.test(cmd)) {
+        const len = cmd === 'line' ? parseNum(params[1], 3) : parseNum(cmd.slice(4), 3);
+        subNodes.push({ type: 'line', length: Math.max(1, Math.round(len)), ...localFmt });
+        continue;
+      }
+
+      if (cmd === 'servantName') {
+        const rest = inner.replace(/^servantName\s+/, '');
+        const parts = rest.split(':');
+        const svtId = parseInt(parts[0] ?? '0', 10) || 0;
+        const hiddenName = parts[1] ?? '';
+        const trueName = parts[2] ?? hiddenName;
+        subNodes.push({
+          type: 'hiddenName',
+          svtId,
+          hiddenName,
+          trueName,
+          ...localFmt,
+        });
+        continue;
+      }
+
+      if (cmd === 'image' || cmd === 'i') {
+        const [imgPart, ruby] = splitFirst(inner, ':');
+        const imgName = imgPart.trim().split(/\s+/)[1] ?? '';
+        if (imgName) {
+          subNodes.push({
+            type: 'image',
+            imageUrl: getMarkImageUrl(ctx.region, imgName),
+            ruby: ruby || undefined,
+            ...localFmt,
+          });
+        }
+        continue;
+      }
+
+      if (KNOWN_INLINE_IGNORES.has(cmd)) {
+        continue;
+      }
+
+      // Otherwise treat as inline bracket command (e.g. [se ...], [charaFace ...], [shake ...], [voice ...])
+      const inlineCmd = parseBracketCommand(params, token, lineNumber, ctx);
+      if (inlineCmd.type !== 'UNPARSED') {
+        inlineCommandsOut.push(inlineCmd);
+      }
+    }
+    return subNodes;
+  };
+
+  nodes.push(...parseSub(raw, fmt));
+  return nodes;
+}
+
+function parseSpeaker(line: string, ctx: ParseContext, lineNumber: number): ParsedSpeaker {
+  const noMarker = line.slice(1);
+  const { colon } = getPunctuation(ctx.region);
+  let speakerCode: string | undefined;
+  let name = noMarker;
+
+  // Only split on colon if it looks like a speakerCode prefix (short, no brackets)
+  const colonIdx = noMarker.indexOf(colon);
+  if (colonIdx !== -1 && colonIdx <= 6 && !noMarker.slice(0, colonIdx).includes('[')) {
+    speakerCode = noMarker.slice(0, colonIdx).trim();
+    name = noMarker.slice(colonIdx + colon.length);
+  }
+
+  let spot: string[] | undefined;
+  const spotIdx = name.indexOf('=spot');
+  if (spotIdx !== -1) {
+    const spotRaw = name.slice(spotIdx + 5);
+    name = name.slice(0, spotIdx);
+    const cleaned = spotRaw.replace(/^\(/, '').replace(/\)$/, '');
+    spot = cleaned
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+
+  const dummyInline: ScriptCommand[] = [];
+  const nodes = parseDialogueContent(name, ctx, lineNumber, dummyInline);
+
+  return {
+    rawName: name,
+    speakerCode,
+    spot,
+    nodes,
+  };
+}
+
+function normalizeColor(c: string | undefined): string {
+  if (!c) return '#000000';
+  const low = c.toLowerCase();
+  if (low === 'black') return '#000000';
+  if (low === 'white') return '#ffffff';
+  if (low === 'red') return '#cc1111';
+  if (low === 'blue') return '#1133aa';
+  if (/^[0-9a-f]{6}$/i.test(low)) return `#${low}`;
+  if (/^#[0-9a-f]{6}$/i.test(low)) return low;
+  return '#000000';
+}
+
+function parseBracketCommand(
+  params: string[],
+  raw: string,
+  lineNumber: number,
+  ctx: ParseContext
+): ScriptCommand {
+  const cmd = params[0] ?? '';
+
+  switch (cmd) {
+    case 'enableFullScreen':
+      ctx.enableFullScreen = true;
+      return { type: 'ENABLE_FULL_SCREEN', lineNumber };
+
+    case 'scene': {
+      const bgId = params[1] ?? '';
+      return {
+        type: 'SCENE',
+        lineNumber,
+        bgId,
+        assetUrl: getBackgroundAssetUrl(ctx.region, bgId, ctx.enableFullScreen),
+        crossFadeSec: params[3] !== undefined ? parseNum(params[3], 0) : undefined,
+      };
+    }
+
+    case 'charaSet': {
+      const charaGraphId = parseInt(params[2] ?? '0', 10) || 0;
+      if (charaGraphId > 0) ctx.charaGraphIds.add(charaGraphId);
+      return {
+        type: 'CHARA_SET',
+        lineNumber,
+        code: params[1] ?? '',
+        charaGraphId,
+        assetUrl: getCharaFigureMergedUrl(ctx.region, params[2] ?? '0'),
+        baseFace: parseInt(params[3] ?? '1', 10) || 0,
+        baseName: params[4] ?? '',
+      };
+    }
+
+    case 'imageSet':
+    case 'verticalImageSet':
+    case 'horizontalImageSet':
+    case 'masterImageSet': {
+      const variant =
+        cmd === 'verticalImageSet'
+          ? 'vertical'
+          : cmd === 'horizontalImageSet'
+            ? 'horizontal'
+            : 'normal';
+      const imageName = params[2] ?? '';
+      return {
+        type: 'IMAGE_SET',
+        lineNumber,
+        code: params[1] ?? '',
+        imageName,
+        assetUrl: getImageAssetUrl(ctx.region, imageName),
+        variant,
+      };
+    }
+
+    case 'equipSet':
+      return {
+        type: 'EQUIP_SET',
+        lineNumber,
+        code: params[1] ?? '',
+        equipId: params[2] ?? '',
+        assetUrl: getEquipAssetUrl(ctx.region, params[2] ?? ''),
+        baseFace: parseInt(params[3] ?? '0', 10) || 0,
+        baseName: params[4] ?? '',
+      };
+
+    case 'sceneSet': {
+      const bgId = params[2] ?? '';
+      return {
+        type: 'SCENE_SET',
+        lineNumber,
+        code: params[1] ?? '',
+        bgId,
+        assetUrl: getBackgroundAssetUrl(ctx.region, bgId, ctx.enableFullScreen),
+        baseFace: parseInt(params[3] ?? '1', 10) || 1,
+      };
+    }
+
+    case 'charaChange': {
+      const charaGraphId = parseInt(params[2] ?? '0', 10) || 0;
+      if (charaGraphId > 0) ctx.charaGraphIds.add(charaGraphId);
+      return {
+        type: 'CHARA_CHANGE',
+        lineNumber,
+        code: params[1] ?? '',
+        charaGraphId,
+        assetUrl: getCharaFigureMergedUrl(ctx.region, params[2] ?? '0'),
+        baseFace: parseInt(params[3] ?? '1', 10) || 0,
+        durationSec: parseNum(params[5], 0.3),
+      };
+    }
+
+    case 'charaCrossFade': {
+      const charaGraphId = parseInt(params[2] ?? '0', 10) || 0;
+      if (charaGraphId > 0) ctx.charaGraphIds.add(charaGraphId);
+      return {
+        type: 'CHARA_CROSS_FADE',
+        lineNumber,
+        code: params[1] ?? '',
+        charaGraphId,
+        assetUrl: getCharaFigureMergedUrl(ctx.region, params[2] ?? '0'),
+        baseFace: parseInt(params[3] ?? '1', 10) || 0,
+        durationSec: parseNum(params[4], 0.4),
+      };
+    }
+
+    case 'charaTalk': {
+      const target = params[1] ?? '';
+      if (target === 'on' || target === 'off' || target === 'depthOn' || target === 'depthOff') {
+        return { type: 'CHARA_TALK_TOGGLE', lineNumber, toggle: target };
+      }
+      return { type: 'CHARA_TALK', lineNumber, code: target };
+    }
+
+    case 'charaFace':
+      return {
+        type: 'CHARA_FACE',
+        lineNumber,
+        code: params[1] ?? '',
+        face: parseInt(params[2] ?? '0', 10) || 0,
+      };
+
+    case 'charaFaceFade':
+      return {
+        type: 'CHARA_FACE',
+        lineNumber,
+        code: params[1] ?? '',
+        face: parseInt(params[2] ?? '0', 10) || 0,
+        durationSec: parseNum(params[3], 0.2),
+      };
+
+    case 'charaFilter':
+      return {
+        type: 'CHARA_FILTER',
+        lineNumber,
+        code: params[1] ?? '',
+        filter: params[2] ?? 'normal',
+        colorHex: params[3],
+      };
+
+    case 'charaFadein':
+    case 'charaFadeinFSL':
+    case 'charaFadeinFSR':
+      return {
+        type: 'CHARA_FADE_IN',
+        lineNumber,
+        code: params[1] ?? '',
+        durationSec: parseNum(params[2], 0.2),
+        position: params[3] !== undefined ? parsePosition(params[3]) : undefined,
+        fsOffset: cmd === 'charaFadeinFSL' ? 'left' : cmd === 'charaFadeinFSR' ? 'right' : undefined,
+      };
+
+    case 'charaFadeout':
+      return {
+        type: 'CHARA_FADE_OUT',
+        lineNumber,
+        code: params[1] ?? '',
+        durationSec: parseNum(params[2], 0.2),
+      };
+
+    case 'charaFadeTime':
+      return {
+        type: 'CHARA_FADE_TIME',
+        lineNumber,
+        code: params[1] ?? '',
+        durationSec: parseNum(params[2], 0.2),
+        alpha: parseNum(params[3], 1),
+      };
+
+    case 'charaMove':
+    case 'charaMoveFSL':
+    case 'charaMoveFSR':
+    case 'charaMoveReturn':
+    case 'charaMoveReturnFSL':
+    case 'charaMoveReturnFSR':
+      return {
+        type: 'CHARA_MOVE',
+        lineNumber,
+        code: params[1] ?? '',
+        position: parsePosition(params[2]),
+        durationSec: parseNum(params[3], 0.3),
+        fsOffset: cmd.endsWith('FSL') ? 'left' : cmd.endsWith('FSR') ? 'right' : undefined,
+        isReturn: cmd.includes('Return'),
+      };
+
+    case 'charaPut':
+    case 'charaPutFSL':
+    case 'charaPutFSR':
+      return {
+        type: 'CHARA_PUT',
+        lineNumber,
+        code: params[1] ?? '',
+        position: parsePosition(params[2]),
+        fsOffset: cmd === 'charaPutFSL' ? 'left' : cmd === 'charaPutFSR' ? 'right' : undefined,
+      };
+
+    case 'charaScale':
+      return {
+        type: 'CHARA_SCALE',
+        lineNumber,
+        code: params[1] ?? '',
+        scale: parseNum(params[2], 1),
+      };
+
+    case 'charaDepth':
+      return {
+        type: 'CHARA_DEPTH',
+        lineNumber,
+        code: params[1] ?? '',
+        depth: parseNum(params[2], 0),
+      };
+
+    case 'charaFlip':
+      return {
+        type: 'CHARA_FLIP',
+        lineNumber,
+        code: params[1] ?? '',
+        flipX: params[2] === 'H' || params[2] === '1' || params[2] === 'true',
+      };
+
+    case 'charaRoll':
+    case 'charaRollMove':
+      return {
+        type: 'CHARA_ROLL',
+        lineNumber,
+        code: params[1] ?? '',
+        angle: parseNum(params[2], 0),
+        durationSec: parseNum(params[3], 0.2),
+      };
+
+    case 'charaShake':
+      return {
+        type: 'CHARA_SHAKE',
+        lineNumber,
+        code: params[1] ?? '',
+        power: parseNum(params[2], 5),
+        durationSec: parseNum(params[5] ?? params[4], 0.4),
+      };
+
+    case 'charaLayer':
+      return {
+        type: 'CHARA_LAYER',
+        lineNumber,
+        parentCode: params[2] ? params[1] : undefined,
+        childCode: params[2] ?? params[1] ?? '',
+      };
+
+    case 'charaSpecialEffect':
+      return {
+        type: 'CHARA_SPECIAL_EFFECT',
+        lineNumber,
+        code: params[1] ?? '',
+        effect: params[2] ?? '',
+        durationSec: parseNum(params[4] ?? params[3], 1.0),
+      };
+
+    case 'charaCutin':
+    case 'charaCutinPause':
+      return {
+        type: 'CHARA_CUT_IN',
+        lineNumber,
+        code: params[1] ?? '',
+        effect: params[2] ?? 'leftToRight',
+        durationSec: parseNum(params[3], 0.3),
+        pause: cmd === 'charaCutinPause',
+      };
+
+    case 'charaEffect':
+    case 'charaBackEffect':
+      return {
+        type: 'CHARA_EFFECT',
+        lineNumber,
+        code: params[1] ?? '',
+        effect: params[2] ?? '',
+        stop: false,
+      };
+
+    case 'charaEffectStop':
+    case 'charaEffectDestroy':
+    case 'charaBackEffectStop':
+    case 'charaBackEffectDestroy':
+      return {
+        type: 'CHARA_EFFECT',
+        lineNumber,
+        code: params[1] ?? '',
+        effect: params[2] ?? '',
+        stop: true,
+      };
+
+    case 'fadeout':
+      return {
+        type: 'FADE',
+        lineNumber,
+        direction: 'out',
+        color: normalizeColor(params[1]),
+        durationSec: parseNum(params[2], 0.5),
+      };
+
+    case 'fadein':
+      return {
+        type: 'FADE',
+        lineNumber,
+        direction: 'in',
+        color: normalizeColor(params[1]),
+        durationSec: parseNum(params[2], 0.5),
+      };
+
+    case 'wipeout':
+      return {
+        type: 'WIPE',
+        lineNumber,
+        direction: 'out',
+        style: params[1] ?? 'leftToRight',
+        durationSec: parseNum(params[2], 0.5),
+      };
+
+    case 'wipein':
+      return {
+        type: 'WIPE',
+        lineNumber,
+        direction: 'in',
+        style: params[1] ?? 'leftToRight',
+        durationSec: parseNum(params[2], 0.5),
+      };
+
+    case 'flashin':
+      return {
+        type: 'FLASH',
+        lineNumber,
+        color: normalizeColor(params[3] ?? 'white'),
+        durationSec: parseNum(params[2], 0.3),
+      };
+
+    case 'overlayFadein':
+      return {
+        type: 'OVERLAY',
+        lineNumber,
+        color: normalizeColor(params[3] ?? 'black'),
+        alpha: parseNum(params[2], 0.5),
+        durationSec: parseNum(params[1], 0.3),
+      };
+
+    case 'overlayFadeout':
+      return {
+        type: 'OVERLAY',
+        lineNumber,
+        color: '#000000',
+        alpha: 0,
+        durationSec: parseNum(params[1], 0.3),
+      };
+
+    case 'shake':
+      return {
+        type: 'SHAKE',
+        lineNumber,
+        durationSec: parseNum(params[1], 0.4),
+        power: parseNum(params[3] ?? params[2], 8),
+      };
+
+    case 'cameraMove':
+      return {
+        type: 'CAMERA_MOVE',
+        lineNumber,
+        durationSec: parseNum(params[1], 0.5),
+        x: parseNum(params[2], 0),
+        y: parseNum(params[3], 0),
+        scale: parseNum(params[4], 1),
+      };
+
+    case 'cameraHome':
+      return {
+        type: 'CAMERA_HOME',
+        lineNumber,
+        durationSec: parseNum(params[1], 0.5),
+      };
+
+    case 'cameraFilter':
+      return {
+        type: 'CAMERA_FILTER',
+        lineNumber,
+        filter: params[1] ?? 'normal',
+      };
+
+    case 'blur':
+      return {
+        type: 'BLUR',
+        lineNumber,
+        amount: parseNum(params[3] ?? params[2], 0),
+        durationSec: parseNum(params[2], 0.3),
+      };
+
+    case 'pictureFrame': {
+      const name = params[1];
+      let assetUrl: string | undefined;
+      if (name) {
+        assetUrl =
+          name === 'cut063_cinema' && ctx.enableFullScreen
+            ? `${ASSET_HOST}/${ctx.region}/Image/cut063_cinema_fs/cut063_cinema_fs.png`
+            : getImageAssetUrl(ctx.region, name);
+      }
+      return { type: 'PICTURE_FRAME', lineNumber, assetUrl };
+    }
+
+    case 'effect':
+    case 'backEffect':
+      return { type: 'EFFECT', lineNumber, effect: params[1] ?? '' };
+
+    case 'effectStop':
+    case 'backEffectStop':
+      return { type: 'EFFECT', lineNumber, effect: params[1] ?? '', stop: true };
+
+    case 'effectDestroy':
+    case 'backEffectDestroy':
+      return { type: 'EFFECT', lineNumber, effect: params[1] ?? '', destroy: true };
+
+    case 'bgm':
+      return {
+        type: 'BGM',
+        lineNumber,
+        fileName: params[1] ?? '',
+        assetUrl: getBgmAssetUrl(ctx.region, params[1] ?? ''),
+        fadeinSec: params[2] !== undefined ? parseNum(params[2], 0) : undefined,
+        volume: params[3] !== undefined ? parseNum(params[3], 1) : undefined,
+      };
+
+    case 'bgmStop':
+      return {
+        type: 'BGM_STOP',
+        lineNumber,
+        fileName: params[1],
+        fadeoutSec: parseNum(params[2], 0.5),
+      };
+
+    case 'bgmVolume':
+      return {
+        type: 'BGM_VOLUME',
+        lineNumber,
+        volume: parseNum(params[2], 1),
+        durationSec: parseNum(params[3], 0.3),
+      };
+
+    case 'se':
+    case 'seLoop':
+      return {
+        type: 'SE',
+        lineNumber,
+        fileName: params[1] ?? '',
+        assetUrl: getSoundEffectUrl(ctx.region, params[1] ?? ''),
+        loop: cmd === 'seLoop',
+      };
+
+    case 'cueSe':
+      return {
+        type: 'SE',
+        lineNumber,
+        fileName: params[2] ?? '',
+        assetUrl: getSoundEffectUrl(ctx.region, params[2] ?? '', params[1]),
+      };
+
+    case 'seStop':
+    case 'cueSeStop':
+      return {
+        type: 'SE_STOP',
+        lineNumber,
+        fileName: params[1],
+        fadeoutSec: parseNum(params[2], 0.2),
+      };
+
+    case 'voice':
+      return {
+        type: 'VOICE',
+        lineNumber,
+        fileName: params[1] ?? '',
+        assetUrl: getVoiceAssetUrl(ctx.region, params[1] ?? ''),
+      };
+
+    case 'soundStopAll':
+      return { type: 'SOUND_STOP_ALL', lineNumber };
+
+    case 'messageOff':
+      return { type: 'MESSAGE_VISIBLE', lineNumber, visible: false };
+
+    case 'messageOn':
+      return { type: 'MESSAGE_VISIBLE', lineNumber, visible: true };
+
+    case 'wt':
+      return { type: 'WAIT', lineNumber, kind: 'time', durationSec: parseNum(params[1], 0.3) };
+
+    case 'wait': {
+      const waitKind = params[1] ?? 'other';
+      if (waitKind === 'touch') {
+        return { type: 'WAIT', lineNumber, kind: 'touch', durationSec: 0 };
+      }
+      if (waitKind === 'time') {
+        return { type: 'WAIT', lineNumber, kind: 'time', durationSec: parseNum(params[2], 0.3) };
+      }
+      if (waitKind === 'fade' || waitKind === 'wipe') {
+        return { type: 'WAIT', lineNumber, kind: 'fade', durationSec: 0.25 };
+      }
+      return { type: 'WAIT', lineNumber, kind: 'other', durationSec: 0 };
+    }
+
+    case 'criMovie':
+      return {
+        type: 'CRI_MOVIE',
+        lineNumber,
+        movieName: params[1] ?? '',
+        movieUrl: getMovieAssetUrl(ctx.region, params[1] ?? ''),
+      };
+
+    case 'label':
+      return { type: 'LABEL', lineNumber, name: params[1] ?? '' };
+
+    case 'flag':
+      return { type: 'FLAG', lineNumber, name: params[1] ?? '', value: params[2] ?? '' };
+
+    case 'branch':
+      return {
+        type: 'BRANCH',
+        lineNumber,
+        labelName: params[1] ?? '',
+        flagName: params[2],
+        flagValue: params[3],
+      };
+
+    case 'masterBranch':
+      return {
+        type: 'BRANCH_MASTER_GENDER',
+        lineNumber,
+        maleLabel: params[1] ?? '',
+        femaleLabel: params[2] ?? '',
+      };
+
+    case 'branchQuestNotClear':
+      return {
+        type: 'BRANCH_QUEST_NOT_CLEAR',
+        lineNumber,
+        labelName: params[1] ?? '',
+        questId: parseInt(params[2] ?? '0', 10) || 0,
+      };
+
+    case 'end':
+      return { type: 'END', lineNumber };
+
+    default:
+      ctx.unparsedCount++;
+      return { type: 'UNPARSED', lineNumber, raw, parameters: params };
+  }
+}
+
+interface PendingChoiceBranch {
+  id: number;
+  optionNodes: DialogueNode[];
+  routeType?: 'none' | 'true' | 'bad';
+  commands: ScriptCommand[];
+  lineNumber: number;
+}
+
+export function parseScript(region: Region, scriptId: string, rawScript: string): ParsedScript {
+  const cleaned = rawScript.replace(/^\uFEFF/, '');
+  const lines = cleaned.split(/\r?\n/);
+  const { colon, questionMark, exclamationMark } = getPunctuation(region);
+
+  const ctx: ParseContext = {
+    region,
+    enableFullScreen: false,
+    charaGraphIds: new Set<number>(),
+    unparsedCount: 0,
+  };
+
+  const commands: ScriptCommand[] = [];
+
+  // Current dialogue buffer
+  let inDialogue = false;
+  let currentSpeaker: ParsedSpeaker | undefined;
+  let dialogueLines: string[] = [];
+  let dialogueStartLine = 0;
+  let dialogueVoiceUrl: string | undefined;
+  let dialogueMaleVoiceUrl: string | undefined;
+  let dialogueFemaleVoiceUrl: string | undefined;
+
+  // Choice block buffer
+  let inChoice = false;
+  let choiceBranches: PendingChoiceBranch[] = [];
+  let activeChoice: PendingChoiceBranch | null = null;
+
+  const emitCommand = (cmd: ScriptCommand) => {
+    if (inChoice && activeChoice) {
+      activeChoice.commands.push(cmd);
+    } else {
+      commands.push(cmd);
+    }
+  };
+
+  const resetDialogue = () => {
+    inDialogue = false;
+    currentSpeaker = undefined;
+    dialogueLines = [];
+    dialogueVoiceUrl = undefined;
+    dialogueMaleVoiceUrl = undefined;
+    dialogueFemaleVoiceUrl = undefined;
+  };
+
+  const flushDialogue = (fallbackLine: number) => {
+    if (!inDialogue && dialogueLines.length === 0 && !currentSpeaker) return;
+    const joined = dialogueLines.join('');
+    const inlineCommands: ScriptCommand[] = [];
+    const nodes = parseDialogueContent(joined, ctx, dialogueStartLine || fallbackLine, inlineCommands);
+
+    // If an inline voice command was present and no explicit voice was set, promote it
+    if (!dialogueVoiceUrl) {
+      const voiceCmd = inlineCommands.find((c) => c.type === 'VOICE');
+      if (voiceCmd && voiceCmd.type === 'VOICE') {
+        dialogueVoiceUrl = voiceCmd.assetUrl;
+      }
+    }
+
+    if (nodes.length > 0 || currentSpeaker || dialogueVoiceUrl) {
+      emitCommand({
+        type: 'DIALOGUE',
+        lineNumber: dialogueStartLine || fallbackLine,
+        speaker: currentSpeaker,
+        nodes,
+        inlineCommands,
+        voiceUrl: dialogueVoiceUrl,
+        maleVoiceUrl: dialogueMaleVoiceUrl,
+        femaleVoiceUrl: dialogueFemaleVoiceUrl,
+      });
+    }
+    resetDialogue();
+  };
+
+  const flushChoiceBlock = (lineNumber: number) => {
+    if (activeChoice) {
+      choiceBranches.push(activeChoice);
+      activeChoice = null;
+    }
+    inChoice = false;
+    if (choiceBranches.length === 0) return;
+
+    // Emit CHOICES placeholder, then each branch's commands + JUMP to after block
+    const choicesCmdIndex = commands.length;
+    const options: ParsedChoiceOption[] = [];
+    commands.push({
+      type: 'CHOICES',
+      lineNumber,
+      options,
+    });
+
+    const jumpIndices: number[] = [];
+    for (const branch of choiceBranches) {
+      const targetPc = commands.length;
+      options.push({
+        id: branch.id,
+        optionNodes: branch.optionNodes,
+        targetPc,
+        routeType: branch.routeType,
+      });
+      for (const c of branch.commands) {
+        commands.push(c);
+      }
+      jumpIndices.push(commands.length);
+      commands.push({ type: 'JUMP', lineNumber: branch.lineNumber, targetPc: -1 });
+    }
+
+    const afterChoicePc = commands.length;
+    for (const jIdx of jumpIndices) {
+      const jCmd = commands[jIdx];
+      if (jCmd && jCmd.type === 'JUMP') {
+        jCmd.targetPc = afterChoicePc;
+      }
+    }
+
+    // Update options reference on the CHOICES command
+    const choicesCmd = commands[choicesCmdIndex];
+    if (choicesCmd && choicesCmd.type === 'CHOICES') {
+      choicesCmd.options = options;
+    }
+
+    choiceBranches = [];
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (!line || line.startsWith('//') || line.startsWith('＄')) {
+      continue;
+    }
+
+    // Special case: inline [wait voiceCancel] dialogue lines
+    if (line.includes('wait voiceCancel')) {
+      const inlineCommands: ScriptCommand[] = [];
+      const nodes = parseDialogueContent(line, ctx, i + 1, inlineCommands);
+      const voiceCmd = inlineCommands.find((c) => c.type === 'VOICE');
+      emitCommand({
+        type: 'DIALOGUE',
+        lineNumber: i + 1,
+        speaker: currentSpeaker,
+        nodes,
+        inlineCommands,
+        voiceUrl: voiceCmd && voiceCmd.type === 'VOICE' ? voiceCmd.assetUrl : undefined,
+      });
+      continue;
+    }
+
+    const firstChar = line[0];
+
+    // Speaker line
+    if (firstChar === '＠') {
+      if (dialogueLines.length > 0) {
+        flushDialogue(i + 1);
+      }
+      inDialogue = true;
+      dialogueStartLine = i + 1;
+      currentSpeaker = parseSpeaker(line, ctx, i + 1);
+      continue;
+    }
+
+    // Choice lines: ？1：... or ？！ (and ?1:... / ?! for KR)
+    if (firstChar === questionMark || firstChar === '？') {
+      const secondChar = line[1];
+      if (secondChar === exclamationMark || secondChar === '！') {
+        if (dialogueLines.length > 0) flushDialogue(i + 1);
+        flushChoiceBlock(i + 1);
+        continue;
+      }
+
+      if (dialogueLines.length > 0) flushDialogue(i + 1);
+
+      const activeColon = line.includes(colon) ? colon : '：';
+      const [routeDetail, optionText] = splitFirst(line.slice(1), activeColon);
+      const choiceId = parseInt(routeDetail.split(',')[0] ?? '1', 10) || 1;
+      let routeType: 'none' | 'true' | 'bad' | undefined;
+      if (routeDetail.includes(',')) {
+        const parts = routeDetail.split(',');
+        if (parts[3] === 'trueRoute') routeType = 'true';
+        else if (parts[3] === 'badRoute') routeType = 'bad';
+        else routeType = 'none';
+      }
+
+      if (activeChoice) {
+        choiceBranches.push(activeChoice);
+      }
+      inChoice = true;
+      const dummyInline: ScriptCommand[] = [];
+      activeChoice = {
+        id: choiceId,
+        optionNodes: parseDialogueContent(optionText, ctx, i + 1, dummyInline),
+        routeType,
+        commands: [],
+        lineNumber: i + 1,
+      };
+      continue;
+    }
+
+    // Bracket command or dialogue line starting with bracket (e.g. [51d4ff]Text[-])
+    if (firstChar === '[') {
+      const params = parseParameters(line);
+      const head = params[0] ?? '';
+
+      if (head === 'k' || head === 'q' || head === 'page') {
+        flushDialogue(i + 1);
+        continue;
+      }
+
+      if (head === 'tVoice') {
+        dialogueVoiceUrl = getTVoiceAssetUrl(ctx.region, params[1] ?? '', params[2] ?? '');
+        continue;
+      }
+
+      if (head === 'tVoiceUser') {
+        dialogueMaleVoiceUrl = getTVoiceAssetUrl(ctx.region, params[1] ?? '', params[2] ?? '');
+        dialogueFemaleVoiceUrl = getTVoiceAssetUrl(ctx.region, params[3] ?? '', params[4] ?? '');
+        continue;
+      }
+
+      // If we're currently inside a dialogue block, check if this line is dialogue text starting with a formatting/inline tag
+      const isPureSingleBracket =
+        line.endsWith(']') && splitTokens(line).length === 1 && !/^[0-9a-fA-F]{6}$/.test(head);
+
+      if (inDialogue && !isPureSingleBracket) {
+        if (dialogueLines.length === 0) dialogueStartLine = i + 1;
+        dialogueLines.push(line);
+        if (line.endsWith('[k]') || line.endsWith('[q]') || line.endsWith('[page]')) {
+          flushDialogue(i + 1);
+        }
+        continue;
+      }
+
+      // Also handle narration lines that start with a color/ruby/line/font/gender tag even without ＠
+      if (
+        !inDialogue &&
+        (/^[0-9a-fA-F]{6}$/.test(head) ||
+          line.startsWith('[#') ||
+          line.startsWith('[&') ||
+          head === '%1' ||
+          head === 'line' ||
+          head === 'f' ||
+          head === 'font' ||
+          head === 'fontSize' ||
+          head === 'align' ||
+          head === 'servantName' ||
+          head === 'i' ||
+          head === 'image')
+      ) {
+        inDialogue = true;
+        dialogueStartLine = i + 1;
+        dialogueLines.push(line);
+        if (line.endsWith('[k]') || line.endsWith('[q]') || line.endsWith('[page]')) {
+          flushDialogue(i + 1);
+        }
+        continue;
+      }
+
+      // Check if a single bracket line inside dialogue is actually a standalone command vs inline tag
+      if (inDialogue && isPureSingleBracket) {
+        if (
+          head === 'r' ||
+          head === 'sr' ||
+          head === 'csr' ||
+          head === '-' ||
+          head === 'line' ||
+          head === '%1' ||
+          head === 'f' ||
+          head === 'font' ||
+          head === 'fontSize' ||
+          head === 'align' ||
+          line.startsWith('[#') ||
+          line.startsWith('[&')
+        ) {
+          dialogueLines.push(line);
+          continue;
+        }
+      }
+
+      const cmd = parseBracketCommand(params, line, i + 1, ctx);
+      emitCommand(cmd);
+      continue;
+    }
+
+    // Regular dialogue / narration text line
+    if (!inDialogue) {
+      inDialogue = true;
+      dialogueStartLine = i + 1;
+    }
+    dialogueLines.push(line);
+    if (line.endsWith('[k]') || line.endsWith('[q]') || line.endsWith('[page]')) {
+      flushDialogue(i + 1);
+    }
+  }
+
+  // Flush any trailing open dialogue or choice block
+  if (dialogueLines.length > 0) {
+    flushDialogue(lines.length);
+  }
+  if (inChoice) {
+    flushChoiceBlock(lines.length);
+  }
+
+  // Build label -> pc index map
+  const labels: Record<string, number> = {};
+  for (let idx = 0; idx < commands.length; idx++) {
+    const c = commands[idx];
+    if (c.type === 'LABEL' && c.name) {
+      labels[c.name] = idx;
+    }
+  }
+
+  return {
+    region,
+    scriptId,
+    commands,
+    labels,
+    charaGraphIds: Array.from(ctx.charaGraphIds),
+    unparsedCount: ctx.unparsedCount,
+  };
+}

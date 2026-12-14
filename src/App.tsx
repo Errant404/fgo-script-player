@@ -1,0 +1,726 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { REGIONS, type Region } from './types/atlas';
+import { getMessages, REGION_LABELS } from './i18n';
+import { fetchScriptText, fetchSvtScripts } from './services/atlasApi';
+import { resourceCache, type BufferStats } from './services/cache';
+import { audioManager } from './services/audio';
+import {
+  getScriptBookmark,
+  loadLastProgress,
+  loadSettings,
+  saveLastProgress,
+  saveSettings,
+  type PlayerSettings,
+  type SavedProgress,
+} from './services/storage';
+import { parseScript } from './engine/parser';
+import {
+  advanceExecution,
+  cloneStageState,
+  collectLookaheadAssets,
+  createInitialStageState,
+  dialogueNodesToPlainText,
+  fastForwardToStep,
+  type ExecutionContext,
+} from './engine/runtime';
+import type {
+  HistoryEntry,
+  ParsedChoiceOption,
+  ParsedScript,
+  StageState,
+} from './engine/types';
+import { Stage } from './components/Stage';
+import { DialogueBox } from './components/DialogueBox';
+import {
+  ChapterSelector,
+  type ScriptSelection,
+} from './components/ChapterSelector';
+import { HistoryDrawer } from './components/HistoryDrawer';
+import './App.css';
+
+export function App() {
+  const [settings, setSettings] = useState<PlayerSettings>(() => loadSettings());
+  const [lastProgress, setLastProgress] = useState<SavedProgress | null>(() =>
+    loadLastProgress()
+  );
+  const [bufferStats, setBufferStats] = useState<BufferStats>({
+    queued: 0,
+    loaded: 0,
+    failed: 0,
+  });
+
+  const [selection, setSelection] = useState<ScriptSelection | null>(null);
+  const [parsedScript, setParsedScript] = useState<ParsedScript | null>(null);
+  const [stageState, setStageState] = useState<StageState>(() =>
+    createInitialStageState()
+  );
+  const [history, setHistory] = useState<HistoryEntry[]>([]);
+
+  const [loadingScript, setLoadingScript] = useState(false);
+  const [scriptError, setScriptError] = useState<string | null>(null);
+
+  const [showSelector, setShowSelector] = useState(true);
+  const [showHistory, setShowHistory] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [showDebug, setShowDebug] = useState(false);
+  const [uiHidden, setUiHidden] = useState(false);
+
+  const waitTimerRef = useRef<number | null>(null);
+  const autoTimerRef = useRef<number | null>(null);
+  const historyIdRef = useRef(1);
+  const stageStateRef = useRef(stageState);
+  stageStateRef.current = stageState;
+
+  const t = getMessages(settings.region);
+
+  const execCtx = useMemo<ExecutionContext>(
+    () => ({
+      masterGender: settings.masterGender,
+      masterName: settings.masterName.trim() || t.defaultMasterName,
+    }),
+    [settings.masterGender, settings.masterName, t.defaultMasterName]
+  );
+
+  // Sync settings to localStorage & AudioManager
+  useEffect(() => {
+    saveSettings(settings);
+    audioManager.configure({
+      muted: settings.muted,
+      bgmVolume: settings.bgmVolume,
+      seVolume: settings.seVolume,
+      voiceVolume: settings.voiceVolume,
+    });
+  }, [settings]);
+
+  // Subscribe to buffer stats
+  useEffect(() => {
+    return resourceCache.subscribeStats(setBufferStats);
+  }, []);
+
+  const clearTimers = useCallback(() => {
+    if (waitTimerRef.current !== null) {
+      window.clearTimeout(waitTimerRef.current);
+      waitTimerRef.current = null;
+    }
+    if (autoTimerRef.current !== null) {
+      window.clearTimeout(autoTimerRef.current);
+      autoTimerRef.current = null;
+    }
+  }, []);
+
+  const persistProgress = useCallback(
+    (sel: ScriptSelection, st: StageState) => {
+      const progress: SavedProgress = {
+        region: sel.region,
+        warId: sel.warId,
+        warName: sel.warName,
+        spotId: sel.spotId,
+        questId: sel.questId,
+        questName: sel.questName,
+        scriptId: sel.scriptId,
+        scriptUrl: sel.scriptUrl,
+        stepIndex: st.stepIndex,
+        pc: st.pc,
+        flags: st.flags,
+        updatedAt: Date.now(),
+      };
+      saveLastProgress(progress);
+      setLastProgress(progress);
+    },
+    []
+  );
+
+  const pushHistoryForState = useCallback(
+    (st: StageState) => {
+      if (st.choices && st.choices.length > 0) {
+        // Choice prompt keeps previous dialogue visible; choice entry is pushed when user picks
+        return;
+      }
+      if (st.dialogue) {
+        const speakerName = st.dialogue.speaker
+          ? dialogueNodesToPlainText(st.dialogue.speaker.nodes, execCtx)
+          : undefined;
+        const entry: HistoryEntry = {
+          id: historyIdRef.current++,
+          stepIndex: st.stepIndex,
+          pc: st.pc,
+          kind: 'dialogue',
+          speakerName,
+          nodes: st.dialogue.nodes,
+          voiceUrl: st.dialogue.voiceUrl,
+          snapshot: cloneStageState(st),
+        };
+        setHistory((prev) => [...prev, entry]);
+      } else if (st.movie) {
+        const entry: HistoryEntry = {
+          id: historyIdRef.current++,
+          stepIndex: st.stepIndex,
+          pc: st.pc,
+          kind: 'movie',
+          chosenText: st.movie.movieName,
+          snapshot: cloneStageState(st),
+        };
+        setHistory((prev) => [...prev, entry]);
+      }
+    },
+    [execCtx]
+  );
+
+  const runNextStep = useCallback(
+    (
+      script: ParsedScript,
+      fromState: StageState,
+      sel: ScriptSelection,
+      skipWaits = false
+    ) => {
+      clearTimers();
+      const res = advanceExecution(script, fromState, execCtx, { skipWaits });
+      setStageState(res.state);
+      audioManager.applyEffects(res.audioEffects);
+
+      // Enqueue lookahead assets
+      const lookahead = collectLookaheadAssets(script, res.state.pc, 35);
+      resourceCache.enqueuePreload(lookahead);
+
+      if (res.interactiveStop) {
+        pushHistoryForState(res.state);
+        persistProgress(sel, res.state);
+      } else if (res.waitMs > 0) {
+        waitTimerRef.current = window.setTimeout(() => {
+          runNextStep(script, stageStateRef.current, sel, false);
+        }, res.waitMs);
+      }
+    },
+    [clearTimers, execCtx, persistProgress, pushHistoryForState]
+  );
+
+  const loadScript = useCallback(
+    async (sel: ScriptSelection) => {
+      clearTimers();
+      audioManager.stopAll();
+      setLoadingScript(true);
+      setScriptError(null);
+      setShowSelector(false);
+      setShowHistory(false);
+      setSelection(sel);
+
+      if (sel.region !== settings.region) {
+        setSettings((prev) => ({ ...prev, region: sel.region }));
+      }
+
+      try {
+        const raw = await fetchScriptText(sel.region, sel.scriptId, sel.scriptUrl);
+        const parsed = parseScript(sel.region, sel.scriptId, raw);
+        setParsedScript(parsed);
+        setHistory([]);
+
+        // Prefetch all svtScript metadata for characters in this script
+        if (parsed.charaGraphIds.length > 0) {
+          await fetchSvtScripts(sel.region, parsed.charaGraphIds);
+        }
+
+        // Enqueue initial lookahead assets
+        resourceCache.enqueuePreload(collectLookaheadAssets(parsed, 0, 40));
+
+        // Check if we should resume from bookmark or explicit resumeStep
+        const bookmark =
+          sel.resumeStep !== undefined
+            ? { stepIndex: sel.resumeStep, flags: sel.resumeFlags ?? {} }
+            : getScriptBookmark(sel.region, sel.scriptId);
+
+        if (bookmark && bookmark.stepIndex > 1) {
+          const restored = fastForwardToStep(
+            parsed,
+            bookmark.stepIndex,
+            bookmark.flags,
+            execCtx
+          );
+          setStageState(restored);
+          audioManager.syncBgm(restored.bgm);
+          pushHistoryForState(restored);
+          persistProgress(sel, restored);
+        } else {
+          const initial = createInitialStageState();
+          runNextStep(parsed, initial, sel, false);
+        }
+      } catch (err) {
+        setScriptError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setLoadingScript(false);
+      }
+    },
+    [
+      clearTimers,
+      execCtx,
+      persistProgress,
+      pushHistoryForState,
+      runNextStep,
+      settings.region,
+    ]
+  );
+
+  const handleAdvance = useCallback(() => {
+    if (!parsedScript || !selection || loadingScript) return;
+    if (uiHidden) {
+      setUiHidden(false);
+      return;
+    }
+    if (stageState.choices && stageState.choices.length > 0) return;
+    if (stageState.movie) return;
+    if (stageState.ended) return;
+
+    // If currently in a timed wait, skip the wait and advance immediately
+    const wasWaiting = waitTimerRef.current !== null;
+    runNextStep(parsedScript, stageState, selection, wasWaiting);
+  }, [loadingScript, parsedScript, runNextStep, selection, stageState, uiHidden]);
+
+  const handleSelectChoice = useCallback(
+    (opt: ParsedChoiceOption) => {
+      if (!parsedScript || !selection) return;
+      const chosenText = dialogueNodesToPlainText(opt.optionNodes, execCtx);
+
+      // Record choice snapshot so rolling back returns to the choice screen!
+      const choiceEntry: HistoryEntry = {
+        id: historyIdRef.current++,
+        stepIndex: stageState.stepIndex,
+        pc: stageState.pc,
+        kind: 'choice',
+        chosenText,
+        snapshot: cloneStageState(stageState),
+      };
+      setHistory((prev) => [...prev, choiceEntry]);
+
+      const nextState = cloneStageState(stageState);
+      nextState.pc = opt.targetPc;
+      nextState.choices = null;
+      runNextStep(parsedScript, nextState, selection, false);
+    },
+    [execCtx, parsedScript, runNextStep, selection, stageState]
+  );
+
+  const handleRollback = useCallback(
+    (entry: HistoryEntry) => {
+      if (!selection) return;
+      clearTimers();
+      const restored = cloneStageState(entry.snapshot);
+      setStageState(restored);
+      setHistory((prev) => {
+        const idx = prev.findIndex((h) => h.id === entry.id);
+        return idx === -1 ? prev : prev.slice(0, idx + 1);
+      });
+      audioManager.stopVoice();
+      audioManager.stopSe();
+      audioManager.syncBgm(restored.bgm);
+      persistProgress(selection, restored);
+      setShowHistory(false);
+    },
+    [clearTimers, persistProgress, selection]
+  );
+
+  const handleReplayScript = useCallback(() => {
+    if (!parsedScript || !selection) return;
+    clearTimers();
+    audioManager.stopAll();
+    setHistory([]);
+    const initial = createInitialStageState();
+    runNextStep(parsedScript, initial, selection, false);
+  }, [clearTimers, parsedScript, runNextStep, selection]);
+
+  const handleSkipMovie = useCallback(() => {
+    if (!parsedScript || !selection) return;
+    const next = cloneStageState(stageState);
+    next.movie = null;
+    runNextStep(parsedScript, next, selection, false);
+  }, [parsedScript, runNextStep, selection, stageState]);
+
+  // Prev / Next script within current war playlist
+  const playlistIndex = useMemo(() => {
+    if (!selection?.playlist) return -1;
+    return selection.playlist.findIndex((p) => p.scriptId === selection.scriptId);
+  }, [selection]);
+
+  const handleGoPlaylist = useCallback(
+    (delta: -1 | 1) => {
+      if (!selection?.playlist || playlistIndex === -1) return;
+      const target = selection.playlist[playlistIndex + delta];
+      if (!target) return;
+      loadScript({
+        ...selection,
+        scriptId: target.scriptId,
+        scriptUrl: target.scriptUrl,
+        questId: target.questId,
+        questName: target.questName,
+        spotId: target.spotId,
+        resumeStep: 0,
+      });
+    },
+    [loadScript, playlistIndex, selection]
+  );
+
+  // Auto-play timer
+  useEffect(() => {
+    if (
+      !settings.autoPlay ||
+      !parsedScript ||
+      !selection ||
+      showSelector ||
+      showHistory ||
+      stageState.ended ||
+      stageState.choices ||
+      stageState.movie ||
+      waitTimerRef.current !== null
+    ) {
+      return;
+    }
+    autoTimerRef.current = window.setTimeout(() => {
+      handleAdvance();
+    }, settings.autoDelayMs);
+    return () => {
+      if (autoTimerRef.current !== null) {
+        window.clearTimeout(autoTimerRef.current);
+        autoTimerRef.current = null;
+      }
+    };
+  }, [
+    handleAdvance,
+    parsedScript,
+    selection,
+    settings.autoDelayMs,
+    settings.autoPlay,
+    showHistory,
+    showSelector,
+    stageState,
+  ]);
+
+  // Keyboard shortcuts
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement
+      ) {
+        return;
+      }
+      if (e.key === 'Escape') {
+        if (showHistory) setShowHistory(false);
+        else if (showSettings) setShowSettings(false);
+        else if (showSelector && parsedScript) setShowSelector(false);
+        return;
+      }
+      if (showSelector || showHistory || showSettings) return;
+
+      if (e.key === ' ' || e.key === 'Enter' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        handleAdvance();
+      } else if (e.key === 'h' || e.key === 'H') {
+        setShowHistory(true);
+      } else if (e.key === 'm' || e.key === 'M') {
+        setSettings((prev) => ({ ...prev, muted: !prev.muted }));
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleAdvance, parsedScript, showHistory, showSelector, showSettings]);
+
+  // Cleanup audio on unmount
+  useEffect(() => {
+    return () => {
+      clearTimers();
+      audioManager.stopAll();
+    };
+  }, [clearTimers]);
+
+  const handleChangeRegion = (newRegion: Region) => {
+    setSettings((prev) => ({ ...prev, region: newRegion }));
+    if (selection) {
+      // Reload current script in the new region
+      loadScript({
+        region: newRegion,
+        scriptId: selection.scriptId,
+        warId: selection.warId,
+        warName: selection.warName,
+        questId: selection.questId,
+        questName: selection.questName,
+        resumeStep: stageState.stepIndex,
+        resumeFlags: stageState.flags,
+      });
+    }
+  };
+
+  return (
+    <div className="app-shell">
+      {/* Top minimal toolbar */}
+      {!uiHidden && (
+        <header className="top-bar">
+          <div className="top-bar-left">
+            <button type="button" onClick={() => setShowSelector(true)}>
+              {t.chapters}
+            </button>
+            <select
+              aria-label={t.region}
+              value={settings.region}
+              onChange={(e) => handleChangeRegion(e.target.value as Region)}
+            >
+              {REGIONS.map((r) => (
+                <option key={r} value={r}>
+                  {r}
+                </option>
+              ))}
+            </select>
+            {selection && (
+              <span className="current-script-label" title={selection.scriptId}>
+                {selection.questName ? `${selection.questName} · ` : ''}
+                {selection.scriptId}
+              </span>
+            )}
+          </div>
+
+          <div className="top-bar-right">
+            {playlistIndex > 0 && (
+              <button type="button" onClick={() => handleGoPlaylist(-1)}>
+                {t.prevScript}
+              </button>
+            )}
+            {selection?.playlist &&
+              playlistIndex !== -1 &&
+              playlistIndex < selection.playlist.length - 1 && (
+                <button type="button" onClick={() => handleGoPlaylist(1)}>
+                  {t.nextScript}
+                </button>
+              )}
+            <button type="button" onClick={() => setShowHistory(true)}>
+              {t.history} ({history.length})
+            </button>
+            <button
+              type="button"
+              className={settings.autoPlay ? 'active' : ''}
+              onClick={() =>
+                setSettings((prev) => ({ ...prev, autoPlay: !prev.autoPlay }))
+              }
+            >
+              {t.auto}
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setSettings((prev) => ({ ...prev, muted: !prev.muted }))
+              }
+            >
+              {settings.muted ? t.unmute : t.mute}
+            </button>
+            <button type="button" onClick={() => setUiHidden(true)}>
+              {t.hideUI}
+            </button>
+            <button type="button" onClick={() => setShowSettings((v) => !v)}>
+              {t.settings}
+            </button>
+          </div>
+        </header>
+      )}
+
+      {/* Main viewport */}
+      <main className="player-main">
+        {loadingScript && <div className="loading-overlay">{t.loading}</div>}
+        {scriptError && (
+          <div className="error-overlay">
+            <div>
+              {t.error}: {scriptError}
+            </div>
+            <button type="button" onClick={() => setShowSelector(true)}>
+              {t.chapters}
+            </button>
+          </div>
+        )}
+
+        <Stage
+          region={settings.region}
+          state={stageState}
+          onStageClick={handleAdvance}
+          onSkipMovie={handleSkipMovie}
+          skipMovieLabel={t.skipMovie}
+          movieNoteLabel={t.movieNote}
+        />
+
+        {!uiHidden && parsedScript && !loadingScript && !scriptError && (
+          <DialogueBox
+            dialogue={stageState.dialogue}
+            choices={stageState.choices}
+            ended={stageState.ended}
+            waitingTouch={stageState.waitingTouch}
+            messageVisible={stageState.messageVisible}
+            ctx={execCtx}
+            onAdvance={handleAdvance}
+            onSelectChoice={handleSelectChoice}
+            onReplayVoice={(url) => audioManager.playVoice(url)}
+            onNextScript={
+              selection?.playlist &&
+              playlistIndex !== -1 &&
+              playlistIndex < selection.playlist.length - 1
+                ? () => handleGoPlaylist(1)
+                : undefined
+            }
+            onReplayScript={handleReplayScript}
+            labels={{
+              tapToContinue: t.tapToContinue,
+              scriptEnd: t.scriptEnd,
+              nextScript: t.nextScript,
+              replay: t.replay,
+              voice: t.voice,
+            }}
+          />
+        )}
+
+        {uiHidden && (
+          <button
+            type="button"
+            className="restore-ui-btn"
+            onClick={() => setUiHidden(false)}
+          >
+            {t.showUI}
+          </button>
+        )}
+      </main>
+
+      {/* Minimal footer status bar */}
+      {!uiHidden && (
+        <footer className="status-bar">
+          <span>
+            {t.step}: {stageState.stepIndex}
+            {parsedScript ? ` · PC ${stageState.pc}/${parsedScript.commands.length}` : ''}
+          </span>
+          <span>
+            {t.bufferStatus}: {bufferStats.loaded}
+            {bufferStats.queued > 0 ? ` (+${bufferStats.queued})` : ''}
+          </span>
+          <button
+            type="button"
+            className="link-btn"
+            onClick={() => setShowDebug((v) => !v)}
+          >
+            {t.showDebug}
+          </button>
+        </footer>
+      )}
+
+      {/* Optional debug strip */}
+      {showDebug && !uiHidden && (
+        <div className="debug-strip">
+          <span>FS: {String(stageState.fullScreen)}</span>
+          <span>BGM: {stageState.bgm?.fileName ?? 'none'}</span>
+          <span>Talk: {stageState.talkingCode ?? 'none'}</span>
+          <span>
+            Chars:{' '}
+            {Object.values(stageState.characters)
+              .filter((c) => c.visible)
+              .map((c) => `${c.code}(${c.charaGraphId ?? c.assetType}:f${c.face}@${c.x},${c.y})`)
+              .join(', ') || 'none'}
+          </span>
+          <span>Unparsed: {parsedScript?.unparsedCount ?? 0}</span>
+        </div>
+      )}
+
+      {/* Minimal Settings Modal */}
+      {showSettings && (
+        <div className="modal-backdrop" onClick={() => setShowSettings(false)}>
+          <div
+            className="modal-panel settings-panel"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header">
+              <h2>{t.settings}</h2>
+              <button type="button" onClick={() => setShowSettings(false)}>
+                {t.close}
+              </button>
+            </div>
+            <div className="settings-form">
+              <label>
+                <span>{t.region}</span>
+                <select
+                  value={settings.region}
+                  onChange={(e) => handleChangeRegion(e.target.value as Region)}
+                >
+                  {REGIONS.map((r) => (
+                    <option key={r} value={r}>
+                      {REGION_LABELS[r]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                <span>{t.masterName}</span>
+                <input
+                  type="text"
+                  value={settings.masterName}
+                  placeholder={t.defaultMasterName}
+                  onChange={(e) =>
+                    setSettings((prev) => ({ ...prev, masterName: e.target.value }))
+                  }
+                />
+              </label>
+              <label>
+                <span>{t.masterGender}</span>
+                <select
+                  value={settings.masterGender}
+                  onChange={(e) =>
+                    setSettings((prev) => ({
+                      ...prev,
+                      masterGender: e.target.value as 'male' | 'female',
+                    }))
+                  }
+                >
+                  <option value="male">{t.male}</option>
+                  <option value="female">{t.female}</option>
+                </select>
+              </label>
+              <div className="settings-actions">
+                <button
+                  type="button"
+                  onClick={() => {
+                    resourceCache.clearAll();
+                  }}
+                >
+                  {t.clearCache}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Chapter Selector Modal */}
+      {showSelector && (
+        <ChapterSelector
+          region={settings.region}
+          onChangeRegion={(r) => setSettings((prev) => ({ ...prev, region: r }))}
+          onSelectScript={loadScript}
+          lastProgress={lastProgress}
+          onClose={() => setShowSelector(false)}
+          canClose={parsedScript !== null}
+        />
+      )}
+
+      {/* History / Rollback Drawer */}
+      {showHistory && (
+        <HistoryDrawer
+          entries={history}
+          ctx={execCtx}
+          onRollback={handleRollback}
+          onReplayVoice={(url) => audioManager.playVoice(url)}
+          onClose={() => setShowHistory(false)}
+          labels={{
+            history: t.history,
+            noHistory: t.noHistory,
+            rollback: t.rollback,
+            close: t.close,
+            choiceSelected: t.choiceSelected,
+            narration: t.narration,
+            voice: t.voice,
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+export default App;
