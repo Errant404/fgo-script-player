@@ -160,6 +160,7 @@ export type ScriptCommand =
       action: 'show' | 'face' | 'clear';
       charaGraphId?: number;
       assetUrl?: string;
+      position?: ScriptPosition;
       face?: number;
     }
   | { type: 'CHARA_LAYER'; lineNumber: number; childCode: string; parentCode?: string }

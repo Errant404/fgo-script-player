@@ -792,6 +792,7 @@ function parseBracketCommand(
 
     case 'communicationChara':
     case 'communicationCharaLoop': {
+      // [communicationChara <charaId> <positionIndex> <face> ...]
       const charaGraphId = parseInt(params[1] ?? '0', 10) || 0;
       if (charaGraphId > 0) ctx.charaGraphIds.add(charaGraphId);
       return {
@@ -800,7 +801,8 @@ function parseBracketCommand(
         action: 'show',
         charaGraphId,
         assetUrl: getCharaFigureMergedUrl(ctx.region, params[1] ?? '0'),
-        face: parseInt(params[2] ?? '0', 10) || 0,
+        position: params[2] !== undefined ? parsePosition(params[2]) : { x: 0, y: 0 },
+        face: parseInt(params[3] ?? '0', 10) || 0,
       };
     }
 

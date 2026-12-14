@@ -140,6 +140,7 @@ describe('FGO Script Parser & Runtime Engine', () => {
     expect(st.characters.V.visible).toBe(false); // charaCutout
     expect(st.characters._COMM.visible).toBe(true);
     expect(st.characters._COMM.charaGraphId).toBe(98003003);
+    expect(st.characters._COMM.x).toBe(0); // position index 1 = center
     expect(st.characters._COMM.face).toBe(4);
 
     // Advance past communicationCharaClear
