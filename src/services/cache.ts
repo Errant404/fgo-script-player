@@ -19,6 +19,7 @@ class ResourceCacheManager {
   private jsonMem = new Map<string, unknown>();
   private textMem = new Map<string, string>();
   private imageDimMem = new Map<string, ImageDimensions>();
+  private audioBlobUrlMem = new Map<string, string>();
   private preloadedUrls = new Set<string>();
   private failedUrls = new Set<string>();
   private inflightFetches = new Map<string, Promise<Response>>();
@@ -204,7 +205,10 @@ class ResourceCacheManager {
       } else {
         const res = await this.fetchCachedResponse(item.url);
         if (!res.ok) throw new Error(`Audio HTTP ${res.status}`);
-        await res.arrayBuffer();
+        const blob = await res.blob();
+        if (!this.audioBlobUrlMem.has(item.url) && typeof URL !== 'undefined' && URL.createObjectURL) {
+          this.audioBlobUrlMem.set(item.url, URL.createObjectURL(blob));
+        }
       }
       this.preloadedUrls.add(item.url);
       this.stats.loaded++;
@@ -244,10 +248,20 @@ class ResourceCacheManager {
     await Promise.race([loadAll, timeout]);
   }
 
+  getAudioUrl(url: string): string {
+    return this.audioBlobUrlMem.get(url) ?? url;
+  }
+
   async clearAll() {
     this.jsonMem.clear();
     this.textMem.clear();
     this.imageDimMem.clear();
+    if (typeof URL !== 'undefined' && URL.revokeObjectURL) {
+      for (const blobUrl of this.audioBlobUrlMem.values()) {
+        URL.revokeObjectURL(blobUrl);
+      }
+    }
+    this.audioBlobUrlMem.clear();
     this.preloadedUrls.clear();
     this.failedUrls.clear();
     this.preloadQueue = [];

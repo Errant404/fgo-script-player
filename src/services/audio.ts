@@ -1,10 +1,11 @@
 import type { AudioSideEffect } from '../engine/runtime';
+import { resourceCache } from './cache';
 
 class AudioManager {
   private bgmAudio: HTMLAudioElement | null = null;
   private currentBgmUrl: string | null = null;
   private voiceAudio: HTMLAudioElement | null = null;
-  private activeSe = new Map<string, HTMLAudioElement>();
+  private activeSe = new Map<string, Set<HTMLAudioElement>>();
   private muted = false;
   private bgmVolume = 0.45;
   private seVolume = 0.7;
@@ -24,9 +25,11 @@ class AudioManager {
       this.voiceAudio.muted = this.muted;
       this.voiceAudio.volume = this.voiceVolume;
     }
-    for (const se of this.activeSe.values()) {
-      se.muted = this.muted;
-      se.volume = this.seVolume;
+    for (const set of this.activeSe.values()) {
+      for (const se of set) {
+        se.muted = this.muted;
+        se.volume = this.seVolume;
+      }
     }
   }
 
@@ -53,9 +56,11 @@ class AudioManager {
           break;
         case 'seVolume':
           if (eff.fileName && eff.volume !== undefined) {
-            const se = this.activeSe.get(eff.fileName);
-            if (se) {
-              se.volume = Math.max(0, Math.min(1, this.seVolume * eff.volume));
+            const set = this.activeSe.get(eff.fileName);
+            if (set) {
+              for (const se of set) {
+                se.volume = Math.max(0, Math.min(1, this.seVolume * eff.volume));
+              }
             }
           }
           break;
@@ -97,7 +102,7 @@ class AudioManager {
     }
     this.stopBgm();
     this.currentBgmUrl = url;
-    const audio = new Audio(url);
+    const audio = new Audio(resourceCache.getAudioUrl(url));
     audio.loop = true;
     audio.muted = this.muted;
     audio.volume = Math.max(0, Math.min(1, this.bgmVolume * this.bgmScale));
@@ -117,37 +122,47 @@ class AudioManager {
   }
 
   playSe(key: string, url: string, loop = false) {
-    const audio = new Audio(url);
+    const audio = new Audio(resourceCache.getAudioUrl(url));
     audio.loop = loop;
     audio.muted = this.muted;
     audio.volume = this.seVolume;
+    let set = this.activeSe.get(key);
+    if (!set) {
+      set = new Set();
+      this.activeSe.set(key, set);
+    }
+    set.add(audio);
     audio.onended = () => {
-      this.activeSe.delete(key);
+      set!.delete(audio);
+      if (set!.size === 0) this.activeSe.delete(key);
     };
-    this.activeSe.set(key, audio);
     audio.play().catch(() => {});
   }
 
   stopSe(key?: string) {
     if (!key) {
-      for (const se of this.activeSe.values()) {
-        se.pause();
-        se.src = '';
+      for (const set of this.activeSe.values()) {
+        for (const se of set) {
+          se.pause();
+          se.src = '';
+        }
       }
       this.activeSe.clear();
       return;
     }
-    const se = this.activeSe.get(key);
-    if (se) {
-      se.pause();
-      se.src = '';
+    const set = this.activeSe.get(key);
+    if (set) {
+      for (const se of set) {
+        se.pause();
+        se.src = '';
+      }
       this.activeSe.delete(key);
     }
   }
 
   playVoice(url: string) {
     this.stopVoice();
-    const audio = new Audio(url);
+    const audio = new Audio(resourceCache.getAudioUrl(url));
     audio.muted = this.muted;
     audio.volume = this.voiceVolume;
     audio.play().catch(() => {});
