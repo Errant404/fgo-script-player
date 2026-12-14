@@ -630,6 +630,28 @@ function applySingleCommand(
       // Assume player has cleared prerequisites when reading story archive
       return {};
 
+    case 'BRANCH_CONDITIONAL': {
+      // For revivalBranch or masterNameWidth, jump to primary label if defined
+      if (
+        (cmd.kind === 'revivalBranch' || cmd.kind === 'masterNameWidth') &&
+        cmd.labelName &&
+        script.labels[cmd.labelName] !== undefined
+      ) {
+        return { jumpPc: script.labels[cmd.labelName] };
+      }
+      return {};
+    }
+
+    case 'IF_CLEAR':
+    case 'END_IF':
+      return {};
+
+    case 'ELSE':
+      if (cmd.endIfPc !== undefined) {
+        return { jumpPc: cmd.endIfPc };
+      }
+      return {};
+
     case 'JUMP':
       return { jumpPc: cmd.targetPc };
 

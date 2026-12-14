@@ -194,6 +194,10 @@ export type ScriptCommand =
   | { type: 'BRANCH'; lineNumber: number; labelName: string; flagName?: string; flagValue?: string }
   | { type: 'BRANCH_MASTER_GENDER'; lineNumber: number; maleLabel: string; femaleLabel: string }
   | { type: 'BRANCH_QUEST_NOT_CLEAR'; lineNumber: number; labelName: string; questId: number }
+  | { type: 'BRANCH_CONDITIONAL'; lineNumber: number; kind: string; labelName?: string; args: string[] }
+  | { type: 'IF_CLEAR'; lineNumber: number; questId: string }
+  | { type: 'ELSE'; lineNumber: number; endIfPc?: number }
+  | { type: 'END_IF'; lineNumber: number }
   | { type: 'JUMP'; lineNumber: number; targetPc: number }
   | {
       type: 'DIALOGUE';

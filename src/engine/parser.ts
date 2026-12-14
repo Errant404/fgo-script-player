@@ -1174,6 +1174,32 @@ function parseBracketCommand(
         questId: parseInt(params[2] ?? '0', 10) || 0,
       };
 
+    case 'branchQuestClear':
+    case 'branchMaterial':
+    case 'branchRouteSelect':
+    case 'branchNotRouteSelect':
+    case 'branchRouteSelectCount':
+    case 'revivalBranch':
+    case 'branchNotHaveSvtEquip':
+    case 'branchSetGrandSvtCount':
+    case 'masterNameWidth':
+      return {
+        type: 'BRANCH_CONDITIONAL',
+        lineNumber,
+        kind: cmd,
+        labelName: cmd === 'masterNameWidth' ? params[3] : params[1],
+        args: params.slice(1),
+      };
+
+    case 'ifClear':
+      return { type: 'IF_CLEAR', lineNumber, questId: params[1] ?? '' };
+
+    case 'else':
+      return { type: 'ELSE', lineNumber };
+
+    case 'endIf':
+      return { type: 'END_IF', lineNumber };
+
     case 'end':
       return { type: 'END', lineNumber };
 
@@ -1495,12 +1521,21 @@ export function parseScript(region: Region, scriptId: string, rawScript: string)
     flushChoiceBlock(lines.length);
   }
 
-  // Build label -> pc index map
+  // Build label -> pc index map and link ELSE -> matching END_IF
   const labels: Record<string, number> = {};
+  const elseStack: number[] = [];
   for (let idx = 0; idx < commands.length; idx++) {
     const c = commands[idx];
     if (c.type === 'LABEL' && c.name) {
       labels[c.name] = idx;
+    } else if (c.type === 'ELSE') {
+      elseStack.push(idx);
+    } else if (c.type === 'END_IF' && elseStack.length > 0) {
+      const elseIdx = elseStack.pop()!;
+      const elseCmd = commands[elseIdx];
+      if (elseCmd && elseCmd.type === 'ELSE') {
+        elseCmd.endIfPc = idx + 1;
+      }
     }
   }
 
