@@ -33,6 +33,7 @@ import {
   collectLookaheadAssets,
   createInitialStageState,
   dialogueNodesToPlainText,
+  fastForwardToPc,
   fastForwardToStep,
   type ExecutionContext,
 } from './engine/runtime';
@@ -49,6 +50,7 @@ import {
   type ScriptSelection,
 } from './components/ChapterSelector';
 import { HistoryDrawer } from './components/HistoryDrawer';
+import { DebugInspector } from './components/DebugInspector';
 import './App.css';
 
 export function App() {
@@ -75,7 +77,11 @@ export function App() {
   const [showSelector, setShowSelector] = useState(true);
   const [showHistory, setShowHistory] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
-  const [showDebug, setShowDebug] = useState(false);
+  const [showDebug, setShowDebug] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('debug') === '1';
+  });
+  const initialUrlLoadedRef = useRef(false);
   const [uiHidden, setUiHidden] = useState(false);
   const [stageScale, setStageScale] = useState(1);
   const [forceLandscape, setForceLandscape] = useState(false);
@@ -415,6 +421,40 @@ export function App() {
     runNextStep(parsedScript, next, selection, false);
   }, [parsedScript, runNextStep, selection, stageState]);
 
+  const handleSeekToPc = useCallback(
+    (targetPc: number) => {
+      if (!parsedScript || !selection) return;
+      clearTimers();
+      audioManager.stopVoice();
+      audioManager.stopSe();
+      const restored = fastForwardToPc(parsedScript, targetPc, execCtx);
+      setStageState(restored);
+      audioManager.syncBgm(restored.bgm);
+      setHistory([]);
+      pushHistoryForState(restored);
+      persistProgress(selection, restored);
+    },
+    [clearTimers, execCtx, parsedScript, persistProgress, pushHistoryForState, selection]
+  );
+
+  // Auto-load script from URL query params (?region=NA&script=0300130110&step=21&debug=1)
+  useEffect(() => {
+    if (initialUrlLoadedRef.current) return;
+    initialUrlLoadedRef.current = true;
+    const params = new URLSearchParams(window.location.search);
+    const scriptId = params.get('script')?.trim();
+    if (!scriptId) return;
+    const regionParam = params.get('region')?.toUpperCase() as Region | undefined;
+    const targetRegion: Region =
+      regionParam && REGIONS.includes(regionParam) ? regionParam : settings.region;
+    const stepParam = parseInt(params.get('step') ?? '', 10);
+    loadScript({
+      region: targetRegion,
+      scriptId,
+      resumeStep: Number.isFinite(stepParam) && stepParam > 0 ? stepParam : 0,
+    });
+  }, [loadScript, settings.region]);
+
   // Prev / Next script within current war playlist
   const playlistIndex = useMemo(() => {
     if (!selection?.playlist) return -1;
@@ -504,6 +544,8 @@ export function App() {
         setShowHistory(true);
       } else if (e.key === 'm' || e.key === 'M') {
         setSettings((prev) => ({ ...prev, muted: !prev.muted }));
+      } else if (e.key === 'd' || e.key === 'D') {
+        setShowDebug((v) => !v);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -619,71 +661,82 @@ export function App() {
         </header>
       )}
 
-      {/* Main viewport */}
-      <main className="player-main">
-        {loadingScript && <div className="loading-overlay">{t.loading}</div>}
-        {scriptError && (
-          <div className="error-overlay">
-            <div>
-              {t.error}: {scriptError}
+      {/* Main workspace: Stage + optional split-screen Script Inspector */}
+      <div className="workspace-body">
+        <main className="player-main">
+          {loadingScript && <div className="loading-overlay">{t.loading}</div>}
+          {scriptError && (
+            <div className="error-overlay">
+              <div>
+                {t.error}: {scriptError}
+              </div>
+              <button type="button" onClick={() => setShowSelector(true)}>
+                {t.chapters}
+              </button>
             </div>
-            <button type="button" onClick={() => setShowSelector(true)}>
-              {t.chapters}
+          )}
+
+          <Stage
+            region={settings.region}
+            state={stageState}
+            onStageClick={handleAdvance}
+            onSkipMovie={handleSkipMovie}
+            onScaleChange={handleStageScaleChange}
+            skipMovieLabel={t.skipMovie}
+            movieNoteLabel={t.movieNote}
+          />
+
+          {!uiHidden && parsedScript && !loadingScript && !scriptError && (
+            <DialogueBox
+              dialogue={stageState.dialogue}
+              choices={stageState.choices}
+              ended={stageState.ended}
+              waitingTouch={stageState.waitingTouch}
+              messageVisible={stageState.messageVisible}
+              ctx={execCtx}
+              onAdvance={handleAdvance}
+              onSelectChoice={handleSelectChoice}
+              onReplayVoice={(url) => audioManager.playVoice(url)}
+              onNextScript={
+                selection?.playlist &&
+                playlistIndex !== -1 &&
+                playlistIndex < selection.playlist.length - 1
+                  ? () => handleGoPlaylist(1)
+                  : undefined
+              }
+              onReplayScript={handleReplayScript}
+              labels={{
+                tapToContinue: t.tapToContinue,
+                scriptEnd: t.scriptEnd,
+                nextScript: nextPlaylistItem
+                  ? `${t.nextScript}: ${nextPlaylistItem.questName}`
+                  : t.nextScript,
+                replay: t.replay,
+                voice: t.voice,
+              }}
+            />
+          )}
+
+          {uiHidden && (
+            <button
+              type="button"
+              className="restore-ui-btn"
+              onClick={() => setUiHidden(false)}
+            >
+              {t.showUI}
             </button>
-          </div>
-        )}
+          )}
+        </main>
 
-        <Stage
-          region={settings.region}
-          state={stageState}
-          onStageClick={handleAdvance}
-          onSkipMovie={handleSkipMovie}
-          onScaleChange={handleStageScaleChange}
-          skipMovieLabel={t.skipMovie}
-          movieNoteLabel={t.movieNote}
-        />
-
-        {!uiHidden && parsedScript && !loadingScript && !scriptError && (
-          <DialogueBox
-            dialogue={stageState.dialogue}
-            choices={stageState.choices}
-            ended={stageState.ended}
-            waitingTouch={stageState.waitingTouch}
-            messageVisible={stageState.messageVisible}
-            ctx={execCtx}
-            onAdvance={handleAdvance}
-            onSelectChoice={handleSelectChoice}
-            onReplayVoice={(url) => audioManager.playVoice(url)}
-            onNextScript={
-              selection?.playlist &&
-              playlistIndex !== -1 &&
-              playlistIndex < selection.playlist.length - 1
-                ? () => handleGoPlaylist(1)
-                : undefined
-            }
-            onReplayScript={handleReplayScript}
-            labels={{
-              tapToContinue: t.tapToContinue,
-              scriptEnd: t.scriptEnd,
-              nextScript: nextPlaylistItem
-                ? `${t.nextScript}: ${nextPlaylistItem.questName}`
-                : t.nextScript,
-              replay: t.replay,
-              voice: t.voice,
-            }}
+        {showDebug && !uiHidden && (
+          <DebugInspector
+            script={parsedScript}
+            state={stageState}
+            onSeekToPc={handleSeekToPc}
+            onClose={() => setShowDebug(false)}
           />
         )}
-
-        {uiHidden && (
-          <button
-            type="button"
-            className="restore-ui-btn"
-            onClick={() => setUiHidden(false)}
-          >
-            {t.showUI}
-          </button>
-        )}
-      </main>
+      </div>
 
       {/* Minimal footer status bar */}
       {!uiHidden && (
@@ -706,23 +759,6 @@ export function App() {
             {t.showDebug}
           </button>
         </footer>
-      )}
-
-      {/* Optional debug strip */}
-      {showDebug && !uiHidden && (
-        <div className="debug-strip">
-          <span>FS: {String(stageState.fullScreen)}</span>
-          <span>BGM: {stageState.bgm?.fileName ?? 'none'}</span>
-          <span>Talk: {stageState.talkingCode ?? 'none'}</span>
-          <span>
-            Chars:{' '}
-            {Object.values(stageState.characters)
-              .filter((c) => c.visible)
-              .map((c) => `${c.code}(${c.charaGraphId ?? c.assetType}:f${c.face}@${c.x},${c.y})`)
-              .join(', ') || 'none'}
-          </span>
-          <span>Unparsed: {parsedScript?.unparsedCount ?? 0}</span>
-        </div>
       )}
 
       {/* Minimal Settings Modal */}

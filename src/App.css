@@ -51,10 +51,20 @@
   white-space: nowrap;
 }
 
+/* Main workspace (Stage + optional DebugInspector split) */
+.workspace-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  position: relative;
+}
+
 /* Main player area */
 .player-main {
   position: relative;
   flex: 1;
+  min-width: 0;
   min-height: 0;
   background: #000;
   display: flex;
@@ -377,16 +387,240 @@ rt {
   font-size: 1em;
 }
 
-.debug-strip {
+/* Split-screen Debug Inspector */
+.debug-inspector {
+  width: min(440px, 38vw);
+  flex-shrink: 0;
+  background: #141416;
+  border-left: 1px solid #333;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  font-size: 12px;
+  color: #ddd;
+  z-index: 35;
+}
+
+.inspector-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 8px;
+  border-bottom: 1px solid #2c2c2c;
+  background: #1b1b1e;
+}
+
+.inspector-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.inspector-actions button,
+.inspector-link-btn {
+  font-size: 11px;
+  padding: 2px 6px;
+  background: #26262a;
+  border: 1px solid #444;
+  border-radius: 3px;
+  color: #ddd;
+  text-decoration: none;
+}
+
+.inspector-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 5px 8px;
+  border-bottom: 1px solid #2c2c2c;
+}
+
+.inspector-tabs button {
+  font-size: 11px;
+  padding: 2px 8px;
+}
+
+.inspector-subbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 8px;
+  background: #18181b;
+  border-bottom: 1px solid #2a2a2a;
+  font-family: monospace;
+  font-size: 11px;
+  color: #aaa;
+}
+
+.inspector-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.inspector-source-wrap,
+.inspector-state-wrap,
+.inspector-unparsed-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.inspector-code-list {
+  flex: 1;
+  overflow-y: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.inspector-line {
+  display: flex;
+  gap: 8px;
+  padding: 1px 8px;
+  cursor: pointer;
+  border-left: 3px solid transparent;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.inspector-line:hover {
+  background: #23252c;
+}
+
+.inspector-line.is-active {
+  background: rgba(58, 98, 168, 0.32);
+  border-left-color: #63a4ff;
+}
+
+.inspector-line.is-unparsed {
+  background: rgba(180, 95, 20, 0.25);
+  color: #ffd08a;
+}
+
+.inspector-line.is-active.is-unparsed {
+  background: rgba(180, 95, 20, 0.42);
+  border-left-color: #ffaa44;
+}
+
+.inspector-ln {
+  min-width: 34px;
+  text-align: right;
+  color: #666;
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.inspector-text {
+  flex: 1;
+}
+
+.inspector-state-wrap,
+.inspector-unparsed-wrap {
+  overflow-y: auto;
+  padding: 8px;
+  gap: 8px;
+}
+
+.inspector-kv {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.inspector-kv > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  border-bottom: 1px solid #242428;
+  padding-bottom: 3px;
+}
+
+.inspector-kv span {
+  color: #888;
+  flex-shrink: 0;
+}
+
+.inspector-kv code,
+.inspector-kv a {
+  font-family: monospace;
+  color: #9cd2ff;
+  text-align: right;
+  word-break: break-all;
+}
+
+.inspector-section-title {
+  margin-top: 6px;
+  font-weight: 700;
+  color: #bbb;
+}
+
+.inspector-slots {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.inspector-slot-card {
+  padding: 6px;
+  background: #1c1c20;
+  border: 1px solid #2f2f36;
+  border-radius: 4px;
+  font-family: monospace;
+  font-size: 11px;
+}
+
+.inspector-slot-meta {
+  color: #aaa;
+  margin: 2px 0;
+}
+
+.inspector-slot-card a {
+  color: #88c0ff;
+}
+
+.inspector-unparsed-row {
+  padding: 6px;
+  background: #1c1c20;
+  border: 1px solid #2f2f36;
+  border-radius: 4px;
+}
+
+.inspector-unparsed-head {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 4px;
+  color: #ffd08a;
+}
+
+.inspector-unparsed-links {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
-  padding: 4px 10px;
+  gap: 4px;
+}
+
+.inspector-unparsed-links button {
   font-size: 11px;
-  font-family: monospace;
-  background: #0d0d0d;
-  color: #9f9;
-  border-top: 1px solid #2b2b2b;
+  padding: 1px 5px;
+}
+
+.inspector-empty {
+  padding: 16px;
+  text-align: center;
+  color: #777;
+}
+
+@media (max-width: 768px) {
+  .debug-inspector {
+    position: absolute;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    width: min(360px, 85%);
+  }
 }
 
 /* Overlays */
