@@ -1171,26 +1171,29 @@ function parseBracketCommand(
               },
       };
 
-    case 'cameraMove':
+    case 'cameraMove': {
+      // [cameraMove <duration> <x,y> <scale>]
+      const pos = parsePosition(params[2]);
       return {
         type: 'CAMERA_MOVE',
         lineNumber,
         durationSec: parseNum(params[1]),
-        x: parseNum(params[2]),
-        y: parseNum(params[3]),
-        scale: parseNum(params[4], 1),
+        x: pos.x,
+        y: pos.y,
+        scale: parseNum(params[3], 1),
       };
+    }
 
     case 'cameraMoveEase': {
-      // [cameraMoveEase x,y scale easing duration]
+      // [cameraMoveEase <x,y> <duration> <easing> <scale>]
       const pos = parsePosition(params[1]);
       return {
         type: 'CAMERA_MOVE',
         lineNumber,
         x: pos.x,
         y: pos.y,
-        scale: parseNum(params[2], 1),
-        durationSec: parseNum(params[4]),
+        durationSec: parseNum(params[2]),
+        scale: parseNum(params[4], 1),
         gap: {
           level: 'degraded',
           name: cmd,

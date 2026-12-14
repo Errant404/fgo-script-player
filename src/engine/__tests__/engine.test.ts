@@ -154,7 +154,7 @@ describe('FGO Script Parser & Runtime Engine', () => {
 [enableFullScreen]
 [masterScene 37103 37113 1.0]
 [pictureFrameTop cut063_cinema]
-[cameraMoveEase 50,-20 1.2 easeOutSine 0.5]
+[cameraMoveEase 50,-20 0.5 easeOutSine 1.2]
 [cameraFilter gray]
 [blur lens 0.3 4]
 [blurOff lens 0.1]
@@ -468,5 +468,21 @@ describe('FGO Script Parser & Runtime Engine', () => {
     const res = advanceExecution(parsed, createInitialStageState(), maleCtx, { skipWaits: true });
     expect(res.state.talkingCode).toBe('C');
     expect(res.state.charaTalkOn).toBe(true);
+  });
+
+  it('parses cameraMove (<dur> <x,y> <scale>) and cameraMoveEase (<x,y> <dur> <easing> <scale>) accurately', () => {
+    const script = `
+[cameraMove 0.4 150,10 1.25]
+[wt 0.4]
+[cameraMoveEase -100,-30 1.5 easeOutQuad 1.4]
+[end]
+`;
+    const parsed = parseScript('JP', 'cam_test', script);
+    const t1 = advanceExecution(parsed, createInitialStageState(), maleCtx);
+    expect(t1.state.camera).toEqual({ x: 150, y: 10, scale: 1.25, durationSec: 0.4 });
+    expect(t1.waitMs).toBe(400);
+
+    const t2 = advanceExecution(parsed, t1.state, maleCtx);
+    expect(t2.state.camera).toEqual({ x: -100, y: -30, scale: 1.4, durationSec: 1.5 });
   });
 });
