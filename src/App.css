@@ -138,9 +138,13 @@
 
 .stage-picture-frame {
   position: absolute;
-  inset: 0;
-  background-size: cover;
-  background-position: center;
+  left: 0;
+  right: 0;
+  top: -25px;
+  height: 626px;
+  background-repeat: no-repeat;
+  background-size: 100% auto;
+  background-position: top center;
   pointer-events: none;
   z-index: 60;
 }
