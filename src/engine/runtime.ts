@@ -14,7 +14,16 @@ export interface ExecutionContext {
 }
 
 export interface AudioSideEffect {
-  type: 'bgm' | 'bgmStop' | 'bgmVolume' | 'se' | 'seStop' | 'voice' | 'soundStopAll';
+  type:
+    | 'bgm'
+    | 'bgmStop'
+    | 'bgmVolume'
+    | 'se'
+    | 'seStop'
+    | 'seVolume'
+    | 'voice'
+    | 'voiceStop'
+    | 'soundStopAll';
   fileName?: string;
   assetUrl?: string;
   volume?: number;
@@ -482,8 +491,21 @@ function applySingleCommand(
       audioEffects.push({ type: 'seStop', fileName: cmd.fileName, fadeSec: cmd.fadeoutSec });
       return {};
 
+    case 'SE_VOLUME':
+      audioEffects.push({
+        type: 'seVolume',
+        fileName: cmd.fileName,
+        volume: cmd.volume,
+        fadeSec: cmd.durationSec,
+      });
+      return {};
+
     case 'VOICE':
       audioEffects.push({ type: 'voice', fileName: cmd.fileName, assetUrl: cmd.assetUrl });
+      return {};
+
+    case 'VOICE_STOP':
+      audioEffects.push({ type: 'voiceStop', fileName: cmd.fileName });
       return {};
 
     case 'SOUND_STOP_ALL':

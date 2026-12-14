@@ -51,8 +51,19 @@ class AudioManager {
         case 'seStop':
           this.stopSe(eff.fileName);
           break;
+        case 'seVolume':
+          if (eff.fileName && eff.volume !== undefined) {
+            const se = this.activeSe.get(eff.fileName);
+            if (se) {
+              se.volume = Math.max(0, Math.min(1, this.seVolume * eff.volume));
+            }
+          }
+          break;
         case 'voice':
           if (eff.assetUrl) this.playVoice(eff.assetUrl);
+          break;
+        case 'voiceStop':
+          this.stopVoice();
           break;
         case 'soundStopAll':
           this.stopAll();

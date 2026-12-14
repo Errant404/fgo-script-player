@@ -156,8 +156,10 @@ export type ScriptCommand =
   | { type: 'BGM_VOLUME'; lineNumber: number; volume: number; durationSec: number }
   | { type: 'SE'; lineNumber: number; fileName: string; assetUrl: string; loop?: boolean }
   | { type: 'SE_STOP'; lineNumber: number; fileName?: string; fadeoutSec?: number }
+  | { type: 'SE_VOLUME'; lineNumber: number; fileName: string; volume: number; durationSec: number }
   | { type: 'VOICE'; lineNumber: number; fileName: string; assetUrl: string }
-  | { type: 'SOUND_STOP_ALL'; lineNumber: number }
+  | { type: 'VOICE_STOP'; lineNumber: number; fileName?: string }
+  | { type: 'SOUND_STOP_ALL'; lineNumber: number; fadeoutSec?: number }
   | { type: 'MESSAGE_VISIBLE'; lineNumber: number; visible: boolean }
   | { type: 'WAIT'; lineNumber: number; kind: 'time' | 'touch' | 'fade' | 'other'; durationSec: number }
   | { type: 'CRI_MOVIE'; lineNumber: number; movieName: string; movieUrl: string }

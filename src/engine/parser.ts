@@ -764,6 +764,7 @@ function parseBracketCommand(
       return { type: 'EFFECT', lineNumber, effect: params[1] ?? '', destroy: true };
 
     case 'bgm':
+    case 'jingle':
       return {
         type: 'BGM',
         lineNumber,
@@ -774,6 +775,7 @@ function parseBracketCommand(
       };
 
     case 'bgmStop':
+    case 'bgmStopEnd':
       return {
         type: 'BGM_STOP',
         lineNumber,
@@ -791,29 +793,46 @@ function parseBracketCommand(
 
     case 'se':
     case 'seLoop':
+    case 'seContinue':
       return {
         type: 'SE',
         lineNumber,
         fileName: params[1] ?? '',
         assetUrl: getSoundEffectUrl(ctx.region, params[1] ?? ''),
-        loop: cmd === 'seLoop',
+        loop: cmd === 'seLoop' || cmd === 'seContinue',
       };
 
     case 'cueSe':
+    case 'cueSeContinue':
       return {
         type: 'SE',
         lineNumber,
         fileName: params[2] ?? '',
         assetUrl: getSoundEffectUrl(ctx.region, params[2] ?? '', params[1]),
+        loop: cmd === 'cueSeContinue',
       };
 
     case 'seStop':
     case 'cueSeStop':
+    case 'seContinueStop':
+    case 'cueSeContinueStop':
       return {
         type: 'SE_STOP',
         lineNumber,
         fileName: params[1],
         fadeoutSec: parseNum(params[2], 0.2),
+      };
+
+    case 'seVolume':
+    case 'cueSeVolume':
+    case 'seContinueVolume':
+    case 'cueSeContinueVolume':
+      return {
+        type: 'SE_VOLUME',
+        lineNumber,
+        fileName: params[1] ?? '',
+        durationSec: parseNum(params[2], 0),
+        volume: parseNum(params[3], 1),
       };
 
     case 'voice':
@@ -824,8 +843,21 @@ function parseBracketCommand(
         assetUrl: getVoiceAssetUrl(ctx.region, params[1] ?? ''),
       };
 
+    case 'voiceStop':
+      return {
+        type: 'VOICE_STOP',
+        lineNumber,
+        fileName: params[1],
+      };
+
     case 'soundStopAll':
-      return { type: 'SOUND_STOP_ALL', lineNumber };
+    case 'soundStopAllEnd':
+    case 'soundStopAllFade':
+      return {
+        type: 'SOUND_STOP_ALL',
+        lineNumber,
+        fadeoutSec: cmd === 'soundStopAllFade' ? parseNum(params[1], 0.4) : undefined,
+      };
 
     case 'messageOff':
       return { type: 'MESSAGE_VISIBLE', lineNumber, visible: false };
