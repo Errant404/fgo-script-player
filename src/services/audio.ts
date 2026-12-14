@@ -4,8 +4,11 @@ import { resourceCache } from './cache';
 class AudioManager {
   private bgmAudio: HTMLAudioElement | null = null;
   private currentBgmUrl: string | null = null;
+  private bgmToken = 0;
   private voiceAudio: HTMLAudioElement | null = null;
+  private voiceToken = 0;
   private activeSe = new Map<string, Set<HTMLAudioElement>>();
+  private seGeneration = 0;
   private muted = false;
   private bgmVolume = 0.45;
   private seVolume = 0.7;
@@ -91,18 +94,9 @@ class AudioManager {
     }
   }
 
-  playBgm(url: string, scale = 1) {
-    this.bgmScale = scale;
-    if (this.currentBgmUrl === url && this.bgmAudio) {
-      this.bgmAudio.volume = Math.max(0, Math.min(1, this.bgmVolume * this.bgmScale));
-      if (this.bgmAudio.paused) {
-        this.bgmAudio.play().catch(() => {});
-      }
-      return;
-    }
-    this.stopBgm();
-    this.currentBgmUrl = url;
-    const audio = new Audio(resourceCache.getAudioUrl(url));
+  private startBgmElement(src: string, token: number) {
+    if (token !== this.bgmToken) return;
+    const audio = new Audio(src);
     audio.loop = true;
     audio.muted = this.muted;
     audio.volume = Math.max(0, Math.min(1, this.bgmVolume * this.bgmScale));
@@ -112,7 +106,33 @@ class AudioManager {
     this.bgmAudio = audio;
   }
 
+  playBgm(url: string, scale = 1) {
+    this.bgmScale = scale;
+    if (this.currentBgmUrl === url && (this.bgmAudio || this.bgmToken > 0)) {
+      if (this.bgmAudio) {
+        this.bgmAudio.volume = Math.max(0, Math.min(1, this.bgmVolume * this.bgmScale));
+        if (this.bgmAudio.paused) {
+          this.bgmAudio.play().catch(() => {});
+        }
+      }
+      return;
+    }
+    this.stopBgm();
+    this.currentBgmUrl = url;
+    const token = ++this.bgmToken;
+    const syncUrl = resourceCache.getAssetUrl(url);
+    if (syncUrl !== url) {
+      this.startBgmElement(syncUrl, token);
+      return;
+    }
+    resourceCache
+      .resolveAssetUrl(url)
+      .then((blobUrl) => this.startBgmElement(blobUrl, token))
+      .catch(() => this.startBgmElement(url, token));
+  }
+
   stopBgm() {
+    this.bgmToken++;
     if (this.bgmAudio) {
       this.bgmAudio.pause();
       this.bgmAudio.src = '';
@@ -121,8 +141,9 @@ class AudioManager {
     this.currentBgmUrl = null;
   }
 
-  playSe(key: string, url: string, loop = false) {
-    const audio = new Audio(resourceCache.getAudioUrl(url));
+  private startSeElement(key: string, src: string, loop: boolean, gen: number) {
+    if (gen !== this.seGeneration) return;
+    const audio = new Audio(src);
     audio.loop = loop;
     audio.muted = this.muted;
     audio.volume = this.seVolume;
@@ -133,14 +154,31 @@ class AudioManager {
     }
     set.add(audio);
     audio.onended = () => {
-      set!.delete(audio);
-      if (set!.size === 0) this.activeSe.delete(key);
+      const current = this.activeSe.get(key);
+      if (current) {
+        current.delete(audio);
+        if (current.size === 0) this.activeSe.delete(key);
+      }
     };
     audio.play().catch(() => {});
   }
 
+  playSe(key: string, url: string, loop = false) {
+    const gen = this.seGeneration;
+    const syncUrl = resourceCache.getAssetUrl(url);
+    if (syncUrl !== url) {
+      this.startSeElement(key, syncUrl, loop, gen);
+      return;
+    }
+    resourceCache
+      .resolveAssetUrl(url)
+      .then((blobUrl) => this.startSeElement(key, blobUrl, loop, gen))
+      .catch(() => this.startSeElement(key, url, loop, gen));
+  }
+
   stopSe(key?: string) {
     if (!key) {
+      this.seGeneration++;
       for (const set of this.activeSe.values()) {
         for (const se of set) {
           se.pause();
@@ -160,16 +198,31 @@ class AudioManager {
     }
   }
 
-  playVoice(url: string) {
-    this.stopVoice();
-    const audio = new Audio(resourceCache.getAudioUrl(url));
+  private startVoiceElement(src: string, token: number) {
+    if (token !== this.voiceToken) return;
+    const audio = new Audio(src);
     audio.muted = this.muted;
     audio.volume = this.voiceVolume;
     audio.play().catch(() => {});
     this.voiceAudio = audio;
   }
 
+  playVoice(url: string) {
+    this.stopVoice();
+    const token = ++this.voiceToken;
+    const syncUrl = resourceCache.getAssetUrl(url);
+    if (syncUrl !== url) {
+      this.startVoiceElement(syncUrl, token);
+      return;
+    }
+    resourceCache
+      .resolveAssetUrl(url)
+      .then((blobUrl) => this.startVoiceElement(blobUrl, token))
+      .catch(() => this.startVoiceElement(url, token));
+  }
+
   stopVoice() {
+    this.voiceToken++;
     if (this.voiceAudio) {
       this.voiceAudio.pause();
       this.voiceAudio.src = '';

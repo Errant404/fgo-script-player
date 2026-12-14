@@ -1,6 +1,8 @@
 const CACHE_NAME = 'fgo-script-player-v1';
 const MAX_CONCURRENT_PRELOADS = 6;
-const MAX_MEM_IMAGES = 120;
+const MAX_CACHE_ENTRIES = 500;
+const MAX_BLOB_URLS = 200;
+const PRUNE_EVERY_N_WRITES = 20;
 
 export interface ImageDimensions {
   width: number;
@@ -19,12 +21,14 @@ class ResourceCacheManager {
   private jsonMem = new Map<string, unknown>();
   private textMem = new Map<string, string>();
   private imageDimMem = new Map<string, ImageDimensions>();
-  private audioBlobUrlMem = new Map<string, string>();
+  private blobUrlMem = new Map<string, string>();
   private preloadedUrls = new Set<string>();
   private failedUrls = new Set<string>();
   private inflightFetches = new Map<string, Promise<Response>>();
+  private inflightBlobs = new Map<string, Promise<string>>();
   private preloadQueue: Array<{ url: string; kind: 'image' | 'audio' }> = [];
   private activePreloads = 0;
+  private cacheWritesSincePrune = 0;
   private listeners = new Set<StatsListener>();
 
   private stats: BufferStats = {
@@ -57,6 +61,77 @@ class ResourceCacheManager {
     }
   }
 
+  private async prunePersistentCache(cache: Cache) {
+    try {
+      const keys = await cache.keys();
+      if (keys.length <= MAX_CACHE_ENTRIES) return;
+      const excess = keys.length - MAX_CACHE_ENTRIES;
+      await Promise.all(keys.slice(0, excess).map((req) => cache.delete(req)));
+    } catch {
+      // Ignore cache prune errors
+    }
+  }
+
+  private putBlobUrl(url: string, blobUrl: string) {
+    if (this.blobUrlMem.has(url)) {
+      this.blobUrlMem.delete(url);
+    }
+    this.blobUrlMem.set(url, blobUrl);
+    while (this.blobUrlMem.size > MAX_BLOB_URLS) {
+      const oldestKey = this.blobUrlMem.keys().next().value;
+      if (!oldestKey) break;
+      const oldBlob = this.blobUrlMem.get(oldestKey);
+      this.blobUrlMem.delete(oldestKey);
+      this.preloadedUrls.delete(oldestKey);
+      if (oldBlob && typeof URL !== 'undefined' && URL.revokeObjectURL) {
+        URL.revokeObjectURL(oldBlob);
+      }
+    }
+  }
+
+  getAssetUrl(url: string): string {
+    const existing = this.blobUrlMem.get(url);
+    if (existing) {
+      // Touch for LRU recency
+      this.blobUrlMem.delete(url);
+      this.blobUrlMem.set(url, existing);
+      return existing;
+    }
+    return url;
+  }
+
+  async resolveAssetUrl(url: string): Promise<string> {
+    if (!url) return url;
+    const existing = this.blobUrlMem.get(url);
+    if (existing) {
+      this.blobUrlMem.delete(url);
+      this.blobUrlMem.set(url, existing);
+      return existing;
+    }
+
+    const inflight = this.inflightBlobs.get(url);
+    if (inflight) return inflight;
+
+    const promise = (async () => {
+      const res = await this.fetchCachedResponse(url);
+      if (!res.ok) throw new Error(`HTTP ${res.status} fetching ${url}`);
+      const blob = await res.blob();
+      if (typeof URL !== 'undefined' && URL.createObjectURL) {
+        const blobUrl = URL.createObjectURL(blob);
+        this.putBlobUrl(url, blobUrl);
+        return blobUrl;
+      }
+      return url;
+    })();
+
+    this.inflightBlobs.set(url, promise);
+    try {
+      return await promise;
+    } finally {
+      this.inflightBlobs.delete(url);
+    }
+  }
+
   async fetchCachedResponse(url: string): Promise<Response> {
     const inflight = this.inflightFetches.get(url);
     if (inflight) {
@@ -74,7 +149,16 @@ class ResourceCacheManager {
 
       const response = await fetch(url);
       if (response.ok && cache) {
-        cache.put(url, response.clone()).catch(() => {});
+        cache
+          .put(url, response.clone())
+          .then(() => {
+            this.cacheWritesSincePrune++;
+            if (this.cacheWritesSincePrune >= PRUNE_EVERY_N_WRITES) {
+              this.cacheWritesSincePrune = 0;
+              return this.prunePersistentCache(cache);
+            }
+          })
+          .catch(() => {});
       }
       return response;
     })();
@@ -92,7 +176,7 @@ class ResourceCacheManager {
     if (this.jsonMem.has(url)) {
       return this.jsonMem.get(url) as T;
     }
-    const res = await this.fetchCachedResponse(url);
+    const res = await fetch(url);
     if (!res.ok) {
       throw new Error(`HTTP ${res.status} fetching ${url}`);
     }
@@ -114,19 +198,24 @@ class ResourceCacheManager {
     return text;
   }
 
-  getImageDimensions(url: string): Promise<ImageDimensions> {
+  async getImageDimensions(url: string): Promise<ImageDimensions> {
     const cached = this.imageDimMem.get(url);
-    if (cached) return Promise.resolve(cached);
+    if (cached) return cached;
+
+    let src = url;
+    try {
+      src = await this.resolveAssetUrl(url);
+    } catch {
+      const fallback = { width: 1024, height: 1024 };
+      this.imageDimMem.set(url, fallback);
+      return fallback;
+    }
 
     return new Promise((resolve) => {
       const img = new Image();
       img.decoding = 'async';
       img.onload = () => {
         const dims = { width: img.naturalWidth || 1024, height: img.naturalHeight || 1024 };
-        if (this.imageDimMem.size >= MAX_MEM_IMAGES) {
-          const firstKey = this.imageDimMem.keys().next().value;
-          if (firstKey) this.imageDimMem.delete(firstKey);
-        }
         this.imageDimMem.set(url, dims);
         resolve(dims);
       };
@@ -135,7 +224,7 @@ class ResourceCacheManager {
         this.imageDimMem.set(url, fallback);
         resolve(fallback);
       };
-      img.src = url;
+      img.src = src;
     });
   }
 
@@ -182,6 +271,7 @@ class ResourceCacheManager {
 
   private async preloadSingle(item: { url: string; kind: 'image' | 'audio' }) {
     try {
+      const blobUrl = await this.resolveAssetUrl(item.url);
       if (item.kind === 'image') {
         await new Promise<void>((resolve, reject) => {
           const img = new Image();
@@ -199,16 +289,9 @@ class ResourceCacheManager {
               resolve();
             }
           };
-          img.onerror = () => reject(new Error('Image load failed'));
-          img.src = item.url;
+          img.onerror = () => reject(new Error('Image decode failed'));
+          img.src = blobUrl;
         });
-      } else {
-        const res = await this.fetchCachedResponse(item.url);
-        if (!res.ok) throw new Error(`Audio HTTP ${res.status}`);
-        const blob = await res.blob();
-        if (!this.audioBlobUrlMem.has(item.url) && typeof URL !== 'undefined' && URL.createObjectURL) {
-          this.audioBlobUrlMem.set(item.url, URL.createObjectURL(blob));
-        }
       }
       this.preloadedUrls.add(item.url);
       this.stats.loaded++;
@@ -248,23 +331,20 @@ class ResourceCacheManager {
     await Promise.race([loadAll, timeout]);
   }
 
-  getAudioUrl(url: string): string {
-    return this.audioBlobUrlMem.get(url) ?? url;
-  }
-
   async clearAll() {
     this.jsonMem.clear();
     this.textMem.clear();
     this.imageDimMem.clear();
     if (typeof URL !== 'undefined' && URL.revokeObjectURL) {
-      for (const blobUrl of this.audioBlobUrlMem.values()) {
+      for (const blobUrl of this.blobUrlMem.values()) {
         URL.revokeObjectURL(blobUrl);
       }
     }
-    this.audioBlobUrlMem.clear();
+    this.blobUrlMem.clear();
     this.preloadedUrls.clear();
     this.failedUrls.clear();
     this.preloadQueue = [];
+    this.cacheWritesSincePrune = 0;
     this.stats = { queued: 0, loaded: 0, failed: 0 };
     this.emitStats();
     if (typeof caches !== 'undefined') {
