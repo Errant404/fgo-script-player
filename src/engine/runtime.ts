@@ -1,4 +1,15 @@
 import { getCharaFigureBaseUrl } from '../services/atlasApi';
+import {
+  COMM_CHARA_ALPHA,
+  COMM_CHARA_DEPTH,
+  COMM_CHARA_TRANSITION_SEC,
+  COMM_CHARA_VERTICAL_OFFSET,
+  COMMIT_FRAME_WAIT_MS,
+  EQUIP_DEFAULT_DEPTH,
+  FS_SIDE_OFFSET_X,
+  MAX_EXECUTION_STEPS,
+  SCENE_SET_DEFAULT_DEPTH,
+} from './constants';
 import type {
   CharacterSlotState,
   DialogueNode,
@@ -14,7 +25,16 @@ export interface ExecutionContext {
 }
 
 export interface AudioSideEffect {
-  type: 'bgm' | 'bgmStop' | 'bgmVolume' | 'se' | 'seStop' | 'voice' | 'soundStopAll';
+  type:
+    | 'bgm'
+    | 'bgmStop'
+    | 'bgmVolume'
+    | 'se'
+    | 'seStop'
+    | 'seVolume'
+    | 'voice'
+    | 'voiceStop'
+    | 'soundStopAll';
   fileName?: string;
   assetUrl?: string;
   volume?: number;
@@ -91,6 +111,7 @@ function getOrCreateSlot(
       flipX: false,
       rotation: 0,
       transitionSec: 0,
+      opacityTransitionSec: 0,
       shakeNonce: 0,
       activeEffects: [],
     };
@@ -99,8 +120,8 @@ function getOrCreateSlot(
 }
 
 function applyFsOffset(x: number, fsOffset?: 'left' | 'right'): number {
-  if (fsOffset === 'left') return x - 150;
-  if (fsOffset === 'right') return x + 150;
+  if (fsOffset === 'left') return x - FS_SIDE_OFFSET_X;
+  if (fsOffset === 'right') return x + FS_SIDE_OFFSET_X;
   return x;
 }
 
@@ -117,17 +138,21 @@ function applySingleCommand(
       return {};
 
     case 'SCENE':
-      state.backgroundUrl = cmd.assetUrl;
+      state.backgroundUrl =
+        ctx.masterGender === 'female' && cmd.femaleAssetUrl
+          ? cmd.femaleAssetUrl
+          : cmd.assetUrl;
       state.backgroundCrossFadeSec = cmd.crossFadeSec ?? 0;
       return {};
 
     case 'CHARA_SET': {
       const prev = state.characters[cmd.code];
+      const useFemale = ctx.masterGender === 'female' && cmd.femaleCharaGraphId !== undefined;
       state.characters[cmd.code] = {
         code: cmd.code,
         assetType: 'chara',
-        charaGraphId: cmd.charaGraphId,
-        assetUrl: cmd.assetUrl,
+        charaGraphId: useFemale ? cmd.femaleCharaGraphId : cmd.charaGraphId,
+        assetUrl: useFemale && cmd.femaleAssetUrl ? cmd.femaleAssetUrl : cmd.assetUrl,
         baseName: cmd.baseName,
         face: cmd.baseFace,
         visible: false,
@@ -140,9 +165,19 @@ function applySingleCommand(
         flipX: false,
         rotation: 0,
         transitionSec: 0,
+        opacityTransitionSec: 0,
         shakeNonce: 0,
         activeEffects: [],
       };
+      return {};
+    }
+
+    case 'IMAGE_CHANGE': {
+      const slot = getOrCreateSlot(state.characters, cmd.code);
+      slot.assetType = 'image';
+      slot.assetUrl = cmd.assetUrl;
+      slot.baseName = cmd.imageName;
+      slot.transitionSec = cmd.durationSec;
       return {};
     }
 
@@ -168,6 +203,7 @@ function applySingleCommand(
         flipX: false,
         rotation: 0,
         transitionSec: 0,
+        opacityTransitionSec: 0,
         shakeNonce: 0,
         activeEffects: [],
       };
@@ -186,11 +222,12 @@ function applySingleCommand(
         x: 0,
         y: 0,
         scale: 1,
-        depth: 10,
+        depth: EQUIP_DEFAULT_DEPTH,
         filter: 'normal',
         flipX: false,
         rotation: 0,
         transitionSec: 0,
+        opacityTransitionSec: 0,
         shakeNonce: 0,
         activeEffects: [],
       };
@@ -208,11 +245,12 @@ function applySingleCommand(
         x: 0,
         y: 0,
         scale: 1,
-        depth: -5,
+        depth: SCENE_SET_DEFAULT_DEPTH,
         filter: 'normal',
         flipX: false,
         rotation: 0,
         transitionSec: 0,
+        opacityTransitionSec: 0,
         shakeNonce: 0,
         activeEffects: [],
       };
@@ -235,8 +273,10 @@ function applySingleCommand(
 
     case 'CHARA_TALK_TOGGLE':
       if (cmd.toggle === 'on') state.charaTalkOn = true;
-      else if (cmd.toggle === 'off') state.charaTalkOn = false;
-      else if (cmd.toggle === 'depthOn') state.charaTalkDepthOn = true;
+      else if (cmd.toggle === 'off') {
+        state.charaTalkOn = false;
+        state.talkingCode = null;
+      } else if (cmd.toggle === 'depthOn') state.charaTalkDepthOn = true;
       else if (cmd.toggle === 'depthOff') state.charaTalkDepthOn = false;
       return {};
 
@@ -257,10 +297,11 @@ function applySingleCommand(
       const slot = getOrCreateSlot(state.characters, cmd.code);
       slot.visible = true;
       slot.alpha = 1;
-      slot.transitionSec = cmd.durationSec;
+      slot.opacityTransitionSec = cmd.durationSec;
       if (cmd.position) {
         slot.x = applyFsOffset(cmd.position.x, cmd.fsOffset);
         slot.y = cmd.position.y;
+        slot.transitionSec = 0;
       }
       return {};
     }
@@ -269,7 +310,10 @@ function applySingleCommand(
       const slot = getOrCreateSlot(state.characters, cmd.code);
       slot.visible = false;
       slot.alpha = 0;
-      slot.transitionSec = cmd.durationSec;
+      slot.opacityTransitionSec = cmd.durationSec;
+      if (state.talkingCode === cmd.code) {
+        state.talkingCode = null;
+      }
       return {};
     }
 
@@ -277,7 +321,7 @@ function applySingleCommand(
       const slot = getOrCreateSlot(state.characters, cmd.code);
       slot.alpha = cmd.alpha;
       if (cmd.alpha > 0) slot.visible = true;
-      slot.transitionSec = cmd.durationSec;
+      slot.opacityTransitionSec = cmd.durationSec;
       return {};
     }
 
@@ -302,6 +346,7 @@ function applySingleCommand(
     case 'CHARA_SCALE': {
       const slot = getOrCreateSlot(state.characters, cmd.code);
       slot.scale = cmd.scale;
+      if (cmd.durationSec !== undefined) slot.transitionSec = cmd.durationSec;
       return {};
     }
 
@@ -325,14 +370,69 @@ function applySingleCommand(
     }
 
     case 'CHARA_SHAKE': {
-      const slot = getOrCreateSlot(state.characters, cmd.code);
-      slot.shakeNonce++;
+      if (!cmd.stop) {
+        const slot = getOrCreateSlot(state.characters, cmd.code);
+        slot.shakeNonce++;
+      }
+      return {};
+    }
+
+    case 'CHARA_CLEAR': {
+      const slot = state.characters[cmd.code];
+      if (slot) {
+        slot.visible = false;
+        slot.alpha = 0;
+      }
+      if (state.talkingCode === cmd.code) {
+        state.talkingCode = null;
+      }
+      return {};
+    }
+
+    case 'COMM_CHARA': {
+      const commCode = '_COMM';
+      if (cmd.action === 'clear') {
+        const slot = state.characters[commCode];
+        if (slot) {
+          slot.visible = false;
+          slot.alpha = 0;
+        }
+      } else if (cmd.action === 'face') {
+        const slot = getOrCreateSlot(state.characters, commCode);
+        slot.face = cmd.face ?? 0;
+      } else if (cmd.action === 'show') {
+        state.characters[commCode] = {
+          code: commCode,
+          assetType: 'chara',
+          charaGraphId: cmd.charaGraphId,
+          assetUrl: cmd.assetUrl ?? '',
+          baseName: 'Communication',
+          face: cmd.face ?? 0,
+          visible: true,
+          alpha: COMM_CHARA_ALPHA,
+          x: cmd.position?.x ?? 0,
+          y: (cmd.position?.y ?? 0) + COMM_CHARA_VERTICAL_OFFSET,
+          scale: 1,
+          depth: COMM_CHARA_DEPTH,
+          filter: 'normal',
+          flipX: false,
+          rotation: 0,
+          transitionSec: COMM_CHARA_TRANSITION_SEC,
+          opacityTransitionSec: COMM_CHARA_TRANSITION_SEC,
+          shakeNonce: 0,
+          activeEffects: ['communication'],
+        };
+      }
       return {};
     }
 
     case 'CHARA_LAYER': {
       const slot = getOrCreateSlot(state.characters, cmd.childCode);
-      slot.layerParent = cmd.parentCode;
+      if (cmd.subCameraLayer !== undefined) {
+        slot.subCameraLayer = cmd.subCameraLayer || undefined;
+      } else {
+        slot.layerParent = cmd.parentCode;
+      }
       return {};
     }
 
@@ -406,8 +506,10 @@ function applySingleCommand(
       return {};
 
     case 'SHAKE':
-      state.shakeNonce++;
-      state.shakePower = cmd.power;
+      if (!cmd.stop) {
+        state.shakeNonce++;
+        state.shakePower = cmd.power;
+      }
       return {};
 
     case 'CAMERA_MOVE':
@@ -429,6 +531,9 @@ function applySingleCommand(
 
     case 'BLUR':
       state.blurAmount = cmd.amount;
+      return {};
+
+    case 'SUB_CAMERA':
       return {};
 
     case 'PICTURE_FRAME':
@@ -482,8 +587,21 @@ function applySingleCommand(
       audioEffects.push({ type: 'seStop', fileName: cmd.fileName, fadeSec: cmd.fadeoutSec });
       return {};
 
+    case 'SE_VOLUME':
+      audioEffects.push({
+        type: 'seVolume',
+        fileName: cmd.fileName,
+        volume: cmd.volume,
+        fadeSec: cmd.durationSec,
+      });
+      return {};
+
     case 'VOICE':
       audioEffects.push({ type: 'voice', fileName: cmd.fileName, assetUrl: cmd.assetUrl });
+      return {};
+
+    case 'VOICE_STOP':
+      audioEffects.push({ type: 'voiceStop', fileName: cmd.fileName });
       return {};
 
     case 'SOUND_STOP_ALL':
@@ -503,8 +621,14 @@ function applySingleCommand(
         state.waitingTouch = true;
         return { stop: true };
       }
-      if (cmd.kind === 'time' || cmd.kind === 'fade') {
-        const ms = Math.min(Math.max(0, Math.round(cmd.durationSec * 1000)), 2500);
+      if (cmd.kind === 'fade') {
+        const sec =
+          state.fadeOverlay.durationSec > 0 ? state.fadeOverlay.durationSec : cmd.durationSec;
+        const ms = Math.max(0, Math.round(sec * 1000));
+        if (ms > 0) return { waitMs: ms };
+      }
+      if (cmd.kind === 'time') {
+        const ms = Math.max(0, Math.round(cmd.durationSec * 1000));
         if (ms > 0) return { waitMs: ms };
       }
       return {};
@@ -545,6 +669,28 @@ function applySingleCommand(
       // Assume player has cleared prerequisites when reading story archive
       return {};
 
+    case 'BRANCH_CONDITIONAL': {
+      // For revivalBranch or masterNameWidth, jump to primary label if defined
+      if (
+        (cmd.kind === 'revivalBranch' || cmd.kind === 'masterNameWidth') &&
+        cmd.labelName &&
+        script.labels[cmd.labelName] !== undefined
+      ) {
+        return { jumpPc: script.labels[cmd.labelName] };
+      }
+      return {};
+    }
+
+    case 'IF_CLEAR':
+    case 'END_IF':
+      return {};
+
+    case 'ELSE':
+      if (cmd.endIfPc !== undefined) {
+        return { jumpPc: cmd.endIfPc };
+      }
+      return {};
+
     case 'JUMP':
       return { jumpPc: cmd.targetPc };
 
@@ -556,6 +702,13 @@ function applySingleCommand(
 
       if (cmd.speaker?.speakerCode) {
         state.talkingCode = cmd.speaker.speakerCode;
+      } else if (cmd.speaker?.rawName) {
+        const matched = Object.values(state.characters).find(
+          (c) => c.visible && !c.subCameraLayer && c.baseName && c.baseName === cmd.speaker!.rawName
+        );
+        if (matched) {
+          state.talkingCode = matched.code;
+        }
       }
 
       // Execute inline side-effect commands embedded in the dialogue line
@@ -593,6 +746,7 @@ function applySingleCommand(
       state.movie = null;
       return { stop: true };
 
+    case 'NOOP':
     case 'UNPARSED':
     default:
       return {};
@@ -618,12 +772,36 @@ export function advanceExecution(
   const audioEffects: AudioSideEffect[] = [];
 
   let guard = 0;
-  const MAX_STEPS = 4000;
+  const positionedInBatch = new Set<string>();
 
-  while (state.pc < script.commands.length && guard < MAX_STEPS) {
+  while (state.pc < script.commands.length && guard < MAX_EXECUTION_STEPS) {
     guard++;
     const cmd = script.commands[state.pc];
+
+    // If a slot was just placed at a starting position in this same tick, pause 1 frame
+    // before executing CHARA_MOVE so CSS transitions animate from the starting position.
+    if (
+      !options?.skipWaits &&
+      cmd.type === 'CHARA_MOVE' &&
+      !cmd.isReturn &&
+      positionedInBatch.has(cmd.code)
+    ) {
+      return {
+        state,
+        audioEffects,
+        waitMs: COMMIT_FRAME_WAIT_MS,
+        interactiveStop: false,
+      };
+    }
+
     const outcome = applySingleCommand(cmd, state, script, ctx, audioEffects);
+
+    if (
+      (cmd.type === 'CHARA_FADE_IN' && cmd.position) ||
+      cmd.type === 'CHARA_PUT'
+    ) {
+      positionedInBatch.add(cmd.code);
+    }
 
     if (outcome.jumpPc !== undefined) {
       state.pc = outcome.jumpPc;
@@ -888,7 +1066,7 @@ export function dialogueNodesToPlainText(
         out += ctx.masterName;
         break;
       case 'line':
-        out += '—'.repeat(Math.min(n.length, 10));
+        out += '—'.repeat(Math.max(1, n.length));
         break;
       case 'hiddenName':
         out += n.trueName || n.hiddenName;

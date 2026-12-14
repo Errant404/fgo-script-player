@@ -128,7 +128,8 @@ interface ParseContext {
   unparsedCount: number;
 }
 
-const KNOWN_INLINE_IGNORES = new Set(['k', 'q', 'page', 'c', 'g', 't', 'l', 'clear', 'wait', 'wt']);
+const KNOWN_INLINE_IGNORES = new Set(['k', 'q', 'page', 'c', 'g', 't', 'l', 'clear']);
+const UNIMPLEMENTED_INLINE_WAITS = new Set(['wait', 'wt', 'twt']);
 
 function parseDialogueContent(
   raw: string,
@@ -231,6 +232,17 @@ function parseDialogueContent(
           speed: params[1] === '-' ? -1 : parseNum(params[1], 1),
           ...localFmt,
         });
+        inlineCommandsOut.push({
+          type: 'NOOP',
+          lineNumber,
+          name: cmd,
+          args: params.slice(1),
+          gap: {
+            level: 'unimplemented',
+            name: `inline:${cmd}`,
+            reason: 'Typewriter text speed control not implemented',
+          },
+        });
         continue;
       }
 
@@ -240,7 +252,7 @@ function parseDialogueContent(
       }
 
       if (cmd === 'line' || /^line\d/.test(cmd)) {
-        const len = cmd === 'line' ? parseNum(params[1], 3) : parseNum(cmd.slice(4), 3);
+        const len = cmd === 'line' ? parseNum(params[1]) : parseNum(cmd.slice(4));
         subNodes.push({ type: 'line', length: Math.max(1, Math.round(len)), ...localFmt });
         continue;
       }
@@ -275,15 +287,28 @@ function parseDialogueContent(
         continue;
       }
 
+      if (UNIMPLEMENTED_INLINE_WAITS.has(cmd)) {
+        inlineCommandsOut.push({
+          type: 'NOOP',
+          lineNumber,
+          name: cmd,
+          args: params.slice(1),
+          gap: {
+            level: 'unimplemented',
+            name: `inline:${cmd}`,
+            reason: 'Mid-dialogue typewriter pause not implemented',
+          },
+        });
+        continue;
+      }
+
       if (KNOWN_INLINE_IGNORES.has(cmd)) {
         continue;
       }
 
       // Otherwise treat as inline bracket command (e.g. [se ...], [charaFace ...], [shake ...], [voice ...])
       const inlineCmd = parseBracketCommand(params, token, lineNumber, ctx);
-      if (inlineCmd.type !== 'UNPARSED') {
-        inlineCommandsOut.push(inlineCmd);
-      }
+      inlineCommandsOut.push(inlineCmd);
     }
     return subNodes;
   };
@@ -355,12 +380,61 @@ function parseBracketCommand(
 
     case 'scene': {
       const bgId = params[1] ?? '';
+      const crossFadeSec = params[3] !== undefined ? parseNum(params[3]) : undefined;
       return {
         type: 'SCENE',
         lineNumber,
         bgId,
         assetUrl: getBackgroundAssetUrl(ctx.region, bgId, ctx.enableFullScreen),
-        crossFadeSec: params[3] !== undefined ? parseNum(params[3], 0) : undefined,
+        crossFadeSec,
+        gap:
+          crossFadeSec && crossFadeSec > 0
+            ? {
+                level: 'degraded',
+                name: `${cmd}:crossFade`,
+                reason: 'Switches background immediately (no cross-fade blend)',
+              }
+            : undefined,
+      };
+    }
+
+    case 'masterScene': {
+      const maleBg = params[1] ?? '';
+      const femaleBg = params[2] ?? maleBg;
+      const crossFadeSec = params[3] !== undefined ? parseNum(params[3]) : undefined;
+      return {
+        type: 'SCENE',
+        lineNumber,
+        bgId: maleBg,
+        assetUrl: getBackgroundAssetUrl(ctx.region, maleBg, ctx.enableFullScreen),
+        femaleAssetUrl: getBackgroundAssetUrl(ctx.region, femaleBg, ctx.enableFullScreen),
+        crossFadeSec,
+        gap:
+          crossFadeSec && crossFadeSec > 0
+            ? {
+                level: 'degraded',
+                name: `${cmd}:crossFade`,
+                reason: 'Switches background immediately (no cross-fade blend)',
+              }
+            : undefined,
+      };
+    }
+
+    case 'bScene': {
+      // Branching scene list e.g. [bScene 106000：05000000,...,106000] -> use first/default bgId
+      const rawArg = params[1] ?? '';
+      const segments = rawArg.split(',');
+      const fallbackBg = (segments[segments.length - 1] ?? '').split(/[：:]/)[0] || '';
+      return {
+        type: 'SCENE',
+        lineNumber,
+        bgId: fallbackBg,
+        assetUrl: getBackgroundAssetUrl(ctx.region, fallbackBg, ctx.enableFullScreen),
+        gap: {
+          level: 'degraded',
+          name: cmd,
+          reason: 'Uses default fallback background (no quest-clear scene selection)',
+        },
       };
     }
 
@@ -375,6 +449,36 @@ function parseBracketCommand(
         assetUrl: getCharaFigureMergedUrl(ctx.region, params[2] ?? '0'),
         baseFace: parseInt(params[3] ?? '1', 10) || 0,
         baseName: params[4] ?? '',
+      };
+    }
+
+    case 'masterSet': {
+      const maleId = parseInt(params[2] ?? '0', 10) || 0;
+      const femaleId = parseInt(params[3] ?? '0', 10) || maleId;
+      if (maleId > 0) ctx.charaGraphIds.add(maleId);
+      if (femaleId > 0) ctx.charaGraphIds.add(femaleId);
+      return {
+        type: 'CHARA_SET',
+        lineNumber,
+        code: params[1] ?? '',
+        charaGraphId: maleId,
+        assetUrl: getCharaFigureMergedUrl(ctx.region, params[2] ?? '0'),
+        femaleCharaGraphId: femaleId,
+        femaleAssetUrl: getCharaFigureMergedUrl(ctx.region, params[3] ?? params[2] ?? '0'),
+        baseFace: parseInt(params[4] ?? '0', 10) || 0,
+        baseName: params[5] ?? '',
+      };
+    }
+
+    case 'imageChange': {
+      const imageName = params[2] ?? '';
+      return {
+        type: 'IMAGE_CHANGE',
+        lineNumber,
+        code: params[1] ?? '',
+        imageName,
+        assetUrl: getImageAssetUrl(ctx.region, imageName),
+        durationSec: parseNum(params[4]),
       };
     }
 
@@ -400,6 +504,14 @@ function parseBracketCommand(
           ? getImageAssetUrl(ctx.region, femaleImageName)
           : undefined,
         variant,
+        gap:
+          variant !== 'normal'
+            ? {
+                level: 'degraded',
+                name: cmd,
+                reason: 'Rendered as static image (no vertical/horizontal strip layout)',
+              }
+            : undefined,
       };
     }
 
@@ -429,6 +541,7 @@ function parseBracketCommand(
     case 'charaChange': {
       const charaGraphId = parseInt(params[2] ?? '0', 10) || 0;
       if (charaGraphId > 0) ctx.charaGraphIds.add(charaGraphId);
+      const durationSec = parseNum(params[5]);
       return {
         type: 'CHARA_CHANGE',
         lineNumber,
@@ -436,7 +549,15 @@ function parseBracketCommand(
         charaGraphId,
         assetUrl: getCharaFigureMergedUrl(ctx.region, params[2] ?? '0'),
         baseFace: parseInt(params[3] ?? '1', 10) || 0,
-        durationSec: parseNum(params[5], 0.3),
+        durationSec,
+        gap:
+          durationSec > 0
+            ? {
+                level: 'degraded',
+                name: cmd,
+                reason: 'Swaps sprite immediately (no fade transition between figures)',
+              }
+            : undefined,
       };
     }
 
@@ -450,7 +571,12 @@ function parseBracketCommand(
         charaGraphId,
         assetUrl: getCharaFigureMergedUrl(ctx.region, params[2] ?? '0'),
         baseFace: parseInt(params[3] ?? '1', 10) || 0,
-        durationSec: parseNum(params[4], 0.4),
+        durationSec: parseNum(params[4]),
+        gap: {
+          level: 'degraded',
+          name: cmd,
+          reason: 'Swaps sprite immediately (no dual-layer cross-fade blend)',
+        },
       };
     }
 
@@ -476,80 +602,192 @@ function parseBracketCommand(
         lineNumber,
         code: params[1] ?? '',
         face: parseInt(params[2] ?? '0', 10) || 0,
-        durationSec: parseNum(params[3], 0.2),
+        durationSec: parseNum(params[3]),
+        gap: {
+          level: 'degraded',
+          name: cmd,
+          reason: 'Switches expression immediately (no face cross-fade)',
+        },
       };
 
-    case 'charaFilter':
+    case 'charaFilter': {
+      const filter = params[2] ?? 'normal';
       return {
         type: 'CHARA_FILTER',
         lineNumber,
         code: params[1] ?? '',
-        filter: params[2] ?? 'normal',
+        filter,
         colorHex: params[3],
+        gap:
+          filter !== 'normal' && filter !== 'silhouette'
+            ? {
+                level: 'degraded',
+                name: `charaFilter:${filter}`,
+                reason: 'Only silhouette character filter is rendered',
+              }
+            : undefined,
+      };
+    }
+
+    case 'charaShadow':
+      return {
+        type: 'CHARA_FILTER',
+        lineNumber,
+        code: params[1] ?? '',
+        filter: params[2] === 'true' ? 'silhouette' : 'normal',
       };
 
     case 'charaFadein':
     case 'charaFadeinFSL':
     case 'charaFadeinFSR':
+    case 'charaFadeinFSSideL':
+    case 'charaFadeinFSSideR':
+    case 'charaFadeinFSLNotNotch':
+    case 'charaFadeinFSRNotNotch':
       return {
         type: 'CHARA_FADE_IN',
         lineNumber,
         code: params[1] ?? '',
-        durationSec: parseNum(params[2], 0.2),
+        durationSec: parseNum(params[2]),
         position: params[3] !== undefined ? parsePosition(params[3]) : undefined,
-        fsOffset: cmd === 'charaFadeinFSL' ? 'left' : cmd === 'charaFadeinFSR' ? 'right' : undefined,
+        fsOffset:
+          cmd.includes('FSL') || cmd.includes('SideL')
+            ? 'left'
+            : cmd.includes('FSR') || cmd.includes('SideR')
+              ? 'right'
+              : undefined,
       };
 
     case 'charaFadeout':
+    case 'charaCutout':
+    case 'charaCutStop':
       return {
         type: 'CHARA_FADE_OUT',
         lineNumber,
         code: params[1] ?? '',
-        durationSec: parseNum(params[2], 0.2),
+        durationSec: parseNum(params[2]),
+        gap:
+          cmd !== 'charaFadeout'
+            ? {
+                level: 'degraded',
+                name: cmd,
+                reason: 'Fallback to plain fade-out (no cut-in mask exit)',
+              }
+            : undefined,
+      };
+
+    case 'charaClear':
+      return {
+        type: 'CHARA_CLEAR',
+        lineNumber,
+        code: params[1] ?? '',
       };
 
     case 'charaFadeTime':
+    case 'charaFadeTimeLoop':
+    case 'charaFadeTimeLoopStop':
       return {
         type: 'CHARA_FADE_TIME',
         lineNumber,
         code: params[1] ?? '',
-        durationSec: parseNum(params[2], 0.2),
-        alpha: parseNum(params[3], 1),
+        durationSec: parseNum(params[2]),
+        alpha: cmd === 'charaFadeTimeLoopStop' ? 1 : parseNum(params[3], 1),
+        gap:
+          cmd !== 'charaFadeTime'
+            ? {
+                level: 'degraded',
+                name: cmd,
+                reason: 'Sets static opacity (no looping alpha pulse)',
+              }
+            : undefined,
       };
 
     case 'charaMove':
     case 'charaMoveFSL':
     case 'charaMoveFSR':
+    case 'charaMoveFSSideL':
+    case 'charaMoveFSSideR':
+    case 'charaMoveEase':
+    case 'charaMoveEaseFSL':
+    case 'charaMoveEaseFSR':
+    case 'charaMoveEaseFSSideL':
+    case 'charaMoveEaseFSSideR':
     case 'charaMoveReturn':
     case 'charaMoveReturnFSL':
     case 'charaMoveReturnFSR':
+    case 'charaMoveReturnFSSideL':
+    case 'charaMoveReturnFSSideR':
+    case 'charaMoveReturnEase':
+    case 'charaMoveReturnEaseFSL':
+    case 'charaMoveReturnEaseFSR':
+    case 'charaMoveReturnEaseFSSideL':
+    case 'charaMoveReturnEaseFSSideR':
+    case 'charaReturn':
       return {
         type: 'CHARA_MOVE',
         lineNumber,
         code: params[1] ?? '',
         position: parsePosition(params[2]),
-        durationSec: parseNum(params[3], 0.3),
-        fsOffset: cmd.endsWith('FSL') ? 'left' : cmd.endsWith('FSR') ? 'right' : undefined,
+        durationSec: parseNum(params[3]),
+        fsOffset:
+          cmd.includes('FSL') || cmd.includes('SideL')
+            ? 'left'
+            : cmd.includes('FSR') || cmd.includes('SideR')
+              ? 'right'
+              : undefined,
         isReturn: cmd.includes('Return'),
+        gap: cmd.includes('Return')
+          ? {
+              level: 'degraded',
+              name: cmd,
+              reason: 'No bounce-back animation (keeps original position)',
+            }
+          : cmd.includes('Ease')
+            ? {
+                level: 'degraded',
+                name: cmd,
+                reason: 'Uses generic CSS ease (ignores custom Unity easing curve)',
+              }
+            : undefined,
       };
 
     case 'charaPut':
     case 'charaPutFSL':
     case 'charaPutFSR':
+    case 'charaPutFSSideL':
+    case 'charaPutFSSideR':
+    case 'charaPutFSLNotNotch':
+    case 'charaPutFSRNotNotch':
       return {
         type: 'CHARA_PUT',
         lineNumber,
         code: params[1] ?? '',
         position: parsePosition(params[2]),
-        fsOffset: cmd === 'charaPutFSL' ? 'left' : cmd === 'charaPutFSR' ? 'right' : undefined,
+        fsOffset:
+          cmd.includes('FSL') || cmd.includes('SideL')
+            ? 'left'
+            : cmd.includes('FSR') || cmd.includes('SideR')
+              ? 'right'
+              : undefined,
       };
 
     case 'charaScale':
+    case 'charaMoveScale':
+    case 'charaMoveScaleEase':
       return {
         type: 'CHARA_SCALE',
         lineNumber,
         code: params[1] ?? '',
         scale: parseNum(params[2], 1),
+        durationSec: cmd === 'charaScale' ? 0 : parseNum(params[3]),
+        gap:
+          cmd === 'charaMoveScaleEase'
+            ? {
+                level: 'degraded',
+                name: cmd,
+                reason: 'Uses generic CSS ease (ignores custom Unity easing curve)',
+              }
+            : undefined,
       };
 
     case 'charaDepth':
@@ -557,51 +795,163 @@ function parseBracketCommand(
         type: 'CHARA_DEPTH',
         lineNumber,
         code: params[1] ?? '',
-        depth: parseNum(params[2], 0),
+        depth: parseNum(params[2]),
       };
 
-    case 'charaFlip':
+    case 'charaFlip': {
+      const dir = params[2] ?? '';
       return {
         type: 'CHARA_FLIP',
         lineNumber,
         code: params[1] ?? '',
-        flipX: params[2] === 'H' || params[2] === '1' || params[2] === 'true',
+        flipX: dir === 'H' || dir === '1' || dir === 'true',
+        gap:
+          dir === 'V'
+            ? {
+                level: 'unimplemented',
+                name: 'charaFlip:V',
+                reason: 'Vertical character flip not implemented (only horizontal flip)',
+              }
+            : undefined,
       };
+    }
 
-    case 'charaRoll':
-    case 'charaRollMove':
+    case 'charaRollAxis': {
+      const axis = (params[2] ?? '').toLowerCase();
+      const angle = parseNum(params[3]);
+      if (axis === 'y') {
+        return {
+          type: 'CHARA_FLIP',
+          lineNumber,
+          code: params[1] ?? '',
+          flipX: Math.abs(angle % 360) >= 90 && Math.abs(angle % 360) <= 270,
+        };
+      }
       return {
         type: 'CHARA_ROLL',
         lineNumber,
         code: params[1] ?? '',
-        angle: parseNum(params[2], 0),
-        durationSec: parseNum(params[3], 0.2),
+        angle,
+        durationSec: parseNum(params[4]),
+        gap:
+          axis === 'x'
+            ? {
+                level: 'degraded',
+                name: 'charaRollAxis:x',
+                reason: 'Mapped to 2D Z-rotation (no 3D X-axis flip)',
+              }
+            : undefined,
+      };
+    }
+
+    case 'charaRoll':
+    case 'charaRollMove':
+    case 'charaRollMoveEx':
+    case 'charaRollAxisLoopStop':
+      return {
+        type: 'CHARA_ROLL',
+        lineNumber,
+        code: params[1] ?? '',
+        angle: cmd === 'charaRollAxisLoopStop' ? 0 : parseNum(params[2]),
+        durationSec: parseNum(params[3]),
+        gap:
+          cmd === 'charaRollMoveEx' || cmd === 'charaRollAxisLoopStop'
+            ? {
+                level: 'degraded',
+                name: cmd,
+                reason:
+                  cmd === 'charaRollMoveEx'
+                    ? 'Ignores pivot/easing parameters in extended roll'
+                    : 'Resets rotation to 0 (no continuous axis loop)',
+              }
+            : undefined,
+      };
+
+    case 'charaAttack':
+      // [charaAttack <code> <easing> <x,y> <duration>]
+      return {
+        type: 'CHARA_MOVE',
+        lineNumber,
+        code: params[1] ?? '',
+        position: parsePosition(params[3]),
+        durationSec: parseNum(params[4]),
+        gap: {
+          level: 'degraded',
+          name: cmd,
+          reason: 'Uses generic CSS ease (ignores custom Unity easing curve)',
+        },
       };
 
     case 'charaShake':
+    case 'charaShakeStop':
+    case 'charaRelativeLoopMove':
+    case 'charaRelativeLoopMoveEase':
+    case 'charaRelativeLoopMoveStop':
       return {
         type: 'CHARA_SHAKE',
         lineNumber,
         code: params[1] ?? '',
-        power: parseNum(params[2], 5),
-        durationSec: parseNum(params[5] ?? params[4], 0.4),
+        power: parseNum(params[2]),
+        durationSec: parseNum(params[5] ?? params[4]),
+        stop: cmd.endsWith('Stop'),
+        gap: cmd.startsWith('charaRelativeLoopMove')
+          ? {
+              level: 'degraded',
+              name: cmd,
+              reason: 'Fallback to shake (no relative loop movement)',
+            }
+          : cmd === 'charaShakeStop'
+            ? {
+                level: 'unimplemented',
+                name: cmd,
+                reason: 'Fixed-duration CSS shake cannot be stopped early',
+              }
+            : {
+                level: 'degraded',
+                name: cmd,
+                reason: 'Fixed CSS keyframe shake (ignores duration/power parameters)',
+              },
       };
 
-    case 'charaLayer':
+    case 'charaLayer': {
+      const isSubCameraLayer =
+        params[2] === 'sub' ||
+        params.some((p) => p.startsWith('#'));
+      const isNormalLayer = params[2] === 'normal';
+      const subTarget = isSubCameraLayer
+        ? (params.find((p) => p.startsWith('#')) ?? 'sub')
+        : isNormalLayer
+          ? ''
+          : undefined;
       return {
         type: 'CHARA_LAYER',
         lineNumber,
-        parentCode: params[2] ? params[1] : undefined,
-        childCode: params[2] ?? params[1] ?? '',
+        parentCode: !isSubCameraLayer && !isNormalLayer && params[2] ? params[1] : undefined,
+        childCode: isSubCameraLayer || isNormalLayer ? (params[1] ?? '') : (params[2] ?? params[1] ?? ''),
+        subCameraLayer: subTarget,
+        gap: isSubCameraLayer
+          ? {
+              level: 'unimplemented',
+              name: 'charaLayer:sub',
+              reason: 'Sub-camera layer assignment not implemented',
+            }
+          : undefined,
       };
+    }
 
     case 'charaSpecialEffect':
+    case 'charaSpecialEffectStop':
       return {
         type: 'CHARA_SPECIAL_EFFECT',
         lineNumber,
         code: params[1] ?? '',
-        effect: params[2] ?? '',
-        durationSec: parseNum(params[4] ?? params[3], 1.0),
+        effect: cmd === 'charaSpecialEffectStop' ? '' : (params[2] ?? ''),
+        durationSec: parseNum(params[4] ?? params[3]),
+        gap: {
+          level: 'degraded',
+          name: cmd,
+          reason: 'Fallback to show/hide (no Unity dissolve/particle shader)',
+        },
       };
 
     case 'charaCutin':
@@ -611,66 +961,166 @@ function parseBracketCommand(
         lineNumber,
         code: params[1] ?? '',
         effect: params[2] ?? 'leftToRight',
-        durationSec: parseNum(params[3], 0.3),
+        durationSec: parseNum(params[3]),
         pause: cmd === 'charaCutinPause',
+        gap: {
+          level: 'degraded',
+          name: cmd,
+          reason: 'Fallback to show (no cut-in mask animation)',
+        },
       };
 
     case 'charaEffect':
     case 'charaBackEffect':
+    case 'charaEffectEdgeBlur':
+    case 'charaEffectEdgeBlurPause':
+    case 'charaEffectEdgeBlurStart':
+    case 'charaEffectPause':
+    case 'charaEffectStart':
+    case 'charaMask':
       return {
         type: 'CHARA_EFFECT',
         lineNumber,
         code: params[1] ?? '',
-        effect: params[2] ?? '',
+        effect: params[2] ?? cmd,
         stop: false,
+        gap: {
+          level: 'unimplemented',
+          name: cmd,
+          reason: 'Unity character effect/shader not rendered',
+        },
       };
 
     case 'charaEffectStop':
     case 'charaEffectDestroy':
     case 'charaBackEffectStop':
     case 'charaBackEffectDestroy':
+    case 'charaEffectEdgeBlurStop':
+    case 'charaEffectEdgeBlurDestroy':
       return {
         type: 'CHARA_EFFECT',
         lineNumber,
         code: params[1] ?? '',
         effect: params[2] ?? '',
         stop: true,
+        gap: {
+          level: 'unimplemented',
+          name: cmd,
+          reason: 'Unity character effect/shader not rendered',
+        },
+      };
+
+    case 'communicationChara':
+    case 'communicationCharaLoop': {
+      // [communicationChara <charaId> <positionIndex> <face> ...]
+      const charaGraphId = parseInt(params[1] ?? '0', 10) || 0;
+      if (charaGraphId > 0) ctx.charaGraphIds.add(charaGraphId);
+      return {
+        type: 'COMM_CHARA',
+        lineNumber,
+        action: 'show',
+        charaGraphId,
+        assetUrl: getCharaFigureMergedUrl(ctx.region, params[1] ?? '0'),
+        position: params[2] !== undefined ? parsePosition(params[2]) : { x: 0, y: 0 },
+        face: parseInt(params[3] ?? '0', 10) || 0,
+        gap: {
+          level: 'degraded',
+          name: cmd,
+          reason: 'Rendered as semi-transparent sprite (no hologram frame/scanline shader)',
+        },
+      };
+    }
+
+    case 'communicationCharaFace':
+      return {
+        type: 'COMM_CHARA',
+        lineNumber,
+        action: 'face',
+        face: parseInt(params[1] ?? '0', 10) || 0,
+      };
+
+    case 'communicationCharaClear':
+    case 'communicationCharaStop':
+      return {
+        type: 'COMM_CHARA',
+        lineNumber,
+        action: 'clear',
       };
 
     case 'fadeout':
+    case 'maskout':
+    case 'endFade':
       return {
         type: 'FADE',
         lineNumber,
         direction: 'out',
         color: normalizeColor(params[1]),
-        durationSec: parseNum(params[2], 0.5),
+        durationSec: parseNum(params[2]),
+        gap:
+          cmd === 'maskout'
+            ? {
+                level: 'degraded',
+                name: cmd,
+                reason: 'Fallback to solid color fade (no mask shape)',
+              }
+            : undefined,
       };
 
     case 'fadein':
+    case 'maskin':
       return {
         type: 'FADE',
         lineNumber,
         direction: 'in',
         color: normalizeColor(params[1]),
-        durationSec: parseNum(params[2], 0.5),
+        durationSec: parseNum(params[2]),
+        gap:
+          cmd === 'maskin'
+            ? {
+                level: 'degraded',
+                name: cmd,
+                reason: 'Fallback to solid color fade (no mask shape)',
+              }
+            : undefined,
+      };
+
+    case 'fadeMove':
+      return {
+        type: 'OVERLAY',
+        lineNumber,
+        color: normalizeColor(params[1]),
+        alpha: parseNum(params[3]),
+        durationSec: parseNum(params[2]),
       };
 
     case 'wipeout':
+    case 'wipeFilter':
       return {
         type: 'WIPE',
         lineNumber,
         direction: 'out',
         style: params[1] ?? 'leftToRight',
-        durationSec: parseNum(params[2], 0.5),
+        durationSec: parseNum(params[2]),
+        gap: {
+          level: 'degraded',
+          name: cmd,
+          reason: 'Fallback to black fade (no directional/shape wipe)',
+        },
       };
 
     case 'wipein':
+    case 'wipeOff':
       return {
         type: 'WIPE',
         lineNumber,
         direction: 'in',
         style: params[1] ?? 'leftToRight',
-        durationSec: parseNum(params[2], 0.5),
+        durationSec: parseNum(params[2]),
+        gap: {
+          level: 'degraded',
+          name: cmd,
+          reason: 'Fallback to black fade (no directional/shape wipe)',
+        },
       };
 
     case 'flashin':
@@ -678,7 +1128,27 @@ function parseBracketCommand(
         type: 'FLASH',
         lineNumber,
         color: normalizeColor(params[3] ?? 'white'),
-        durationSec: parseNum(params[2], 0.3),
+        durationSec: parseNum(params[2]),
+        gap: {
+          level: 'degraded',
+          name: cmd,
+          reason: 'Fixed CSS flash animation (ignores exact duration/curve)',
+        },
+      };
+
+    case 'flashout':
+    case 'flashOff':
+      return {
+        type: 'FADE',
+        lineNumber,
+        direction: 'in',
+        color: '#ffffff',
+        durationSec: parseNum(params[1]),
+        gap: {
+          level: 'degraded',
+          name: cmd,
+          reason: 'Mapped to white fade-in (no sustained flash clear)',
+        },
       };
 
     case 'overlayFadein':
@@ -686,8 +1156,8 @@ function parseBracketCommand(
         type: 'OVERLAY',
         lineNumber,
         color: normalizeColor(params[3] ?? 'black'),
-        alpha: parseNum(params[2], 0.5),
-        durationSec: parseNum(params[1], 0.3),
+        alpha: parseNum(params[2]),
+        durationSec: parseNum(params[1]),
       };
 
     case 'overlayFadeout':
@@ -696,50 +1166,193 @@ function parseBracketCommand(
         lineNumber,
         color: '#000000',
         alpha: 0,
-        durationSec: parseNum(params[1], 0.3),
+        durationSec: parseNum(params[1]),
       };
 
     case 'shake':
+    case 'shakeStop':
+    case 'messageShake':
+    case 'messageShakeStop':
       return {
         type: 'SHAKE',
         lineNumber,
-        durationSec: parseNum(params[1], 0.4),
-        power: parseNum(params[3] ?? params[2], 8),
+        durationSec: parseNum(params[1]),
+        power: parseNum(params[3] ?? params[2]),
+        stop: cmd.endsWith('Stop'),
+        gap: cmd.startsWith('messageShake')
+          ? {
+              level: 'degraded',
+              name: cmd,
+              reason: 'Shakes whole stage instead of dialogue box only',
+            }
+          : cmd === 'shakeStop'
+            ? {
+                level: 'unimplemented',
+                name: cmd,
+                reason: 'Fixed-duration CSS shake cannot be stopped early',
+              }
+            : {
+                level: 'degraded',
+                name: cmd,
+                reason: 'Fixed CSS keyframe shake (ignores duration/power parameters)',
+              },
       };
 
-    case 'cameraMove':
+    case 'cameraMove': {
+      // [cameraMove <duration> <x,y> <scale>]
+      const pos = parsePosition(params[2]);
       return {
         type: 'CAMERA_MOVE',
         lineNumber,
-        durationSec: parseNum(params[1], 0.5),
-        x: parseNum(params[2], 0),
-        y: parseNum(params[3], 0),
-        scale: parseNum(params[4], 1),
+        durationSec: parseNum(params[1]),
+        x: pos.x,
+        y: pos.y,
+        scale: parseNum(params[3], 1),
       };
+    }
+
+    case 'cameraMoveEase': {
+      // [cameraMoveEase <x,y> <duration> <easing> <scale>]
+      const pos = parsePosition(params[1]);
+      return {
+        type: 'CAMERA_MOVE',
+        lineNumber,
+        x: pos.x,
+        y: pos.y,
+        durationSec: parseNum(params[2]),
+        scale: parseNum(params[4], 1),
+        gap: {
+          level: 'degraded',
+          name: cmd,
+          reason: 'Uses generic CSS ease (ignores custom Unity easing curve)',
+        },
+      };
+    }
 
     case 'cameraHome':
       return {
         type: 'CAMERA_HOME',
         lineNumber,
-        durationSec: parseNum(params[1], 0.5),
+        durationSec: parseNum(params[1]),
       };
 
-    case 'cameraFilter':
+    case 'cameraRoll':
+    case 'cameraRollMove':
+      return {
+        type: 'CAMERA_HOME',
+        lineNumber,
+        durationSec: parseNum(params[1]),
+        gap: {
+          level: 'unimplemented',
+          name: cmd,
+          reason: 'Camera rotation not implemented (falls back to cameraHome)',
+        },
+      };
+
+    case 'cameraFilter': {
+      const filter = params[1] ?? 'normal';
       return {
         type: 'CAMERA_FILTER',
         lineNumber,
-        filter: params[1] ?? 'normal',
+        filter,
+        gap:
+          filter !== 'normal' && filter !== 'gray'
+            ? {
+                level: 'degraded',
+                name: `cameraFilter:${filter}`,
+                reason: 'Only grayscale camera filter is rendered',
+              }
+            : undefined,
       };
+    }
 
-    case 'blur':
+    case 'blur': {
+      const durationSec = parseNum(params[2]);
       return {
         type: 'BLUR',
         lineNumber,
-        amount: parseNum(params[3] ?? params[2], 0),
-        durationSec: parseNum(params[2], 0.3),
+        amount: parseNum(params[3] ?? params[2]),
+        durationSec,
+        gap:
+          durationSec > 0
+            ? {
+                level: 'degraded',
+                name: cmd,
+                reason: 'Applies blur immediately (no gradual blur transition)',
+              }
+            : undefined,
+      };
+    }
+
+    case 'blurOff': {
+      const durationSec = parseNum(params[2]);
+      return {
+        type: 'BLUR',
+        lineNumber,
+        amount: 0,
+        durationSec,
+        gap:
+          durationSec > 0
+            ? {
+                level: 'degraded',
+                name: cmd,
+                reason: 'Clears blur immediately (no gradual blur transition)',
+              }
+            : undefined,
+      };
+    }
+
+    case 'subCameraOn':
+    case 'subCameraOff':
+    case 'subCameraFilter':
+    case 'subCameraMove':
+    case 'subCameraMoveEase':
+    case 'subCameraHome':
+    case 'subCameraRoll':
+    case 'subCameraRollMove':
+    case 'subRenderFadein':
+    case 'subRenderFadeinFSL':
+    case 'subRenderFadeinFSR':
+    case 'subRenderFadeinFSSideL':
+    case 'subRenderFadeinFSSideR':
+    case 'subRenderFadeout':
+    case 'subRenderMove':
+    case 'subRenderMoveFSL':
+    case 'subRenderMoveFSR':
+    case 'subRenderMoveFSSideL':
+    case 'subRenderMoveFSSideR':
+    case 'subRenderMoveEase':
+    case 'subRenderMoveEaseFSL':
+    case 'subRenderMoveEaseFSR':
+    case 'subRenderMoveEaseFSSideL':
+    case 'subRenderMoveEaseFSSideR':
+    case 'subRenderScale':
+    case 'subRenderMoveScale':
+    case 'subRenderMoveScaleEase':
+    case 'subRenderDepth':
+    case 'subRenderShake':
+    case 'subRenderShakeStop':
+    case 'subBlur':
+    case 'subBlurOff':
+    case 'subBlur2':
+    case 'subBlur2Off':
+    case 'subStretch':
+    case 'subStretchout':
+      return {
+        type: 'SUB_CAMERA',
+        lineNumber,
+        action: cmd,
+        target: params[1]?.startsWith('#') ? params[1] : undefined,
+        args: params.slice(1),
+        gap: {
+          level: 'unimplemented',
+          name: cmd,
+          reason: 'Sub-camera / split-screen rendering not implemented',
+        },
       };
 
-    case 'pictureFrame': {
+    case 'pictureFrame':
+    case 'pictureFrameTop': {
       const name = params[1];
       let assetUrl: string | undefined;
       if (name) {
@@ -753,68 +1366,201 @@ function parseBracketCommand(
 
     case 'effect':
     case 'backEffect':
-      return { type: 'EFFECT', lineNumber, effect: params[1] ?? '' };
+    case 'fowardEffect':
+    case 'effectPause':
+    case 'effectStart':
+    case 'backEffectPause':
+    case 'backEffectStart':
+    case 'fowardEffectPause':
+    case 'fowardEffectStart':
+    case 'effectmessage':
+    case 'specialEffect':
+    case 'distortionstart':
+    case 'stretchin':
+    case 'stretchout': {
+      const effect = params[1] ?? cmd;
+      return {
+        type: 'EFFECT',
+        lineNumber,
+        effect,
+        gap: effect.toLowerCase().includes('sepia')
+          ? undefined
+          : {
+              level: 'unimplemented',
+              name: cmd,
+              reason: 'Unity particle/shader effect not rendered',
+            },
+      };
+    }
 
     case 'effectStop':
+    case 'effectForceStop':
     case 'backEffectStop':
-      return { type: 'EFFECT', lineNumber, effect: params[1] ?? '', stop: true };
+    case 'fowardEffectStop':
+    case 'effectmessageStop':
+    case 'distortionstop': {
+      const effect = params[1] ?? '';
+      return {
+        type: 'EFFECT',
+        lineNumber,
+        effect,
+        stop: true,
+        gap: effect.toLowerCase().includes('sepia')
+          ? undefined
+          : {
+              level: 'unimplemented',
+              name: cmd,
+              reason: 'Unity particle/shader effect not rendered',
+            },
+      };
+    }
 
     case 'effectDestroy':
     case 'backEffectDestroy':
-      return { type: 'EFFECT', lineNumber, effect: params[1] ?? '', destroy: true };
+    case 'fowardEffectDestroy': {
+      const effect = params[1] ?? '';
+      return {
+        type: 'EFFECT',
+        lineNumber,
+        effect,
+        destroy: true,
+        gap: effect.toLowerCase().includes('sepia')
+          ? undefined
+          : {
+              level: 'unimplemented',
+              name: cmd,
+              reason: 'Unity particle/shader effect not rendered',
+            },
+      };
+    }
 
     case 'bgm':
+    case 'jingle': {
+      const fadeinSec = params[2] !== undefined ? parseNum(params[2]) : undefined;
       return {
         type: 'BGM',
         lineNumber,
         fileName: params[1] ?? '',
         assetUrl: getBgmAssetUrl(ctx.region, params[1] ?? ''),
-        fadeinSec: params[2] !== undefined ? parseNum(params[2], 0) : undefined,
+        fadeinSec,
         volume: params[3] !== undefined ? parseNum(params[3], 1) : undefined,
+        gap:
+          cmd === 'jingle'
+            ? {
+                level: 'degraded',
+                name: cmd,
+                reason: 'Played on looping BGM channel instead of one-shot jingle',
+              }
+            : fadeinSec && fadeinSec > 0
+              ? {
+                  level: 'degraded',
+                  name: `${cmd}:fadein`,
+                  reason: 'Starts at target volume immediately (no fade-in ramp)',
+                }
+              : undefined,
       };
+    }
 
     case 'bgmStop':
+    case 'bgmStopEnd': {
+      const fadeoutSec = parseNum(params[2]);
       return {
         type: 'BGM_STOP',
         lineNumber,
         fileName: params[1],
-        fadeoutSec: parseNum(params[2], 0.5),
+        fadeoutSec,
+        gap:
+          fadeoutSec > 0
+            ? {
+                level: 'degraded',
+                name: `${cmd}:fadeout`,
+                reason: 'Stops BGM immediately (no fade-out ramp)',
+              }
+            : undefined,
       };
+    }
 
-    case 'bgmVolume':
+    case 'bgmVolume': {
+      const durationSec = parseNum(params[3]);
       return {
         type: 'BGM_VOLUME',
         lineNumber,
         volume: parseNum(params[2], 1),
-        durationSec: parseNum(params[3], 0.3),
+        durationSec,
+        gap:
+          durationSec > 0
+            ? {
+                level: 'degraded',
+                name: `${cmd}:ramp`,
+                reason: 'Changes volume immediately (no gradual volume ramp)',
+              }
+            : undefined,
       };
+    }
 
     case 'se':
     case 'seLoop':
+    case 'seContinue':
       return {
         type: 'SE',
         lineNumber,
         fileName: params[1] ?? '',
         assetUrl: getSoundEffectUrl(ctx.region, params[1] ?? ''),
-        loop: cmd === 'seLoop',
+        loop: cmd === 'seLoop' || cmd === 'seContinue',
       };
 
     case 'cueSe':
+    case 'cueSeContinue':
       return {
         type: 'SE',
         lineNumber,
         fileName: params[2] ?? '',
         assetUrl: getSoundEffectUrl(ctx.region, params[2] ?? '', params[1]),
+        loop: cmd === 'cueSeContinue',
       };
 
     case 'seStop':
     case 'cueSeStop':
+    case 'seContinueStop':
+    case 'cueSeContinueStop': {
+      const fadeoutSec = parseNum(params[2]);
       return {
         type: 'SE_STOP',
         lineNumber,
         fileName: params[1],
-        fadeoutSec: parseNum(params[2], 0.2),
+        fadeoutSec,
+        gap:
+          fadeoutSec > 0
+            ? {
+                level: 'degraded',
+                name: `${cmd}:fadeout`,
+                reason: 'Stops SE immediately (no fade-out ramp)',
+              }
+            : undefined,
       };
+    }
+
+    case 'seVolume':
+    case 'cueSeVolume':
+    case 'seContinueVolume':
+    case 'cueSeContinueVolume': {
+      const durationSec = parseNum(params[2]);
+      return {
+        type: 'SE_VOLUME',
+        lineNumber,
+        fileName: params[1] ?? '',
+        durationSec,
+        volume: parseNum(params[3], 1),
+        gap:
+          durationSec > 0
+            ? {
+                level: 'degraded',
+                name: `${cmd}:ramp`,
+                reason: 'Changes SE volume immediately (no gradual volume ramp)',
+              }
+            : undefined,
+      };
+    }
 
     case 'voice':
       return {
@@ -824,8 +1570,29 @@ function parseBracketCommand(
         assetUrl: getVoiceAssetUrl(ctx.region, params[1] ?? ''),
       };
 
+    case 'voiceStop':
+      return {
+        type: 'VOICE_STOP',
+        lineNumber,
+        fileName: params[1],
+      };
+
     case 'soundStopAll':
-      return { type: 'SOUND_STOP_ALL', lineNumber };
+    case 'soundStopAllEnd':
+    case 'soundStopAllFade':
+      return {
+        type: 'SOUND_STOP_ALL',
+        lineNumber,
+        fadeoutSec: cmd === 'soundStopAllFade' ? parseNum(params[1]) : undefined,
+        gap:
+          cmd === 'soundStopAllFade'
+            ? {
+                level: 'degraded',
+                name: cmd,
+                reason: 'Stops audio immediately (no fade-out ramp)',
+              }
+            : undefined,
+      };
 
     case 'messageOff':
       return { type: 'MESSAGE_VISIBLE', lineNumber, visible: false };
@@ -834,7 +1601,7 @@ function parseBracketCommand(
       return { type: 'MESSAGE_VISIBLE', lineNumber, visible: true };
 
     case 'wt':
-      return { type: 'WAIT', lineNumber, kind: 'time', durationSec: parseNum(params[1], 0.3) };
+      return { type: 'WAIT', lineNumber, kind: 'time', durationSec: parseNum(params[1]) };
 
     case 'wait': {
       const waitKind = params[1] ?? 'other';
@@ -842,15 +1609,26 @@ function parseBracketCommand(
         return { type: 'WAIT', lineNumber, kind: 'touch', durationSec: 0 };
       }
       if (waitKind === 'time') {
-        return { type: 'WAIT', lineNumber, kind: 'time', durationSec: parseNum(params[2], 0.3) };
+        return { type: 'WAIT', lineNumber, kind: 'time', durationSec: parseNum(params[2]) };
       }
       if (waitKind === 'fade' || waitKind === 'wipe') {
-        return { type: 'WAIT', lineNumber, kind: 'fade', durationSec: 0.25 };
+        return { type: 'WAIT', lineNumber, kind: 'fade', durationSec: 0 };
       }
-      return { type: 'WAIT', lineNumber, kind: 'other', durationSec: 0 };
+      return {
+        type: 'WAIT',
+        lineNumber,
+        kind: 'other',
+        durationSec: 0,
+        gap: {
+          level: 'unimplemented',
+          name: `wait:${waitKind}`,
+          reason: 'Animation/channel completion wait not implemented (skipped)',
+        },
+      };
     }
 
     case 'criMovie':
+    case 'movie':
       return {
         type: 'CRI_MOVIE',
         lineNumber,
@@ -887,14 +1665,228 @@ function parseBracketCommand(
         lineNumber,
         labelName: params[1] ?? '',
         questId: parseInt(params[2] ?? '0', 10) || 0,
+        gap: {
+          level: 'degraded',
+          name: cmd,
+          reason: 'Archive mode default branch (no player save state)',
+        },
       };
+
+    case 'branchQuestClear':
+    case 'branchMaterial':
+    case 'branchRouteSelect':
+    case 'branchNotRouteSelect':
+    case 'branchRouteSelectCount':
+    case 'revivalBranch':
+    case 'branchNotHaveSvtEquip':
+    case 'branchSetGrandSvtCount':
+    case 'masterNameWidth':
+      return {
+        type: 'BRANCH_CONDITIONAL',
+        lineNumber,
+        kind: cmd,
+        labelName: cmd === 'masterNameWidth' ? params[3] : params[1],
+        args: params.slice(1),
+        gap: {
+          level: 'degraded',
+          name: cmd,
+          reason: 'Archive mode default branch (no player save state)',
+        },
+      };
+
+    case 'ifClear':
+      return {
+        type: 'IF_CLEAR',
+        lineNumber,
+        questId: params[1] ?? '',
+        gap: {
+          level: 'degraded',
+          name: cmd,
+          reason: 'Archive mode always assumes quest is cleared',
+        },
+      };
+
+    case 'else':
+      return { type: 'ELSE', lineNumber };
+
+    case 'endIf':
+      return { type: 'END_IF', lineNumber };
 
     case 'end':
       return { type: 'END', lineNumber };
 
+    // Harmless client metadata / engine hints (no visual gap)
+    case 'skip':
+    case 'clear':
+    case 'enableWaitLoadAssetWhenResume':
+    case 'tapSkip':
+    case 'backlogStart':
+    case 'backlogEnd':
+    case 'autoAndBackLog':
+    case 'selectionUse':
+    case 'useSimpleMeshFigure':
+    case 'questMessageOverwrite':
+      return { type: 'NOOP', lineNumber, name: cmd, args: params.slice(1) };
+
+    // Unimplemented client text / UI / visual / animation systems (parsed as NOOP)
+    case 's':
+    case 'speed':
+    case 'messageSpeedForcedNormal':
+      return {
+        type: 'NOOP',
+        lineNumber,
+        name: cmd,
+        args: params.slice(1),
+        gap: { level: 'unimplemented', name: cmd, reason: 'Typewriter text speed control not implemented' },
+      };
+
+    case 'input':
+      return {
+        type: 'NOOP',
+        lineNumber,
+        name: cmd,
+        args: params.slice(1),
+        gap: { level: 'unimplemented', name: cmd, reason: 'Interactive player name input not implemented' },
+      };
+
+    case 'turnPageOn':
+    case 'turnPageOff':
+      return {
+        type: 'NOOP',
+        lineNumber,
+        name: cmd,
+        args: params.slice(1),
+        gap: { level: 'unimplemented', name: cmd, reason: 'Page-turn animation not implemented' },
+      };
+
+    case 'selectionCentering':
+    case 'talkNameBack':
+      return {
+        type: 'NOOP',
+        lineNumber,
+        name: cmd,
+        args: params.slice(1),
+        gap: { level: 'unimplemented', name: cmd, reason: 'Dialogue/choice UI style override not implemented' },
+      };
+
+    case 'interruption':
+      return {
+        type: 'NOOP',
+        lineNumber,
+        name: cmd,
+        args: params.slice(1),
+        gap: { level: 'unimplemented', name: cmd, reason: 'Script interruption hook not implemented' },
+      };
+    case 'backCameraColor':
+      return {
+        type: 'NOOP',
+        lineNumber,
+        name: cmd,
+        args: params.slice(1),
+        gap: { level: 'unimplemented', name: cmd, reason: 'Background camera clear color not implemented' },
+      };
+
+    case 'messageChange':
+    case 'messageAlign':
+      return {
+        type: 'NOOP',
+        lineNumber,
+        name: cmd,
+        args: params.slice(1),
+        gap: { level: 'unimplemented', name: cmd, reason: 'Message box style override not implemented' },
+      };
+
+    case 'capture':
+    case 'captureRelease':
+      return {
+        type: 'NOOP',
+        lineNumber,
+        name: cmd,
+        args: params.slice(1),
+        gap: { level: 'unimplemented', name: cmd, reason: 'Screen capture buffer not implemented' },
+      };
+
+    case 'spriteMaskSet':
+    case 'spriteMaskOff':
+      return {
+        type: 'NOOP',
+        lineNumber,
+        name: cmd,
+        args: params.slice(1),
+        gap: { level: 'unimplemented', name: cmd, reason: 'Sprite mask not implemented' },
+      };
+
+    case 'warEffectOff':
+    case 'warEffectPiece':
+    case 'warCharaFadein':
+    case 'warBoardTalkScreen':
+    case 'warMoveCameraPiece':
+    case 'warMoveCameraPos':
+    case 'warEventScript':
+      return {
+        type: 'NOOP',
+        lineNumber,
+        name: cmd,
+        args: params.slice(1),
+        gap: { level: 'unimplemented', name: cmd, reason: 'Grail Front / war board UI not implemented' },
+      };
+
+    case 'fsmObjSet':
+    case 'fsmObjSetState':
+    case 'fsmObjLayer':
+    case 'fsmObjDestroy':
+    case 'fsmObjSetFloat':
+    case 'fsmObjSetString':
+    case 'fsmObjSendEvent':
+      return {
+        type: 'NOOP',
+        lineNumber,
+        name: cmd,
+        args: params.slice(1),
+        gap: { level: 'unimplemented', name: cmd, reason: 'Unity FSM scene object not implemented' },
+      };
+
+    case 'insertionAnimationSet':
+    case 'insertionAnimationSetFSSideL':
+    case 'insertionAnimationSetFSSideR':
+    case 'insertionAnimationStart':
+    case 'insertionAnimationEnd':
+      return {
+        type: 'NOOP',
+        lineNumber,
+        name: cmd,
+        args: params.slice(1),
+        gap: { level: 'unimplemented', name: cmd, reason: 'Insertion animation overlay not implemented' },
+      };
+
+    case 'advSet':
+    case 'advSoundSet':
+    case 'advPrepare':
+    case 'advPlayAnimator':
+    case 'advActorShow':
+    case 'advActorHide':
+    case 'advRelease':
+      return {
+        type: 'NOOP',
+        lineNumber,
+        name: cmd,
+        args: params.slice(1),
+        gap: { level: 'unimplemented', name: cmd, reason: '3D / ADV actor animation not implemented' },
+      };
+
     default:
       ctx.unparsedCount++;
-      return { type: 'UNPARSED', lineNumber, raw, parameters: params };
+      return {
+        type: 'UNPARSED',
+        lineNumber,
+        raw,
+        parameters: params,
+        gap: {
+          level: 'unparsed',
+          name: params[0] || raw.slice(0, 24),
+          reason: 'Unrecognized command syntax',
+        },
+      };
   }
 }
 
@@ -977,6 +1969,13 @@ export function parseScript(region: Region, scriptId: string, rawScript: string)
         voiceUrl: dialogueVoiceUrl,
         maleVoiceUrl: dialogueMaleVoiceUrl,
         femaleVoiceUrl: dialogueFemaleVoiceUrl,
+        gap: currentSpeaker?.spot?.length
+          ? {
+              level: 'unimplemented',
+              name: 'speaker:spot',
+              reason: 'Multi-character =spot(...) spotlight highlighting not implemented',
+            }
+          : undefined,
       });
     }
     resetDialogue();
@@ -1140,7 +2139,7 @@ export function parseScript(region: Region, scriptId: string, rawScript: string)
         continue;
       }
 
-      // Also handle narration lines that start with a color/ruby/line/font/gender tag even without ＠
+      // Also handle narration lines that start with a color/ruby/line/font/gender/image/servantName tag even without ＠
       if (
         !inDialogue &&
         (/^[0-9a-fA-F]{6}$/.test(head) ||
@@ -1148,6 +2147,7 @@ export function parseScript(region: Region, scriptId: string, rawScript: string)
           line.startsWith('[&') ||
           head === '%1' ||
           head === 'line' ||
+          /^line\d/.test(head) ||
           head === 'f' ||
           head === 'font' ||
           head === 'fontSize' ||
@@ -1172,12 +2172,18 @@ export function parseScript(region: Region, scriptId: string, rawScript: string)
           head === 'sr' ||
           head === 'csr' ||
           head === '-' ||
+          head === 's' ||
+          head === 'speed' ||
           head === 'line' ||
+          /^line\d/.test(head) ||
           head === '%1' ||
           head === 'f' ||
           head === 'font' ||
           head === 'fontSize' ||
           head === 'align' ||
+          head === 'image' ||
+          head === 'i' ||
+          head === 'servantName' ||
           line.startsWith('[#') ||
           line.startsWith('[&')
         ) {
@@ -1210,12 +2216,21 @@ export function parseScript(region: Region, scriptId: string, rawScript: string)
     flushChoiceBlock(lines.length);
   }
 
-  // Build label -> pc index map
+  // Build label -> pc index map and link ELSE -> matching END_IF
   const labels: Record<string, number> = {};
+  const elseStack: number[] = [];
   for (let idx = 0; idx < commands.length; idx++) {
     const c = commands[idx];
     if (c.type === 'LABEL' && c.name) {
       labels[c.name] = idx;
+    } else if (c.type === 'ELSE') {
+      elseStack.push(idx);
+    } else if (c.type === 'END_IF' && elseStack.length > 0) {
+      const elseIdx = elseStack.pop()!;
+      const elseCmd = commands[elseIdx];
+      if (elseCmd && elseCmd.type === 'ELSE') {
+        elseCmd.endIfPc = idx + 1;
+      }
     }
   }
 

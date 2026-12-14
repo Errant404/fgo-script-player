@@ -1,3 +1,5 @@
+import { CHARA_FIGURE_DEFAULT_SIZE, PRELOAD_WAIT_TIMEOUT_MS } from '../engine/constants';
+
 const CACHE_NAME = 'fgo-script-player-v1';
 const MAX_CONCURRENT_PRELOADS = 6;
 const MAX_CACHE_ENTRIES = 500;
@@ -206,7 +208,7 @@ class ResourceCacheManager {
     try {
       src = await this.resolveAssetUrl(url);
     } catch {
-      const fallback = { width: 1024, height: 1024 };
+      const fallback = { width: CHARA_FIGURE_DEFAULT_SIZE, height: CHARA_FIGURE_DEFAULT_SIZE };
       this.imageDimMem.set(url, fallback);
       return fallback;
     }
@@ -215,12 +217,15 @@ class ResourceCacheManager {
       const img = new Image();
       img.decoding = 'async';
       img.onload = () => {
-        const dims = { width: img.naturalWidth || 1024, height: img.naturalHeight || 1024 };
+        const dims = {
+          width: img.naturalWidth || CHARA_FIGURE_DEFAULT_SIZE,
+          height: img.naturalHeight || CHARA_FIGURE_DEFAULT_SIZE,
+        };
         this.imageDimMem.set(url, dims);
         resolve(dims);
       };
       img.onerror = () => {
-        const fallback = { width: 1024, height: 1024 };
+        const fallback = { width: CHARA_FIGURE_DEFAULT_SIZE, height: CHARA_FIGURE_DEFAULT_SIZE };
         this.imageDimMem.set(url, fallback);
         resolve(fallback);
       };
@@ -279,8 +284,8 @@ class ResourceCacheManager {
           img.onload = () => {
             if (!this.imageDimMem.has(item.url)) {
               this.imageDimMem.set(item.url, {
-                width: img.naturalWidth || 1024,
-                height: img.naturalHeight || 1024,
+                width: img.naturalWidth || CHARA_FIGURE_DEFAULT_SIZE,
+                height: img.naturalHeight || CHARA_FIGURE_DEFAULT_SIZE,
               });
             }
             if (typeof img.decode === 'function') {
@@ -302,6 +307,33 @@ class ResourceCacheManager {
       this.stats.queued = Math.max(0, this.stats.queued - 1);
       this.emitStats();
     }
+  }
+
+  async preloadAndWait(
+    items: Array<{ url: string; kind: 'image' | 'audio' }>,
+    timeoutMs = PRELOAD_WAIT_TIMEOUT_MS
+  ): Promise<void> {
+    const pending: Array<{ url: string; kind: 'image' | 'audio' }> = [];
+    const seen = new Set<string>();
+    for (const item of items) {
+      if (!item.url || seen.has(item.url)) continue;
+      seen.add(item.url);
+      if (this.preloadedUrls.has(item.url) || this.failedUrls.has(item.url)) continue;
+      pending.push(item);
+    }
+    if (pending.length === 0) return;
+
+    this.stats.queued += pending.length;
+    this.emitStats();
+
+    const loadAll = Promise.all(pending.map((item) => this.preloadSingle(item))).then(
+      () => undefined
+    );
+    const timeout = new Promise<void>((resolve) => {
+      window.setTimeout(resolve, timeoutMs);
+    });
+
+    await Promise.race([loadAll, timeout]);
   }
 
   async clearAll() {

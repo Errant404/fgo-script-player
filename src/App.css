@@ -142,8 +142,8 @@
 
 .stage-slot-image img {
   display: block;
-  max-width: 960px;
-  max-height: 540px;
+  max-width: none;
+  max-height: none;
 }
 
 .stage-picture-frame {
@@ -496,14 +496,34 @@ rt {
   border-left-color: #63a4ff;
 }
 
-.inspector-line.is-unparsed {
-  background: rgba(180, 95, 20, 0.25);
+.inspector-line.is-gap-unparsed {
+  background: rgba(200, 50, 50, 0.25);
+  color: #ff9c9c;
+}
+
+.inspector-line.is-active.is-gap-unparsed {
+  background: rgba(200, 50, 50, 0.42);
+  border-left-color: #ff6666;
+}
+
+.inspector-line.is-gap-unimplemented {
+  background: rgba(180, 95, 20, 0.24);
   color: #ffd08a;
 }
 
-.inspector-line.is-active.is-unparsed {
+.inspector-line.is-active.is-gap-unimplemented {
   background: rgba(180, 95, 20, 0.42);
   border-left-color: #ffaa44;
+}
+
+.inspector-line.is-gap-degraded {
+  background: rgba(160, 140, 30, 0.2);
+  color: #eee29b;
+}
+
+.inspector-line.is-active.is-gap-degraded {
+  background: rgba(160, 140, 30, 0.36);
+  border-left-color: #e6d15a;
 }
 
 .inspector-ln {
@@ -582,6 +602,17 @@ rt {
   color: #88c0ff;
 }
 
+.inspector-gap-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.inspector-gap-filters button {
+  font-size: 11px;
+  padding: 2px 6px;
+}
+
 .inspector-unparsed-row {
   padding: 6px;
   background: #1c1c20;
@@ -592,8 +623,52 @@ rt {
 .inspector-unparsed-head {
   display: flex;
   justify-content: space-between;
-  margin-bottom: 4px;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 3px;
+  color: #ddd;
+}
+
+.inspector-gap-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.inspector-gap-title code {
+  font-family: monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.inspector-gap-badge {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 4px;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+
+.inspector-gap-badge.is-unparsed {
+  background: rgba(200, 50, 50, 0.35);
+  color: #ff9c9c;
+}
+
+.inspector-gap-badge.is-unimplemented {
+  background: rgba(180, 95, 20, 0.35);
   color: #ffd08a;
+}
+
+.inspector-gap-badge.is-degraded {
+  background: rgba(160, 140, 30, 0.3);
+  color: #eee29b;
+}
+
+.inspector-gap-reason {
+  font-size: 11px;
+  color: #999;
+  margin-bottom: 5px;
 }
 
 .inspector-unparsed-links {
@@ -633,7 +708,7 @@ rt {
   align-items: center;
   justify-content: center;
   gap: 10px;
-  background: rgba(0, 0, 0, 0.78);
+  background: #000;
   z-index: 45;
 }
 

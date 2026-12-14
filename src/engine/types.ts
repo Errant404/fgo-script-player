@@ -39,15 +39,32 @@ export interface ParsedSpeaker {
   nodes: DialogueNode[];
 }
 
-export type ScriptCommand =
+export type CommandGapLevel = 'unparsed' | 'unimplemented' | 'degraded';
+
+export interface CommandGap {
+  level: CommandGapLevel;
+  name: string;
+  reason: string;
+}
+
+export type ScriptCommandPayload =
   | { type: 'ENABLE_FULL_SCREEN'; lineNumber: number }
-  | { type: 'SCENE'; lineNumber: number; bgId: string; assetUrl: string; crossFadeSec?: number }
+  | {
+      type: 'SCENE';
+      lineNumber: number;
+      bgId: string;
+      assetUrl: string;
+      femaleAssetUrl?: string;
+      crossFadeSec?: number;
+    }
   | {
       type: 'CHARA_SET';
       lineNumber: number;
       code: string;
       charaGraphId: number;
       assetUrl: string;
+      femaleCharaGraphId?: number;
+      femaleAssetUrl?: string;
       baseFace: number;
       baseName: string;
     }
@@ -131,12 +148,36 @@ export type ScriptCommand =
       position: ScriptPosition;
       fsOffset?: 'left' | 'right';
     }
-  | { type: 'CHARA_SCALE'; lineNumber: number; code: string; scale: number }
+  | {
+      type: 'IMAGE_CHANGE';
+      lineNumber: number;
+      code: string;
+      imageName: string;
+      assetUrl: string;
+      durationSec: number;
+    }
+  | { type: 'CHARA_SCALE'; lineNumber: number; code: string; scale: number; durationSec?: number }
   | { type: 'CHARA_DEPTH'; lineNumber: number; code: string; depth: number }
   | { type: 'CHARA_FLIP'; lineNumber: number; code: string; flipX: boolean }
   | { type: 'CHARA_ROLL'; lineNumber: number; code: string; angle: number; durationSec: number }
-  | { type: 'CHARA_SHAKE'; lineNumber: number; code: string; durationSec: number; power: number }
-  | { type: 'CHARA_LAYER'; lineNumber: number; childCode: string; parentCode?: string }
+  | { type: 'CHARA_SHAKE'; lineNumber: number; code: string; durationSec: number; power: number; stop?: boolean }
+  | { type: 'CHARA_CLEAR'; lineNumber: number; code: string }
+  | {
+      type: 'COMM_CHARA';
+      lineNumber: number;
+      action: 'show' | 'face' | 'clear';
+      charaGraphId?: number;
+      assetUrl?: string;
+      position?: ScriptPosition;
+      face?: number;
+    }
+  | {
+      type: 'CHARA_LAYER';
+      lineNumber: number;
+      childCode: string;
+      parentCode?: string;
+      subCameraLayer?: string;
+    }
   | { type: 'CHARA_SPECIAL_EFFECT'; lineNumber: number; code: string; effect: string; durationSec: number }
   | { type: 'CHARA_CUT_IN'; lineNumber: number; code: string; effect: string; durationSec: number; pause: boolean }
   | { type: 'CHARA_EFFECT'; lineNumber: number; code: string; effect: string; stop?: boolean }
@@ -144,11 +185,18 @@ export type ScriptCommand =
   | { type: 'WIPE'; lineNumber: number; direction: 'in' | 'out'; style: string; durationSec: number }
   | { type: 'FLASH'; lineNumber: number; color: string; durationSec: number }
   | { type: 'OVERLAY'; lineNumber: number; color: string; alpha: number; durationSec: number }
-  | { type: 'SHAKE'; lineNumber: number; durationSec: number; power: number }
+  | { type: 'SHAKE'; lineNumber: number; durationSec: number; power: number; stop?: boolean }
   | { type: 'CAMERA_MOVE'; lineNumber: number; scale: number; x: number; y: number; durationSec: number }
   | { type: 'CAMERA_HOME'; lineNumber: number; durationSec: number }
   | { type: 'CAMERA_FILTER'; lineNumber: number; filter: 'normal' | 'gray' | 'summon' | string }
   | { type: 'BLUR'; lineNumber: number; amount: number; durationSec: number }
+  | {
+      type: 'SUB_CAMERA';
+      lineNumber: number;
+      action: string;
+      target?: string;
+      args: string[];
+    }
   | { type: 'PICTURE_FRAME'; lineNumber: number; assetUrl?: string }
   | { type: 'EFFECT'; lineNumber: number; effect: string; stop?: boolean; destroy?: boolean }
   | { type: 'BGM'; lineNumber: number; fileName: string; assetUrl: string; volume?: number; fadeinSec?: number }
@@ -156,8 +204,10 @@ export type ScriptCommand =
   | { type: 'BGM_VOLUME'; lineNumber: number; volume: number; durationSec: number }
   | { type: 'SE'; lineNumber: number; fileName: string; assetUrl: string; loop?: boolean }
   | { type: 'SE_STOP'; lineNumber: number; fileName?: string; fadeoutSec?: number }
+  | { type: 'SE_VOLUME'; lineNumber: number; fileName: string; volume: number; durationSec: number }
   | { type: 'VOICE'; lineNumber: number; fileName: string; assetUrl: string }
-  | { type: 'SOUND_STOP_ALL'; lineNumber: number }
+  | { type: 'VOICE_STOP'; lineNumber: number; fileName?: string }
+  | { type: 'SOUND_STOP_ALL'; lineNumber: number; fadeoutSec?: number }
   | { type: 'MESSAGE_VISIBLE'; lineNumber: number; visible: boolean }
   | { type: 'WAIT'; lineNumber: number; kind: 'time' | 'touch' | 'fade' | 'other'; durationSec: number }
   | { type: 'CRI_MOVIE'; lineNumber: number; movieName: string; movieUrl: string }
@@ -166,6 +216,10 @@ export type ScriptCommand =
   | { type: 'BRANCH'; lineNumber: number; labelName: string; flagName?: string; flagValue?: string }
   | { type: 'BRANCH_MASTER_GENDER'; lineNumber: number; maleLabel: string; femaleLabel: string }
   | { type: 'BRANCH_QUEST_NOT_CLEAR'; lineNumber: number; labelName: string; questId: number }
+  | { type: 'BRANCH_CONDITIONAL'; lineNumber: number; kind: string; labelName?: string; args: string[] }
+  | { type: 'IF_CLEAR'; lineNumber: number; questId: string }
+  | { type: 'ELSE'; lineNumber: number; endIfPc?: number }
+  | { type: 'END_IF'; lineNumber: number }
   | { type: 'JUMP'; lineNumber: number; targetPc: number }
   | {
       type: 'DIALOGUE';
@@ -180,7 +234,13 @@ export type ScriptCommand =
     }
   | { type: 'CHOICES'; lineNumber: number; optionLineNumbers?: number[]; options: ParsedChoiceOption[] }
   | { type: 'END'; lineNumber: number }
+  | { type: 'NOOP'; lineNumber: number; name: string; args: string[] }
   | { type: 'UNPARSED'; lineNumber: number; raw: string; parameters: string[] };
+
+export type ScriptCommand = ScriptCommandPayload & {
+  /** Present when a command is unparsed, unimplemented (no-op), or degraded (fallback). */
+  gap?: CommandGap;
+};
 
 export interface ParsedScript {
   region: Region;
@@ -211,9 +271,11 @@ export interface CharacterSlotState {
   flipX: boolean;
   rotation: number;
   transitionSec: number;
+  opacityTransitionSec: number;
   shakeNonce: number;
   specialEffect?: { name: string; durationSec: number; nonce: number };
   layerParent?: string;
+  subCameraLayer?: string;
   activeEffects: string[];
 }
 
