@@ -74,7 +74,7 @@ export function CharacterSprite({
 
   const zIndex = 10 + Math.round(slot.depth * 10) + (isTalking ? 2 : 0);
   const opacity = slot.visible ? slot.alpha : 0;
-  const transitionDuration = `${Math.max(0, Math.min(slot.transitionSec, 2))}s`;
+  const transitionDuration = `${Math.max(0, Math.min(slot.transitionSec, 20))}s`;
 
   // Handle Equip (Craft Essence / CharaGraph)
   if (slot.assetType === 'equip') {

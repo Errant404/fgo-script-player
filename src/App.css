@@ -142,8 +142,8 @@
 
 .stage-slot-image img {
   display: block;
-  max-width: 960px;
-  max-height: 540px;
+  max-width: none;
+  max-height: none;
 }
 
 .stage-picture-frame {

@@ -716,9 +716,18 @@ function parseBracketCommand(
         durationSec: parseNum(params[3], 0.2),
       };
 
+    case 'charaAttack':
+      // [charaAttack <code> <easing> <x,y> <duration>]
+      return {
+        type: 'CHARA_MOVE',
+        lineNumber,
+        code: params[1] ?? '',
+        position: parsePosition(params[3]),
+        durationSec: parseNum(params[4], 0.4),
+      };
+
     case 'charaShake':
     case 'charaShakeStop':
-    case 'charaAttack':
     case 'charaRelativeLoopMove':
     case 'charaRelativeLoopMoveEase':
     case 'charaRelativeLoopMoveStop':
