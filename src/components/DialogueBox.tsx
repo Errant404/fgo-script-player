@@ -1,6 +1,13 @@
 import type { CSSProperties, ReactNode } from 'react';
 import type { ActiveDialogue, DialogueNode, ParsedChoiceOption } from '../engine/types';
 import type { ExecutionContext } from '../engine/runtime';
+import { useCachedAssetUrl } from '../hooks/useCachedAssetUrl';
+
+function CachedInlineImage({ url, alt }: { url: string; alt: string }) {
+  const src = useCachedAssetUrl(url);
+  if (!src) return null;
+  return <img src={src} alt={alt} className="dialogue-inline-img" />;
+}
 
 interface DialogueBoxProps {
   dialogue: ActiveDialogue | null;
@@ -95,11 +102,7 @@ export function renderDialogueNodes(
       case 'image':
         return (
           <ruby key={key} style={style}>
-            <img
-              src={node.imageUrl}
-              alt={node.ruby || 'mark'}
-              className="dialogue-inline-img"
-            />
+            <CachedInlineImage url={node.imageUrl} alt={node.ruby || 'mark'} />
             {node.ruby ? <rt>{node.ruby}</rt> : null}
           </ruby>
         );
