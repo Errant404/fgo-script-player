@@ -364,6 +364,32 @@ function parseBracketCommand(
       };
     }
 
+    case 'masterScene': {
+      const maleBg = params[1] ?? '';
+      const femaleBg = params[2] ?? maleBg;
+      return {
+        type: 'SCENE',
+        lineNumber,
+        bgId: maleBg,
+        assetUrl: getBackgroundAssetUrl(ctx.region, maleBg, ctx.enableFullScreen),
+        femaleAssetUrl: getBackgroundAssetUrl(ctx.region, femaleBg, ctx.enableFullScreen),
+        crossFadeSec: params[3] !== undefined ? parseNum(params[3], 0) : undefined,
+      };
+    }
+
+    case 'bScene': {
+      // Branching scene list e.g. [bScene 106000：05000000,...,106000] -> use first/default bgId
+      const rawArg = params[1] ?? '';
+      const segments = rawArg.split(',');
+      const fallbackBg = (segments[segments.length - 1] ?? '').split(/[：:]/)[0] || '';
+      return {
+        type: 'SCENE',
+        lineNumber,
+        bgId: fallbackBg,
+        assetUrl: getBackgroundAssetUrl(ctx.region, fallbackBg, ctx.enableFullScreen),
+      };
+    }
+
     case 'charaSet': {
       const charaGraphId = parseInt(params[2] ?? '0', 10) || 0;
       if (charaGraphId > 0) ctx.charaGraphIds.add(charaGraphId);
@@ -795,6 +821,8 @@ function parseBracketCommand(
       };
 
     case 'fadeout':
+    case 'maskout':
+    case 'endFade':
       return {
         type: 'FADE',
         lineNumber,
@@ -804,6 +832,7 @@ function parseBracketCommand(
       };
 
     case 'fadein':
+    case 'maskin':
       return {
         type: 'FADE',
         lineNumber,
@@ -812,7 +841,17 @@ function parseBracketCommand(
         durationSec: parseNum(params[2], 0.5),
       };
 
+    case 'fadeMove':
+      return {
+        type: 'OVERLAY',
+        lineNumber,
+        color: normalizeColor(params[1]),
+        alpha: parseNum(params[3], 0.5),
+        durationSec: parseNum(params[2], 0.5),
+      };
+
     case 'wipeout':
+    case 'wipeFilter':
       return {
         type: 'WIPE',
         lineNumber,
@@ -822,6 +861,7 @@ function parseBracketCommand(
       };
 
     case 'wipein':
+    case 'wipeOff':
       return {
         type: 'WIPE',
         lineNumber,
@@ -836,6 +876,16 @@ function parseBracketCommand(
         lineNumber,
         color: normalizeColor(params[3] ?? 'white'),
         durationSec: parseNum(params[2], 0.3),
+      };
+
+    case 'flashout':
+    case 'flashOff':
+      return {
+        type: 'FADE',
+        lineNumber,
+        direction: 'in',
+        color: '#ffffff',
+        durationSec: parseNum(params[1], 0.3),
       };
 
     case 'overlayFadein':
@@ -857,11 +907,15 @@ function parseBracketCommand(
       };
 
     case 'shake':
+    case 'shakeStop':
+    case 'messageShake':
+    case 'messageShakeStop':
       return {
         type: 'SHAKE',
         lineNumber,
         durationSec: parseNum(params[1], 0.4),
         power: parseNum(params[3] ?? params[2], 8),
+        stop: cmd.endsWith('Stop'),
       };
 
     case 'cameraMove':
@@ -874,7 +928,22 @@ function parseBracketCommand(
         scale: parseNum(params[4], 1),
       };
 
+    case 'cameraMoveEase': {
+      // [cameraMoveEase x,y scale easing duration]
+      const pos = parsePosition(params[1]);
+      return {
+        type: 'CAMERA_MOVE',
+        lineNumber,
+        x: pos.x,
+        y: pos.y,
+        scale: parseNum(params[2], 1),
+        durationSec: parseNum(params[4], 0.5),
+      };
+    }
+
     case 'cameraHome':
+    case 'cameraRoll':
+    case 'cameraRollMove':
       return {
         type: 'CAMERA_HOME',
         lineNumber,
@@ -896,7 +965,16 @@ function parseBracketCommand(
         durationSec: parseNum(params[2], 0.3),
       };
 
-    case 'pictureFrame': {
+    case 'blurOff':
+      return {
+        type: 'BLUR',
+        lineNumber,
+        amount: 0,
+        durationSec: parseNum(params[2], 0.2),
+      };
+
+    case 'pictureFrame':
+    case 'pictureFrameTop': {
       const name = params[1];
       let assetUrl: string | undefined;
       if (name) {
@@ -910,14 +988,31 @@ function parseBracketCommand(
 
     case 'effect':
     case 'backEffect':
-      return { type: 'EFFECT', lineNumber, effect: params[1] ?? '' };
+    case 'fowardEffect':
+    case 'effectPause':
+    case 'effectStart':
+    case 'backEffectPause':
+    case 'backEffectStart':
+    case 'fowardEffectPause':
+    case 'fowardEffectStart':
+    case 'effectmessage':
+    case 'specialEffect':
+    case 'distortionstart':
+    case 'stretchin':
+    case 'stretchout':
+      return { type: 'EFFECT', lineNumber, effect: params[1] ?? cmd };
 
     case 'effectStop':
+    case 'effectForceStop':
     case 'backEffectStop':
+    case 'fowardEffectStop':
+    case 'effectmessageStop':
+    case 'distortionstop':
       return { type: 'EFFECT', lineNumber, effect: params[1] ?? '', stop: true };
 
     case 'effectDestroy':
     case 'backEffectDestroy':
+    case 'fowardEffectDestroy':
       return { type: 'EFFECT', lineNumber, effect: params[1] ?? '', destroy: true };
 
     case 'bgm':
@@ -1040,6 +1135,7 @@ function parseBracketCommand(
     }
 
     case 'criMovie':
+    case 'movie':
       return {
         type: 'CRI_MOVIE',
         lineNumber,

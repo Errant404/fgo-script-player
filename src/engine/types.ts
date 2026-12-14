@@ -41,7 +41,14 @@ export interface ParsedSpeaker {
 
 export type ScriptCommand =
   | { type: 'ENABLE_FULL_SCREEN'; lineNumber: number }
-  | { type: 'SCENE'; lineNumber: number; bgId: string; assetUrl: string; crossFadeSec?: number }
+  | {
+      type: 'SCENE';
+      lineNumber: number;
+      bgId: string;
+      assetUrl: string;
+      femaleAssetUrl?: string;
+      crossFadeSec?: number;
+    }
   | {
       type: 'CHARA_SET';
       lineNumber: number;
@@ -163,7 +170,7 @@ export type ScriptCommand =
   | { type: 'WIPE'; lineNumber: number; direction: 'in' | 'out'; style: string; durationSec: number }
   | { type: 'FLASH'; lineNumber: number; color: string; durationSec: number }
   | { type: 'OVERLAY'; lineNumber: number; color: string; alpha: number; durationSec: number }
-  | { type: 'SHAKE'; lineNumber: number; durationSec: number; power: number }
+  | { type: 'SHAKE'; lineNumber: number; durationSec: number; power: number; stop?: boolean }
   | { type: 'CAMERA_MOVE'; lineNumber: number; scale: number; x: number; y: number; durationSec: number }
   | { type: 'CAMERA_HOME'; lineNumber: number; durationSec: number }
   | { type: 'CAMERA_FILTER'; lineNumber: number; filter: 'normal' | 'gray' | 'summon' | string }

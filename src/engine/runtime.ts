@@ -126,7 +126,10 @@ function applySingleCommand(
       return {};
 
     case 'SCENE':
-      state.backgroundUrl = cmd.assetUrl;
+      state.backgroundUrl =
+        ctx.masterGender === 'female' && cmd.femaleAssetUrl
+          ? cmd.femaleAssetUrl
+          : cmd.assetUrl;
       state.backgroundCrossFadeSec = cmd.crossFadeSec ?? 0;
       return {};
 
@@ -473,8 +476,10 @@ function applySingleCommand(
       return {};
 
     case 'SHAKE':
-      state.shakeNonce++;
-      state.shakePower = cmd.power;
+      if (!cmd.stop) {
+        state.shakeNonce++;
+        state.shakePower = cmd.power;
+      }
       return {};
 
     case 'CAMERA_MOVE':
