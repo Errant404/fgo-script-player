@@ -103,20 +103,21 @@ export function CharacterSprite({
     );
   }
 
-  // Handle SceneSet (background used as slot)
+  // Handle SceneSet (background used as slot; Unity pivot is bottom-center with y=-200 baseline)
   if (slot.assetType === 'scene') {
     return (
       <div
         className="stage-slot stage-slot-scene"
         style={{
           left: slot.x,
-          top: -25 - slot.y,
+          top: -225 - slot.y,
           width: stageWidth,
           height: 626,
           opacity,
           zIndex: Math.max(1, zIndex),
+          transformOrigin: 'center bottom',
           transform: `scale(${slot.scale})`,
-          transition: `opacity ${transitionDuration} ease, transform ${transitionDuration} ease`,
+          transition: `opacity ${transitionDuration} ease, left ${transitionDuration} ease, top ${transitionDuration} ease, transform ${transitionDuration} ease`,
           filter: filterCss,
           backgroundImage: `url("${cachedAssetUrl}")`,
           backgroundSize: 'cover',
