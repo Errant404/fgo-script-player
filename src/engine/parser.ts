@@ -387,6 +387,11 @@ function parseBracketCommand(
         lineNumber,
         bgId: fallbackBg,
         assetUrl: getBackgroundAssetUrl(ctx.region, fallbackBg, ctx.enableFullScreen),
+        gap: {
+          level: 'degraded',
+          name: cmd,
+          reason: 'Uses default fallback background (no quest-clear scene selection)',
+        },
       };
     }
 
@@ -456,6 +461,14 @@ function parseBracketCommand(
           ? getImageAssetUrl(ctx.region, femaleImageName)
           : undefined,
         variant,
+        gap:
+          variant !== 'normal'
+            ? {
+                level: 'degraded',
+                name: cmd,
+                reason: 'Rendered as static image (no vertical/horizontal strip layout)',
+              }
+            : undefined,
       };
     }
 
@@ -507,6 +520,11 @@ function parseBracketCommand(
         assetUrl: getCharaFigureMergedUrl(ctx.region, params[2] ?? '0'),
         baseFace: parseInt(params[3] ?? '1', 10) || 0,
         durationSec: parseNum(params[4], 0.4),
+        gap: {
+          level: 'degraded',
+          name: cmd,
+          reason: 'Swaps sprite immediately (no dual-layer cross-fade blend)',
+        },
       };
     }
 
@@ -533,6 +551,11 @@ function parseBracketCommand(
         code: params[1] ?? '',
         face: parseInt(params[2] ?? '0', 10) || 0,
         durationSec: parseNum(params[3], 0.2),
+        gap: {
+          level: 'degraded',
+          name: cmd,
+          reason: 'Switches expression immediately (no face cross-fade)',
+        },
       };
 
     case 'charaFilter': {
@@ -591,6 +614,14 @@ function parseBracketCommand(
         lineNumber,
         code: params[1] ?? '',
         durationSec: parseNum(params[2], 0.2),
+        gap:
+          cmd !== 'charaFadeout'
+            ? {
+                level: 'degraded',
+                name: cmd,
+                reason: 'Fallback to plain fade-out (no cut-in mask exit)',
+              }
+            : undefined,
       };
 
     case 'charaClear':
@@ -609,6 +640,14 @@ function parseBracketCommand(
         code: params[1] ?? '',
         durationSec: parseNum(params[2], 0.2),
         alpha: cmd === 'charaFadeTimeLoopStop' ? 1 : parseNum(params[3], 1),
+        gap:
+          cmd !== 'charaFadeTime'
+            ? {
+                level: 'degraded',
+                name: cmd,
+                reason: 'Sets static opacity (no looping alpha pulse)',
+              }
+            : undefined,
       };
 
     case 'charaMove':
@@ -651,7 +690,13 @@ function parseBracketCommand(
               name: cmd,
               reason: 'No bounce-back animation (keeps original position)',
             }
-          : undefined,
+          : cmd.includes('Ease')
+            ? {
+                level: 'degraded',
+                name: cmd,
+                reason: 'Uses generic CSS ease (ignores custom Unity easing curve)',
+              }
+            : undefined,
       };
 
     case 'charaPut':
@@ -683,6 +728,14 @@ function parseBracketCommand(
         code: params[1] ?? '',
         scale: parseNum(params[2], 1),
         durationSec: cmd === 'charaScale' ? 0 : parseNum(params[3], 0.3),
+        gap:
+          cmd === 'charaMoveScaleEase'
+            ? {
+                level: 'degraded',
+                name: cmd,
+                reason: 'Uses generic CSS ease (ignores custom Unity easing curve)',
+              }
+            : undefined,
       };
 
     case 'charaDepth':
@@ -731,6 +784,17 @@ function parseBracketCommand(
         code: params[1] ?? '',
         angle: cmd === 'charaRollAxisLoopStop' ? 0 : parseNum(params[2], 0),
         durationSec: parseNum(params[3], 0.2),
+        gap:
+          cmd === 'charaRollMoveEx' || cmd === 'charaRollAxisLoopStop'
+            ? {
+                level: 'degraded',
+                name: cmd,
+                reason:
+                  cmd === 'charaRollMoveEx'
+                    ? 'Ignores pivot/easing parameters in extended roll'
+                    : 'Resets rotation to 0 (no continuous axis loop)',
+              }
+            : undefined,
       };
 
     case 'charaAttack':
@@ -741,6 +805,11 @@ function parseBracketCommand(
         code: params[1] ?? '',
         position: parsePosition(params[3]),
         durationSec: parseNum(params[4], 0.4),
+        gap: {
+          level: 'degraded',
+          name: cmd,
+          reason: 'Uses generic CSS ease (ignores custom Unity easing curve)',
+        },
       };
 
     case 'charaShake':
@@ -856,6 +925,11 @@ function parseBracketCommand(
         assetUrl: getCharaFigureMergedUrl(ctx.region, params[1] ?? '0'),
         position: params[2] !== undefined ? parsePosition(params[2]) : { x: 0, y: 0 },
         face: parseInt(params[3] ?? '0', 10) || 0,
+        gap: {
+          level: 'degraded',
+          name: cmd,
+          reason: 'Rendered as semi-transparent sprite (no hologram frame/scanline shader)',
+        },
       };
     }
 
@@ -884,6 +958,14 @@ function parseBracketCommand(
         direction: 'out',
         color: normalizeColor(params[1]),
         durationSec: parseNum(params[2], 0.5),
+        gap:
+          cmd === 'maskout'
+            ? {
+                level: 'degraded',
+                name: cmd,
+                reason: 'Fallback to solid color fade (no mask shape)',
+              }
+            : undefined,
       };
 
     case 'fadein':
@@ -894,6 +976,14 @@ function parseBracketCommand(
         direction: 'in',
         color: normalizeColor(params[1]),
         durationSec: parseNum(params[2], 0.5),
+        gap:
+          cmd === 'maskin'
+            ? {
+                level: 'degraded',
+                name: cmd,
+                reason: 'Fallback to solid color fade (no mask shape)',
+              }
+            : undefined,
       };
 
     case 'fadeMove':
@@ -951,6 +1041,11 @@ function parseBracketCommand(
         direction: 'in',
         color: '#ffffff',
         durationSec: parseNum(params[1], 0.3),
+        gap: {
+          level: 'degraded',
+          name: cmd,
+          reason: 'Mapped to white fade-in (no sustained flash clear)',
+        },
       };
 
     case 'overlayFadein':
@@ -981,6 +1076,13 @@ function parseBracketCommand(
         durationSec: parseNum(params[1], 0.4),
         power: parseNum(params[3] ?? params[2], 8),
         stop: cmd.endsWith('Stop'),
+        gap: cmd.startsWith('messageShake')
+          ? {
+              level: 'degraded',
+              name: cmd,
+              reason: 'Shakes whole stage instead of dialogue box only',
+            }
+          : undefined,
       };
 
     case 'cameraMove':
@@ -1003,16 +1105,32 @@ function parseBracketCommand(
         y: pos.y,
         scale: parseNum(params[2], 1),
         durationSec: parseNum(params[4], 0.5),
+        gap: {
+          level: 'degraded',
+          name: cmd,
+          reason: 'Uses generic CSS ease (ignores custom Unity easing curve)',
+        },
       };
     }
 
     case 'cameraHome':
+      return {
+        type: 'CAMERA_HOME',
+        lineNumber,
+        durationSec: parseNum(params[1], 0.5),
+      };
+
     case 'cameraRoll':
     case 'cameraRollMove':
       return {
         type: 'CAMERA_HOME',
         lineNumber,
         durationSec: parseNum(params[1], 0.5),
+        gap: {
+          level: 'unimplemented',
+          name: cmd,
+          reason: 'Camera rotation not implemented (falls back to cameraHome)',
+        },
       };
 
     case 'cameraFilter': {
@@ -1189,6 +1307,14 @@ function parseBracketCommand(
         assetUrl: getBgmAssetUrl(ctx.region, params[1] ?? ''),
         fadeinSec: params[2] !== undefined ? parseNum(params[2], 0) : undefined,
         volume: params[3] !== undefined ? parseNum(params[3], 1) : undefined,
+        gap:
+          cmd === 'jingle'
+            ? {
+                level: 'degraded',
+                name: cmd,
+                reason: 'Played on looping BGM channel instead of one-shot jingle',
+              }
+            : undefined,
       };
 
     case 'bgmStop':
@@ -1274,6 +1400,14 @@ function parseBracketCommand(
         type: 'SOUND_STOP_ALL',
         lineNumber,
         fadeoutSec: cmd === 'soundStopAllFade' ? parseNum(params[1], 0.4) : undefined,
+        gap:
+          cmd === 'soundStopAllFade'
+            ? {
+                level: 'degraded',
+                name: cmd,
+                reason: 'Stops audio immediately (no fade-out ramp)',
+              }
+            : undefined,
       };
 
     case 'messageOff':
@@ -1296,7 +1430,17 @@ function parseBracketCommand(
       if (waitKind === 'fade' || waitKind === 'wipe') {
         return { type: 'WAIT', lineNumber, kind: 'fade', durationSec: 0.25 };
       }
-      return { type: 'WAIT', lineNumber, kind: 'other', durationSec: 0 };
+      return {
+        type: 'WAIT',
+        lineNumber,
+        kind: 'other',
+        durationSec: 0,
+        gap: {
+          level: 'unimplemented',
+          name: `wait:${waitKind}`,
+          reason: 'Animation/channel completion wait not implemented (skipped)',
+        },
+      };
     }
 
     case 'criMovie':
@@ -1367,7 +1511,16 @@ function parseBracketCommand(
       };
 
     case 'ifClear':
-      return { type: 'IF_CLEAR', lineNumber, questId: params[1] ?? '' };
+      return {
+        type: 'IF_CLEAR',
+        lineNumber,
+        questId: params[1] ?? '',
+        gap: {
+          level: 'degraded',
+          name: cmd,
+          reason: 'Archive mode always assumes quest is cleared',
+        },
+      };
 
     case 'else':
       return { type: 'ELSE', lineNumber };
@@ -1382,25 +1535,64 @@ function parseBracketCommand(
     case 'skip':
     case 'clear':
     case 'enableWaitLoadAssetWhenResume':
-    case 's':
-    case 'speed':
     case 'tapSkip':
-    case 'input':
     case 'backlogStart':
     case 'backlogEnd':
-    case 'turnPageOn':
-    case 'turnPageOff':
-    case 'messageSpeedForcedNormal':
     case 'autoAndBackLog':
     case 'selectionUse':
-    case 'selectionCentering':
-    case 'talkNameBack':
     case 'useSimpleMeshFigure':
     case 'questMessageOverwrite':
-    case 'interruption':
       return { type: 'NOOP', lineNumber, name: cmd, args: params.slice(1) };
 
-    // Unimplemented client visual/animation systems (parsed as NOOP)
+    // Unimplemented client text / UI / visual / animation systems (parsed as NOOP)
+    case 's':
+    case 'speed':
+    case 'messageSpeedForcedNormal':
+      return {
+        type: 'NOOP',
+        lineNumber,
+        name: cmd,
+        args: params.slice(1),
+        gap: { level: 'unimplemented', name: cmd, reason: 'Typewriter text speed control not implemented' },
+      };
+
+    case 'input':
+      return {
+        type: 'NOOP',
+        lineNumber,
+        name: cmd,
+        args: params.slice(1),
+        gap: { level: 'unimplemented', name: cmd, reason: 'Interactive player name input not implemented' },
+      };
+
+    case 'turnPageOn':
+    case 'turnPageOff':
+      return {
+        type: 'NOOP',
+        lineNumber,
+        name: cmd,
+        args: params.slice(1),
+        gap: { level: 'unimplemented', name: cmd, reason: 'Page-turn animation not implemented' },
+      };
+
+    case 'selectionCentering':
+    case 'talkNameBack':
+      return {
+        type: 'NOOP',
+        lineNumber,
+        name: cmd,
+        args: params.slice(1),
+        gap: { level: 'unimplemented', name: cmd, reason: 'Dialogue/choice UI style override not implemented' },
+      };
+
+    case 'interruption':
+      return {
+        type: 'NOOP',
+        lineNumber,
+        name: cmd,
+        args: params.slice(1),
+        gap: { level: 'unimplemented', name: cmd, reason: 'Script interruption hook not implemented' },
+      };
     case 'backCameraColor':
       return {
         type: 'NOOP',

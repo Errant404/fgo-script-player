@@ -352,6 +352,20 @@ describe('FGO Script Parser & Runtime Engine', () => {
     const script = `
 [scene 10310]
 [skip true]
+[bScene 106000:05000000,106000]
+[verticalImageSet B img01]
+[charaCrossFade A 98001000 1 0.3]
+[charaFaceFade A 2 0.2]
+[charaFadeTimeLoop A 0.2 0.5]
+[charaAttack A easeOut 0,20 0.4]
+[cameraRoll 15]
+[messageShake 0.3 5]
+[jingle BGM_EVENT_1]
+[wait charaMove]
+[ifClear 100]
+[endIf]
+[speed 50]
+[input]
 [subCameraOn 1]
 [fowardEffect bit_talk_41]
 [effect bit_sepia01]
@@ -369,6 +383,19 @@ describe('FGO Script Parser & Runtime Engine', () => {
     const gaps = parsed.commands.filter((c) => c.gap).map((c) => [c.gap!.level, c.gap!.name]);
 
     expect(gaps).toEqual([
+      ['degraded', 'bScene'],
+      ['degraded', 'verticalImageSet'],
+      ['degraded', 'charaCrossFade'],
+      ['degraded', 'charaFaceFade'],
+      ['degraded', 'charaFadeTimeLoop'],
+      ['degraded', 'charaAttack'],
+      ['unimplemented', 'cameraRoll'],
+      ['degraded', 'messageShake'],
+      ['degraded', 'jingle'],
+      ['unimplemented', 'wait:charaMove'],
+      ['degraded', 'ifClear'],
+      ['unimplemented', 'speed'],
+      ['unimplemented', 'input'],
       ['unimplemented', 'subCameraOn'],
       ['unimplemented', 'fowardEffect'],
       ['unimplemented', 'charaEffect'],
