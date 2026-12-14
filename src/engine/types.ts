@@ -169,6 +169,7 @@ export type ScriptCommand =
   | {
       type: 'DIALOGUE';
       lineNumber: number;
+      endLineNumber?: number;
       speaker?: ParsedSpeaker;
       nodes: DialogueNode[];
       inlineCommands: ScriptCommand[];
@@ -176,7 +177,7 @@ export type ScriptCommand =
       maleVoiceUrl?: string;
       femaleVoiceUrl?: string;
     }
-  | { type: 'CHOICES'; lineNumber: number; options: ParsedChoiceOption[] }
+  | { type: 'CHOICES'; lineNumber: number; optionLineNumbers?: number[]; options: ParsedChoiceOption[] }
   | { type: 'END'; lineNumber: number }
   | { type: 'UNPARSED'; lineNumber: number; raw: string; parameters: string[] };
 

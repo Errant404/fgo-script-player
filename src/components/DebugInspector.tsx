@@ -45,12 +45,31 @@ export function DebugInspector({
 
       for (let i = 0; i < script.commands.length; i++) {
         const cmd = script.commands[i];
-        if (!l2pc.has(cmd.lineNumber)) {
-          l2pc.set(cmd.lineNumber, i);
+        const cmdEndLine =
+          cmd.type === 'DIALOGUE' && cmd.endLineNumber ? cmd.endLineNumber : cmd.lineNumber;
+        for (let ln = cmd.lineNumber; ln <= cmdEndLine; ln++) {
+          if (!l2pc.has(ln)) l2pc.set(ln, i);
+        }
+        if (cmd.type === 'CHOICES' && cmd.optionLineNumbers) {
+          for (const optLn of cmd.optionLineNumbers) {
+            if (!l2pc.has(optLn)) l2pc.set(optLn, i);
+          }
         }
         if (i >= startPc && i < endPc) {
-          active.add(cmd.lineNumber);
-          if (firstActive === -1) firstActive = cmd.lineNumber;
+          if (cmd.type === 'DIALOGUE') {
+            for (let ln = cmd.lineNumber; ln <= cmdEndLine; ln++) {
+              active.add(ln);
+              if (firstActive === -1) firstActive = ln;
+            }
+          } else if (cmd.type === 'CHOICES' && cmd.optionLineNumbers?.length) {
+            for (const optLn of cmd.optionLineNumbers) {
+              active.add(optLn);
+              if (firstActive === -1) firstActive = optLn;
+            }
+          } else {
+            active.add(cmd.lineNumber);
+            if (firstActive === -1) firstActive = cmd.lineNumber;
+          }
         }
         if (cmd.type === 'UNPARSED') {
           unparsed.add(cmd.lineNumber);

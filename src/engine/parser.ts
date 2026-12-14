@@ -962,9 +962,11 @@ export function parseScript(region: Region, scriptId: string, rawScript: string)
     }
 
     if (nodes.length > 0 || currentSpeaker || dialogueVoiceUrl) {
+      const startLine = dialogueStartLine || fallbackLine;
       emitCommand({
         type: 'DIALOGUE',
-        lineNumber: dialogueStartLine || fallbackLine,
+        lineNumber: startLine,
+        endLineNumber: Math.max(startLine, fallbackLine),
         speaker: currentSpeaker,
         nodes,
         inlineCommands,
@@ -987,9 +989,11 @@ export function parseScript(region: Region, scriptId: string, rawScript: string)
     // Emit CHOICES placeholder, then each branch's commands + JUMP to after block
     const choicesCmdIndex = commands.length;
     const options: ParsedChoiceOption[] = [];
+    const optionLineNumbers = choiceBranches.map((b) => b.lineNumber);
     commands.push({
       type: 'CHOICES',
-      lineNumber,
+      lineNumber: optionLineNumbers[0] ?? lineNumber,
+      optionLineNumbers,
       options,
     });
 
