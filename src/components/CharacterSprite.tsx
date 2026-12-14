@@ -137,7 +137,7 @@ export function CharacterSprite({
           height: SCENE_TEXTURE_HEIGHT,
           opacity,
           zIndex: Math.max(1, zIndex),
-          transformOrigin: 'center bottom',
+          transformOrigin: 'center center',
           transform: `scale(${slot.scale})`,
           transition: `opacity ${opacityDuration} ease, left ${moveDuration} ease, top ${moveDuration} ease, transform ${moveDuration} ease`,
           filter: filterCss,
