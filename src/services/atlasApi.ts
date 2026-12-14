@@ -91,11 +91,15 @@ export function getMovieAssetUrl(region: Region, movieName: string): string {
 }
 
 export async function fetchWarList(region: Region): Promise<WarBasic[]> {
-  return resourceCache.fetchJson<WarBasic[]>(`${API_HOST}/export/${region}/basic_war.json`);
+  return resourceCache.fetchJson<WarBasic[]>(`${API_HOST}/export/${region}/basic_war.json`, {
+    persistent: false,
+  });
 }
 
 export async function fetchWarDetail(region: Region, warId: number): Promise<WarNice> {
-  return resourceCache.fetchJson<WarNice>(`${API_HOST}/nice/${region}/war/${warId}`);
+  return resourceCache.fetchJson<WarNice>(`${API_HOST}/nice/${region}/war/${warId}`, {
+    persistent: false,
+  });
 }
 
 export interface ScriptMetaQuest {
@@ -118,7 +122,8 @@ export async function fetchScriptMeta(
 ): Promise<ScriptMetaNice | null> {
   try {
     return await resourceCache.fetchJson<ScriptMetaNice>(
-      `${API_HOST}/nice/${region}/script/${scriptId}`
+      `${API_HOST}/nice/${region}/script/${scriptId}`,
+      { persistent: false }
     );
   } catch {
     return null;
