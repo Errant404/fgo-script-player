@@ -175,6 +175,13 @@ export type ScriptCommand =
   | { type: 'CAMERA_HOME'; lineNumber: number; durationSec: number }
   | { type: 'CAMERA_FILTER'; lineNumber: number; filter: 'normal' | 'gray' | 'summon' | string }
   | { type: 'BLUR'; lineNumber: number; amount: number; durationSec: number }
+  | {
+      type: 'SUB_CAMERA';
+      lineNumber: number;
+      action: string;
+      target?: string;
+      args: string[];
+    }
   | { type: 'PICTURE_FRAME'; lineNumber: number; assetUrl?: string }
   | { type: 'EFFECT'; lineNumber: number; effect: string; stop?: boolean; destroy?: boolean }
   | { type: 'BGM'; lineNumber: number; fileName: string; assetUrl: string; volume?: number; fadeinSec?: number }

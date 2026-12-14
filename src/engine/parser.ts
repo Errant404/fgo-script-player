@@ -973,6 +973,50 @@ function parseBracketCommand(
         durationSec: parseNum(params[2], 0.2),
       };
 
+    case 'subCameraOn':
+    case 'subCameraOff':
+    case 'subCameraFilter':
+    case 'subCameraMove':
+    case 'subCameraMoveEase':
+    case 'subCameraHome':
+    case 'subCameraRoll':
+    case 'subCameraRollMove':
+    case 'subRenderFadein':
+    case 'subRenderFadeinFSL':
+    case 'subRenderFadeinFSR':
+    case 'subRenderFadeinFSSideL':
+    case 'subRenderFadeinFSSideR':
+    case 'subRenderFadeout':
+    case 'subRenderMove':
+    case 'subRenderMoveFSL':
+    case 'subRenderMoveFSR':
+    case 'subRenderMoveFSSideL':
+    case 'subRenderMoveFSSideR':
+    case 'subRenderMoveEase':
+    case 'subRenderMoveEaseFSL':
+    case 'subRenderMoveEaseFSR':
+    case 'subRenderMoveEaseFSSideL':
+    case 'subRenderMoveEaseFSSideR':
+    case 'subRenderScale':
+    case 'subRenderMoveScale':
+    case 'subRenderMoveScaleEase':
+    case 'subRenderDepth':
+    case 'subRenderShake':
+    case 'subRenderShakeStop':
+    case 'subBlur':
+    case 'subBlurOff':
+    case 'subBlur2':
+    case 'subBlur2Off':
+    case 'subStretch':
+    case 'subStretchout':
+      return {
+        type: 'SUB_CAMERA',
+        lineNumber,
+        action: cmd,
+        target: params[1]?.startsWith('#') ? params[1] : undefined,
+        args: params.slice(1),
+      };
+
     case 'pictureFrame':
     case 'pictureFrameTop': {
       const name = params[1];

@@ -503,6 +503,9 @@ function applySingleCommand(
       state.blurAmount = cmd.amount;
       return {};
 
+    case 'SUB_CAMERA':
+      return {};
+
     case 'PICTURE_FRAME':
       state.pictureFrameUrl = cmd.assetUrl ?? null;
       return {};
