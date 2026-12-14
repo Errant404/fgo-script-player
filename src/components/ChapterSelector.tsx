@@ -23,6 +23,7 @@ export interface ScriptSelection {
   }>;
   resumeStep?: number;
   resumeFlags?: Record<string, string>;
+  resumeChoices?: Record<number, number>;
 }
 
 interface ChapterSelectorProps {
@@ -199,6 +200,7 @@ export function ChapterSelector({
                   questName: lastProgress.questName,
                   resumeStep: lastProgress.stepIndex,
                   resumeFlags: lastProgress.flags,
+                  resumeChoices: lastProgress.choiceSelections,
                 })
               }
             >

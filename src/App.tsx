@@ -30,6 +30,7 @@ import { parseScript } from './engine/parser';
 import {
   advanceExecution,
   cloneStageState,
+  collectActiveStateAssets,
   collectLookaheadAssets,
   createInitialStageState,
   dialogueNodesToPlainText,
@@ -165,6 +166,7 @@ export function App() {
         stepIndex: st.stepIndex,
         pc: st.pc,
         flags: st.flags,
+        choiceSelections: st.choiceSelections,
         updatedAt: Date.now(),
       };
       saveLastProgress(progress);
@@ -307,27 +309,38 @@ export function App() {
           await fetchSvtScripts(sel.region, parsed.charaGraphIds);
         }
 
-        // Enqueue initial lookahead assets
-        resourceCache.enqueuePreload(collectLookaheadAssets(parsed, 0, 40));
-
         // Check if we should resume from bookmark or explicit resumeStep
         const bookmark =
           sel.resumeStep !== undefined
-            ? { stepIndex: sel.resumeStep, flags: sel.resumeFlags ?? {} }
+            ? {
+                stepIndex: sel.resumeStep,
+                flags: sel.resumeFlags ?? {},
+                choiceSelections: sel.resumeChoices,
+              }
             : getScriptBookmark(sel.region, sel.scriptId);
 
+        resourceCache.resetPreloadQueue();
+
         if (bookmark && bookmark.stepIndex > 1) {
-          const restored = fastForwardToStep(
+          const { state: restored, history: restoredHistory } = fastForwardToStep(
             parsed,
             bookmark.stepIndex,
             bookmark.flags,
-            execCtx
+            execCtx,
+            bookmark.choiceSelections
           );
+          historyIdRef.current = restoredHistory.length + 1;
           setStageState(restored);
+          setHistory(restoredHistory);
           audioManager.syncBgm(restored.bgm);
-          pushHistoryForState(restored);
+          // Prioritize active frame assets first, then lookahead from restored.pc
+          resourceCache.enqueuePreload(collectActiveStateAssets(parsed, restored), {
+            priority: true,
+          });
+          resourceCache.enqueuePreload(collectLookaheadAssets(parsed, restored.pc, 35));
           persistProgress(sel, restored);
         } else {
+          resourceCache.enqueuePreload(collectLookaheadAssets(parsed, 0, 40));
           const initial = createInitialStageState();
           runNextStep(parsed, initial, sel, false);
         }
@@ -348,6 +361,7 @@ export function App() {
   );
 
   const handleAdvance = useCallback(() => {
+    audioManager.ensureBgmPlaying();
     if (!parsedScript || !selection || loadingScript) return;
     if (uiHidden) {
       setUiHidden(false);
@@ -379,6 +393,7 @@ export function App() {
       setHistory((prev) => [...prev, choiceEntry]);
 
       const nextState = cloneStageState(stageState);
+      nextState.choiceSelections[stageState.pc] = opt.targetPc;
       nextState.pc = opt.targetPc;
       nextState.choices = null;
       runNextStep(parsedScript, nextState, selection, false);
@@ -427,14 +442,23 @@ export function App() {
       clearTimers();
       audioManager.stopVoice();
       audioManager.stopSe();
-      const restored = fastForwardToPc(parsedScript, targetPc, execCtx);
+      const { state: restored, history: restoredHistory } = fastForwardToPc(
+        parsedScript,
+        targetPc,
+        execCtx
+      );
+      historyIdRef.current = restoredHistory.length + 1;
       setStageState(restored);
+      setHistory(restoredHistory);
       audioManager.syncBgm(restored.bgm);
-      setHistory([]);
-      pushHistoryForState(restored);
+      resourceCache.resetPreloadQueue();
+      resourceCache.enqueuePreload(collectActiveStateAssets(parsedScript, restored), {
+        priority: true,
+      });
+      resourceCache.enqueuePreload(collectLookaheadAssets(parsedScript, restored.pc, 35));
       persistProgress(selection, restored);
     },
-    [clearTimers, execCtx, parsedScript, persistProgress, pushHistoryForState, selection]
+    [clearTimers, execCtx, parsedScript, persistProgress, selection]
   );
 
   // Auto-load script from URL query params (?region=NA&script=0300130110&step=21&debug=1)

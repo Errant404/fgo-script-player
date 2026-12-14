@@ -69,6 +69,12 @@ class AudioManager {
     this.playBgm(bgm.assetUrl, bgm.volume);
   }
 
+  ensureBgmPlaying() {
+    if (this.bgmAudio && this.bgmAudio.paused && this.currentBgmUrl) {
+      this.bgmAudio.play().catch(() => {});
+    }
+  }
+
   playBgm(url: string, scale = 1) {
     this.bgmScale = scale;
     if (this.currentBgmUrl === url && this.bgmAudio) {
