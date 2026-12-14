@@ -1,5 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { ParsedScript, StageState } from '../engine/types';
+import type {
+  CommandGap,
+  CommandGapLevel,
+  ParsedScript,
+  StageState,
+} from '../engine/types';
 
 interface DebugInspectorProps {
   script: ParsedScript | null;
@@ -8,7 +13,20 @@ interface DebugInspectorProps {
   onClose: () => void;
 }
 
-type InspectorTab = 'source' | 'state' | 'unparsed';
+type InspectorTab = 'source' | 'state' | 'gaps';
+type GapFilter = 'all' | CommandGapLevel;
+
+const LEVEL_PRIORITY: Record<CommandGapLevel, number> = {
+  unparsed: 0,
+  unimplemented: 1,
+  degraded: 2,
+};
+
+const LEVEL_BADGE: Record<CommandGapLevel, string> = {
+  unparsed: 'UNPARSED',
+  unimplemented: 'UNIMPL',
+  degraded: 'DEGRADED',
+};
 
 export function DebugInspector({
   script,
@@ -17,31 +35,63 @@ export function DebugInspector({
   onClose,
 }: DebugInspectorProps) {
   const [tab, setTab] = useState<InspectorTab>('source');
-  const [onlyUnparsed, setOnlyUnparsed] = useState(false);
+  const [onlyGaps, setOnlyGaps] = useState(false);
+  const [gapFilter, setGapFilter] = useState<GapFilter>('all');
   const [copied, setCopied] = useState(false);
   const activeLineRef = useRef<HTMLDivElement | null>(null);
 
-  // Map raw 1-based line numbers to command info
-  const { activeLines, firstActiveLine, unparsedLines, lineToPc, unparsedGroups } =
+  // Map raw 1-based line numbers to command info & implementation gaps
+  const { activeLines, firstActiveLine, gapLines, lineToPc, gapGroups, gapCounts } =
     useMemo(() => {
       const active = new Set<number>();
       let firstActive = -1;
-      const unparsed = new Set<number>();
+      const gapsByLine = new Map<number, CommandGap>();
       const l2pc = new Map<number, number>();
-      const groups = new Map<string, { count: number; items: Array<{ line: number; pc: number }> }>();
+      const groups = new Map<
+        string,
+        {
+          level: CommandGapLevel;
+          name: string;
+          reason: string;
+          count: number;
+          items: Array<{ line: number; pc: number }>;
+        }
+      >();
+      const counts = { total: 0, unparsed: 0, unimplemented: 0, degraded: 0 };
 
       if (!script) {
         return {
           activeLines: active,
           firstActiveLine: firstActive,
-          unparsedLines: unparsed,
+          gapLines: gapsByLine,
           lineToPc: l2pc,
-          unparsedGroups: [],
+          gapGroups: [],
+          gapCounts: counts,
         };
       }
 
       const startPc = Math.max(0, Math.min(state.lastStepStartPc, state.pc));
       const endPc = Math.min(script.commands.length, state.pc);
+
+      const recordGap = (gap: CommandGap, lineNumber: number, pc: number) => {
+        counts.total++;
+        counts[gap.level]++;
+        const existingLineGap = gapsByLine.get(lineNumber);
+        if (!existingLineGap || LEVEL_PRIORITY[gap.level] < LEVEL_PRIORITY[existingLineGap.level]) {
+          gapsByLine.set(lineNumber, gap);
+        }
+        const key = `${gap.level}:${gap.name}`;
+        const g = groups.get(key) ?? {
+          level: gap.level,
+          name: gap.name,
+          reason: gap.reason,
+          count: 0,
+          items: [],
+        };
+        g.count++;
+        g.items.push({ line: lineNumber, pc });
+        groups.set(key, g);
+      };
 
       for (let i = 0; i < script.commands.length; i++) {
         const cmd = script.commands[i];
@@ -71,32 +121,35 @@ export function DebugInspector({
             if (firstActive === -1) firstActive = cmd.lineNumber;
           }
         }
-        if (cmd.type === 'UNPARSED') {
-          unparsed.add(cmd.lineNumber);
-          const name = cmd.parameters[0] || cmd.raw.slice(0, 24);
-          const g = groups.get(name) ?? { count: 0, items: [] };
-          g.count++;
-          g.items.push({ line: cmd.lineNumber, pc: i });
-          groups.set(name, g);
+
+        if (cmd.gap) {
+          recordGap(cmd.gap, cmd.lineNumber, i);
+        }
+        if (cmd.type === 'DIALOGUE' && cmd.inlineCommands.length > 0) {
+          for (const inlineCmd of cmd.inlineCommands) {
+            if (inlineCmd.gap) {
+              recordGap(inlineCmd.gap, inlineCmd.lineNumber, i);
+            }
+          }
         }
       }
 
-      // Also mark dialogue span lines between dialogue start line and next command line
       if (state.dialogue) {
         active.add(state.dialogue.lineNumber);
         if (firstActive === -1) firstActive = state.dialogue.lineNumber;
       }
 
-      const sortedGroups = Array.from(groups.entries())
-        .map(([name, info]) => ({ name, ...info }))
-        .sort((a, b) => b.count - a.count);
+      const sortedGroups = Array.from(groups.values()).sort(
+        (a, b) => LEVEL_PRIORITY[a.level] - LEVEL_PRIORITY[b.level] || b.count - a.count
+      );
 
       return {
         activeLines: active,
         firstActiveLine: firstActive,
-        unparsedLines: unparsed,
+        gapLines: gapsByLine,
         lineToPc: l2pc,
-        unparsedGroups: sortedGroups,
+        gapGroups: sortedGroups,
+        gapCounts: counts,
       };
     }, [script, state.dialogue, state.lastStepStartPc, state.pc]);
 
@@ -114,7 +167,6 @@ export function DebugInspector({
       onSeekToPc(direct);
       return;
     }
-    // Find nearest command at or after this line
     const nearest = script.commands.findIndex((c) => c.lineNumber >= lineNumber);
     if (nearest !== -1) {
       onSeekToPc(nearest);
@@ -138,6 +190,8 @@ export function DebugInspector({
     : null;
 
   const visibleChars = Object.values(state.characters).filter((c) => c.visible);
+  const filteredGapGroups =
+    gapFilter === 'all' ? gapGroups : gapGroups.filter((g) => g.level === gapFilter);
 
   return (
     <aside className="debug-inspector" onClick={(e) => e.stopPropagation()}>
@@ -184,10 +238,10 @@ export function DebugInspector({
         </button>
         <button
           type="button"
-          className={tab === 'unparsed' ? 'active' : ''}
-          onClick={() => setTab('unparsed')}
+          className={tab === 'gaps' ? 'active' : ''}
+          onClick={() => setTab('gaps')}
         >
-          Unparsed ({script?.unparsedCount ?? 0})
+          Gaps ({gapCounts.total})
         </button>
       </div>
 
@@ -202,26 +256,31 @@ export function DebugInspector({
             <label className="inspector-check">
               <input
                 type="checkbox"
-                checked={onlyUnparsed}
-                onChange={(e) => setOnlyUnparsed(e.target.checked)}
+                checked={onlyGaps}
+                onChange={(e) => setOnlyGaps(e.target.checked)}
               />
-              Only unparsed
+              Only gaps ({gapLines.size})
             </label>
           </div>
           <div className="inspector-code-list">
             {script.rawLines.map((line, idx) => {
               const lineNumber = idx + 1;
-              const isUnparsed = unparsedLines.has(lineNumber);
-              if (onlyUnparsed && !isUnparsed) return null;
+              const gap = gapLines.get(lineNumber);
+              if (onlyGaps && !gap) return null;
               const isActive = activeLines.has(lineNumber);
               const isFirst = lineNumber === firstActiveLine;
+              const gapClass = gap ? `is-gap-${gap.level}` : '';
               return (
                 <div
                   key={lineNumber}
                   ref={isFirst ? activeLineRef : undefined}
-                  className={`inspector-line ${isActive ? 'is-active' : ''} ${isUnparsed ? 'is-unparsed' : ''}`}
+                  className={`inspector-line ${isActive ? 'is-active' : ''} ${gapClass}`}
                   onClick={() => handleLineClick(lineNumber)}
-                  title="Click to jump to this line"
+                  title={
+                    gap
+                      ? `[${LEVEL_BADGE[gap.level]}] ${gap.reason} — Click to jump`
+                      : 'Click to jump to this line'
+                  }
                 >
                   <span className="inspector-ln">{lineNumber}</span>
                   <span className="inspector-text">{line || ' '}</span>
@@ -294,19 +353,55 @@ export function DebugInspector({
         </div>
       ) : (
         <div className="inspector-unparsed-wrap">
-          {unparsedGroups.length === 0 ? (
-            <div className="inspector-empty">0 unparsed commands</div>
+          <div className="inspector-gap-filters">
+            <button
+              type="button"
+              className={gapFilter === 'all' ? 'active' : ''}
+              onClick={() => setGapFilter('all')}
+            >
+              All ({gapCounts.total})
+            </button>
+            <button
+              type="button"
+              className={gapFilter === 'unparsed' ? 'active' : ''}
+              onClick={() => setGapFilter('unparsed')}
+            >
+              Unparsed ({gapCounts.unparsed})
+            </button>
+            <button
+              type="button"
+              className={gapFilter === 'unimplemented' ? 'active' : ''}
+              onClick={() => setGapFilter('unimplemented')}
+            >
+              Unimpl ({gapCounts.unimplemented})
+            </button>
+            <button
+              type="button"
+              className={gapFilter === 'degraded' ? 'active' : ''}
+              onClick={() => setGapFilter('degraded')}
+            >
+              Degraded ({gapCounts.degraded})
+            </button>
+          </div>
+          {filteredGapGroups.length === 0 ? (
+            <div className="inspector-empty">0 matching command gaps</div>
           ) : (
-            unparsedGroups.map((g) => (
-              <div key={g.name} className="inspector-unparsed-row">
+            filteredGapGroups.map((g) => (
+              <div key={`${g.level}:${g.name}`} className="inspector-unparsed-row">
                 <div className="inspector-unparsed-head">
-                  <code>{g.name}</code>
+                  <div className="inspector-gap-title">
+                    <span className={`inspector-gap-badge is-${g.level}`}>
+                      {LEVEL_BADGE[g.level]}
+                    </span>
+                    <code>{g.name}</code>
+                  </div>
                   <span>×{g.count}</span>
                 </div>
+                <div className="inspector-gap-reason">{g.reason}</div>
                 <div className="inspector-unparsed-links">
-                  {g.items.slice(0, 12).map((it) => (
+                  {g.items.slice(0, 12).map((it, idx) => (
                     <button
-                      key={`${g.name}-${it.line}`}
+                      key={`${g.level}-${g.name}-${it.line}-${idx}`}
                       type="button"
                       onClick={() => {
                         onSeekToPc(it.pc);

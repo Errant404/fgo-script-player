@@ -39,7 +39,15 @@ export interface ParsedSpeaker {
   nodes: DialogueNode[];
 }
 
-export type ScriptCommand =
+export type CommandGapLevel = 'unparsed' | 'unimplemented' | 'degraded';
+
+export interface CommandGap {
+  level: CommandGapLevel;
+  name: string;
+  reason: string;
+}
+
+export type ScriptCommandPayload =
   | { type: 'ENABLE_FULL_SCREEN'; lineNumber: number }
   | {
       type: 'SCENE';
@@ -222,6 +230,11 @@ export type ScriptCommand =
   | { type: 'END'; lineNumber: number }
   | { type: 'NOOP'; lineNumber: number; name: string; args: string[] }
   | { type: 'UNPARSED'; lineNumber: number; raw: string; parameters: string[] };
+
+export type ScriptCommand = ScriptCommandPayload & {
+  /** Present when a command is unparsed, unimplemented (no-op), or degraded (fallback). */
+  gap?: CommandGap;
+};
 
 export interface ParsedScript {
   region: Region;

@@ -347,4 +347,38 @@ describe('FGO Script Parser & Runtime Engine', () => {
     const s2 = advanceExecution(parsed, s1.state, femaleCtx, { skipWaits: true });
     expect(s2.state.choices?.length).toBe(2);
   });
+
+  it('annotates unparsed, unimplemented, and degraded commands with gap metadata directly in parser', () => {
+    const script = `
+[scene 10310]
+[skip true]
+[subCameraOn 1]
+[fowardEffect bit_talk_41]
+[effect bit_sepia01]
+[charaEffect A bit_talk_06]
+[spriteMaskSet mask01]
+[wipeFilter circleIn 0.5 0.5]
+[charaMoveReturn A 0,20 0.3]
+[charaRelativeLoopMove A 0,10 0.2]
+[charaSpecialEffect A erasure 1 1]
+[cameraFilter summon]
+[unknownBrandNewCmd 1 2]
+[end]
+`;
+    const parsed = parseScript('JP', 'gap_test', script);
+    const gaps = parsed.commands.filter((c) => c.gap).map((c) => [c.gap!.level, c.gap!.name]);
+
+    expect(gaps).toEqual([
+      ['unimplemented', 'subCameraOn'],
+      ['unimplemented', 'fowardEffect'],
+      ['unimplemented', 'charaEffect'],
+      ['unimplemented', 'spriteMaskSet'],
+      ['degraded', 'wipeFilter'],
+      ['degraded', 'charaMoveReturn'],
+      ['degraded', 'charaRelativeLoopMove'],
+      ['degraded', 'charaSpecialEffect'],
+      ['degraded', 'cameraFilter:summon'],
+      ['unparsed', 'unknownBrandNewCmd'],
+    ]);
+  });
 });

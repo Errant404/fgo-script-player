@@ -535,14 +535,24 @@ function parseBracketCommand(
         durationSec: parseNum(params[3], 0.2),
       };
 
-    case 'charaFilter':
+    case 'charaFilter': {
+      const filter = params[2] ?? 'normal';
       return {
         type: 'CHARA_FILTER',
         lineNumber,
         code: params[1] ?? '',
-        filter: params[2] ?? 'normal',
+        filter,
         colorHex: params[3],
+        gap:
+          filter !== 'normal' && filter !== 'silhouette'
+            ? {
+                level: 'degraded',
+                name: `charaFilter:${filter}`,
+                reason: 'Only silhouette character filter is rendered',
+              }
+            : undefined,
       };
+    }
 
     case 'charaShadow':
       return {
@@ -635,6 +645,13 @@ function parseBracketCommand(
               ? 'right'
               : undefined,
         isReturn: cmd.includes('Return'),
+        gap: cmd.includes('Return')
+          ? {
+              level: 'degraded',
+              name: cmd,
+              reason: 'No bounce-back animation (keeps original position)',
+            }
+          : undefined,
       };
 
     case 'charaPut':
@@ -738,6 +755,13 @@ function parseBracketCommand(
         power: parseNum(params[2], 5),
         durationSec: parseNum(params[5] ?? params[4], 0.4),
         stop: cmd.endsWith('Stop'),
+        gap: cmd.startsWith('charaRelativeLoopMove')
+          ? {
+              level: 'degraded',
+              name: cmd,
+              reason: 'Fallback to shake (no relative loop movement)',
+            }
+          : undefined,
       };
 
     case 'charaLayer':
@@ -756,6 +780,11 @@ function parseBracketCommand(
         code: params[1] ?? '',
         effect: cmd === 'charaSpecialEffectStop' ? '' : (params[2] ?? ''),
         durationSec: parseNum(params[4] ?? params[3], 1.0),
+        gap: {
+          level: 'degraded',
+          name: cmd,
+          reason: 'Fallback to show/hide (no Unity dissolve/particle shader)',
+        },
       };
 
     case 'charaCutin':
@@ -767,6 +796,11 @@ function parseBracketCommand(
         effect: params[2] ?? 'leftToRight',
         durationSec: parseNum(params[3], 0.3),
         pause: cmd === 'charaCutinPause',
+        gap: {
+          level: 'degraded',
+          name: cmd,
+          reason: 'Fallback to show (no cut-in mask animation)',
+        },
       };
 
     case 'charaEffect':
@@ -783,6 +817,11 @@ function parseBracketCommand(
         code: params[1] ?? '',
         effect: params[2] ?? cmd,
         stop: false,
+        gap: {
+          level: 'unimplemented',
+          name: cmd,
+          reason: 'Unity character effect/shader not rendered',
+        },
       };
 
     case 'charaEffectStop':
@@ -797,6 +836,11 @@ function parseBracketCommand(
         code: params[1] ?? '',
         effect: params[2] ?? '',
         stop: true,
+        gap: {
+          level: 'unimplemented',
+          name: cmd,
+          reason: 'Unity character effect/shader not rendered',
+        },
       };
 
     case 'communicationChara':
@@ -869,6 +913,11 @@ function parseBracketCommand(
         direction: 'out',
         style: params[1] ?? 'leftToRight',
         durationSec: parseNum(params[2], 0.5),
+        gap: {
+          level: 'degraded',
+          name: cmd,
+          reason: 'Fallback to black fade (no directional/shape wipe)',
+        },
       };
 
     case 'wipein':
@@ -879,6 +928,11 @@ function parseBracketCommand(
         direction: 'in',
         style: params[1] ?? 'leftToRight',
         durationSec: parseNum(params[2], 0.5),
+        gap: {
+          level: 'degraded',
+          name: cmd,
+          reason: 'Fallback to black fade (no directional/shape wipe)',
+        },
       };
 
     case 'flashin':
@@ -961,12 +1015,22 @@ function parseBracketCommand(
         durationSec: parseNum(params[1], 0.5),
       };
 
-    case 'cameraFilter':
+    case 'cameraFilter': {
+      const filter = params[1] ?? 'normal';
       return {
         type: 'CAMERA_FILTER',
         lineNumber,
-        filter: params[1] ?? 'normal',
+        filter,
+        gap:
+          filter !== 'normal' && filter !== 'gray'
+            ? {
+                level: 'degraded',
+                name: `cameraFilter:${filter}`,
+                reason: 'Only grayscale camera filter is rendered',
+              }
+            : undefined,
       };
+    }
 
     case 'blur':
       return {
@@ -1026,6 +1090,11 @@ function parseBracketCommand(
         action: cmd,
         target: params[1]?.startsWith('#') ? params[1] : undefined,
         args: params.slice(1),
+        gap: {
+          level: 'unimplemented',
+          name: cmd,
+          reason: 'Sub-camera / split-screen rendering not implemented',
+        },
       };
 
     case 'pictureFrame':
@@ -1054,21 +1123,62 @@ function parseBracketCommand(
     case 'specialEffect':
     case 'distortionstart':
     case 'stretchin':
-    case 'stretchout':
-      return { type: 'EFFECT', lineNumber, effect: params[1] ?? cmd };
+    case 'stretchout': {
+      const effect = params[1] ?? cmd;
+      return {
+        type: 'EFFECT',
+        lineNumber,
+        effect,
+        gap: effect.toLowerCase().includes('sepia')
+          ? undefined
+          : {
+              level: 'unimplemented',
+              name: cmd,
+              reason: 'Unity particle/shader effect not rendered',
+            },
+      };
+    }
 
     case 'effectStop':
     case 'effectForceStop':
     case 'backEffectStop':
     case 'fowardEffectStop':
     case 'effectmessageStop':
-    case 'distortionstop':
-      return { type: 'EFFECT', lineNumber, effect: params[1] ?? '', stop: true };
+    case 'distortionstop': {
+      const effect = params[1] ?? '';
+      return {
+        type: 'EFFECT',
+        lineNumber,
+        effect,
+        stop: true,
+        gap: effect.toLowerCase().includes('sepia')
+          ? undefined
+          : {
+              level: 'unimplemented',
+              name: cmd,
+              reason: 'Unity particle/shader effect not rendered',
+            },
+      };
+    }
 
     case 'effectDestroy':
     case 'backEffectDestroy':
-    case 'fowardEffectDestroy':
-      return { type: 'EFFECT', lineNumber, effect: params[1] ?? '', destroy: true };
+    case 'fowardEffectDestroy': {
+      const effect = params[1] ?? '';
+      return {
+        type: 'EFFECT',
+        lineNumber,
+        effect,
+        destroy: true,
+        gap: effect.toLowerCase().includes('sepia')
+          ? undefined
+          : {
+              level: 'unimplemented',
+              name: cmd,
+              reason: 'Unity particle/shader effect not rendered',
+            },
+      };
+    }
 
     case 'bgm':
     case 'jingle':
@@ -1227,6 +1337,11 @@ function parseBracketCommand(
         lineNumber,
         labelName: params[1] ?? '',
         questId: parseInt(params[2] ?? '0', 10) || 0,
+        gap: {
+          level: 'degraded',
+          name: cmd,
+          reason: 'Archive mode default branch (no player save state)',
+        },
       };
 
     case 'branchQuestClear':
@@ -1244,6 +1359,11 @@ function parseBracketCommand(
         kind: cmd,
         labelName: cmd === 'masterNameWidth' ? params[3] : params[1],
         args: params.slice(1),
+        gap: {
+          level: 'degraded',
+          name: cmd,
+          reason: 'Archive mode default branch (no player save state)',
+        },
       };
 
     case 'ifClear':
@@ -1258,12 +1378,12 @@ function parseBracketCommand(
     case 'end':
       return { type: 'END', lineNumber };
 
+    // Harmless client metadata / engine hints (no visual gap)
     case 'skip':
     case 'clear':
     case 'enableWaitLoadAssetWhenResume':
     case 's':
     case 'speed':
-    case 'backCameraColor':
     case 'tapSkip':
     case 'input':
     case 'backlogStart':
@@ -1271,19 +1391,55 @@ function parseBracketCommand(
     case 'turnPageOn':
     case 'turnPageOff':
     case 'messageSpeedForcedNormal':
-    case 'messageChange':
-    case 'messageAlign':
     case 'autoAndBackLog':
     case 'selectionUse':
     case 'selectionCentering':
     case 'talkNameBack':
-    case 'capture':
-    case 'captureRelease':
     case 'useSimpleMeshFigure':
     case 'questMessageOverwrite':
+    case 'interruption':
+      return { type: 'NOOP', lineNumber, name: cmd, args: params.slice(1) };
+
+    // Unimplemented client visual/animation systems (parsed as NOOP)
+    case 'backCameraColor':
+      return {
+        type: 'NOOP',
+        lineNumber,
+        name: cmd,
+        args: params.slice(1),
+        gap: { level: 'unimplemented', name: cmd, reason: 'Background camera clear color not implemented' },
+      };
+
+    case 'messageChange':
+    case 'messageAlign':
+      return {
+        type: 'NOOP',
+        lineNumber,
+        name: cmd,
+        args: params.slice(1),
+        gap: { level: 'unimplemented', name: cmd, reason: 'Message box style override not implemented' },
+      };
+
+    case 'capture':
+    case 'captureRelease':
+      return {
+        type: 'NOOP',
+        lineNumber,
+        name: cmd,
+        args: params.slice(1),
+        gap: { level: 'unimplemented', name: cmd, reason: 'Screen capture buffer not implemented' },
+      };
+
     case 'spriteMaskSet':
     case 'spriteMaskOff':
-    case 'interruption':
+      return {
+        type: 'NOOP',
+        lineNumber,
+        name: cmd,
+        args: params.slice(1),
+        gap: { level: 'unimplemented', name: cmd, reason: 'Sprite mask not implemented' },
+      };
+
     case 'warEffectOff':
     case 'warEffectPiece':
     case 'warCharaFadein':
@@ -1291,6 +1447,14 @@ function parseBracketCommand(
     case 'warMoveCameraPiece':
     case 'warMoveCameraPos':
     case 'warEventScript':
+      return {
+        type: 'NOOP',
+        lineNumber,
+        name: cmd,
+        args: params.slice(1),
+        gap: { level: 'unimplemented', name: cmd, reason: 'Grail Front / war board UI not implemented' },
+      };
+
     case 'fsmObjSet':
     case 'fsmObjSetState':
     case 'fsmObjLayer':
@@ -1298,11 +1462,27 @@ function parseBracketCommand(
     case 'fsmObjSetFloat':
     case 'fsmObjSetString':
     case 'fsmObjSendEvent':
+      return {
+        type: 'NOOP',
+        lineNumber,
+        name: cmd,
+        args: params.slice(1),
+        gap: { level: 'unimplemented', name: cmd, reason: 'Unity FSM scene object not implemented' },
+      };
+
     case 'insertionAnimationSet':
     case 'insertionAnimationSetFSSideL':
     case 'insertionAnimationSetFSSideR':
     case 'insertionAnimationStart':
     case 'insertionAnimationEnd':
+      return {
+        type: 'NOOP',
+        lineNumber,
+        name: cmd,
+        args: params.slice(1),
+        gap: { level: 'unimplemented', name: cmd, reason: 'Insertion animation overlay not implemented' },
+      };
+
     case 'advSet':
     case 'advSoundSet':
     case 'advPrepare':
@@ -1310,11 +1490,27 @@ function parseBracketCommand(
     case 'advActorShow':
     case 'advActorHide':
     case 'advRelease':
-      return { type: 'NOOP', lineNumber, name: cmd, args: params.slice(1) };
+      return {
+        type: 'NOOP',
+        lineNumber,
+        name: cmd,
+        args: params.slice(1),
+        gap: { level: 'unimplemented', name: cmd, reason: '3D / ADV actor animation not implemented' },
+      };
 
     default:
       ctx.unparsedCount++;
-      return { type: 'UNPARSED', lineNumber, raw, parameters: params };
+      return {
+        type: 'UNPARSED',
+        lineNumber,
+        raw,
+        parameters: params,
+        gap: {
+          level: 'unparsed',
+          name: params[0] || raw.slice(0, 24),
+          reason: 'Unrecognized command syntax',
+        },
+      };
   }
 }
 
