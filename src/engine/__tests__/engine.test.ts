@@ -175,10 +175,16 @@ back on main camera
 [charaSpecialEffect A erasure 1 1]
 [cameraFilter summon]
 [unknownBrandNewCmd 1 2]
+＠マシュ
+テスト[twt 0.5][s 100]です
+[k]
 [end]
 `;
     const parsed = parseScript('JP', 'gap_test', script);
-    const gaps = parsed.commands.filter((c) => c.gap).map((c) => [c.gap!.level, c.gap!.name]);
+    const gaps = parsed.commands
+      .flatMap((c) => [c, ...(c.type === 'DIALOGUE' ? c.inlineCommands : [])])
+      .filter((c) => c.gap)
+      .map((c) => [c.gap!.level, c.gap!.name]);
 
     expect(gaps).toEqual([
       ['degraded', 'bScene'],
@@ -204,6 +210,8 @@ back on main camera
       ['degraded', 'charaSpecialEffect'],
       ['degraded', 'cameraFilter:summon'],
       ['unparsed', 'unknownBrandNewCmd'],
+      ['unimplemented', 'inline:twt'],
+      ['unimplemented', 'inline:s'],
     ]);
   });
 });

@@ -128,7 +128,8 @@ interface ParseContext {
   unparsedCount: number;
 }
 
-const KNOWN_INLINE_IGNORES = new Set(['k', 'q', 'page', 'c', 'g', 't', 'l', 'clear', 'wait', 'wt', 'twt']);
+const KNOWN_INLINE_IGNORES = new Set(['k', 'q', 'page', 'c', 'g', 't', 'l', 'clear']);
+const UNIMPLEMENTED_INLINE_WAITS = new Set(['wait', 'wt', 'twt']);
 
 function parseDialogueContent(
   raw: string,
@@ -231,6 +232,17 @@ function parseDialogueContent(
           speed: params[1] === '-' ? -1 : parseNum(params[1], 1),
           ...localFmt,
         });
+        inlineCommandsOut.push({
+          type: 'NOOP',
+          lineNumber,
+          name: cmd,
+          args: params.slice(1),
+          gap: {
+            level: 'unimplemented',
+            name: `inline:${cmd}`,
+            reason: 'Typewriter text speed control not implemented',
+          },
+        });
         continue;
       }
 
@@ -272,6 +284,21 @@ function parseDialogueContent(
             ...localFmt,
           });
         }
+        continue;
+      }
+
+      if (UNIMPLEMENTED_INLINE_WAITS.has(cmd)) {
+        inlineCommandsOut.push({
+          type: 'NOOP',
+          lineNumber,
+          name: cmd,
+          args: params.slice(1),
+          gap: {
+            level: 'unimplemented',
+            name: `inline:${cmd}`,
+            reason: 'Mid-dialogue typewriter pause not implemented',
+          },
+        });
         continue;
       }
 
