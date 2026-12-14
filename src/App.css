@@ -232,7 +232,9 @@
   bottom: calc(14px * var(--ui-scale));
   transform: translateX(-50%);
   width: min(92%, calc(780px * var(--ui-scale)));
-  min-height: calc(122px * var(--ui-scale));
+  min-height: calc(148px * var(--ui-scale));
+  max-height: 40%;
+  overflow-y: auto;
   padding: calc(12px * var(--ui-scale)) calc(20px * var(--ui-scale));
   background: rgba(12, 14, 22, 0.86);
   border: 1px solid #4a5568;
