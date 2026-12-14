@@ -8,7 +8,13 @@ import {
 } from 'react';
 import { REGIONS, type Region } from './types/atlas';
 import { getMessages, REGION_LABELS } from './i18n';
-import { fetchScriptText, fetchSvtScripts } from './services/atlasApi';
+import {
+  buildWarPlaylist,
+  fetchScriptMeta,
+  fetchScriptText,
+  fetchSvtScripts,
+  fetchWarDetail,
+} from './services/atlasApi';
 import { resourceCache, type BufferStats } from './services/cache';
 import { audioManager } from './services/audio';
 import {
@@ -239,6 +245,51 @@ export function App() {
         setSettings((prev) => ({ ...prev, region: sel.region }));
       }
 
+      // Ensure war playlist is populated even when resuming progress, switching region, or loading by direct scriptId
+      if (!sel.playlist || sel.playlist.length === 0) {
+        (async () => {
+          try {
+            let warId = sel.warId;
+            let warName = sel.warName;
+            let questName = sel.questName;
+            let questId = sel.questId;
+            let spotId = sel.spotId;
+            if (!warId) {
+              const meta = await fetchScriptMeta(sel.region, sel.scriptId);
+              const q = meta?.quests?.[0];
+              if (q) {
+                warId = q.warId;
+                warName = warName ?? q.warLongName?.split('\n')[0];
+                questId = questId ?? q.id;
+                questName = questName ?? q.name;
+                spotId = spotId ?? q.spotId;
+              }
+            }
+            if (warId) {
+              const war = await fetchWarDetail(sel.region, warId);
+              const playlist = buildWarPlaylist(war);
+              if (playlist.length > 0) {
+                setSelection((prev) =>
+                  prev && prev.scriptId === sel.scriptId && prev.region === sel.region
+                    ? {
+                        ...prev,
+                        warId,
+                        warName: prev.warName ?? war.name,
+                        questId: prev.questId ?? questId,
+                        questName: prev.questName ?? questName,
+                        spotId: prev.spotId ?? spotId,
+                        playlist,
+                      }
+                    : prev
+                );
+              }
+            }
+          } catch {
+            // Non-fatal: playlist navigation simply unavailable
+          }
+        })();
+      }
+
       try {
         const raw = await fetchScriptText(sel.region, sel.scriptId, sel.scriptUrl);
         const parsed = parseScript(sel.region, sel.scriptId, raw);
@@ -369,6 +420,11 @@ export function App() {
     if (!selection?.playlist) return -1;
     return selection.playlist.findIndex((p) => p.scriptId === selection.scriptId);
   }, [selection]);
+
+  const nextPlaylistItem = useMemo(() => {
+    if (!selection?.playlist || playlistIndex === -1) return null;
+    return selection.playlist[playlistIndex + 1] ?? null;
+  }, [playlistIndex, selection]);
 
   const handleGoPlaylist = useCallback(
     (delta: -1 | 1) => {
@@ -609,7 +665,9 @@ export function App() {
             labels={{
               tapToContinue: t.tapToContinue,
               scriptEnd: t.scriptEnd,
-              nextScript: t.nextScript,
+              nextScript: nextPlaylistItem
+                ? `${t.nextScript}: ${nextPlaylistItem.questName}`
+                : t.nextScript,
               replay: t.replay,
               voice: t.voice,
             }}

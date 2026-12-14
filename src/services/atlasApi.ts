@@ -98,6 +98,61 @@ export async function fetchWarDetail(region: Region, warId: number): Promise<War
   return resourceCache.fetchJson<WarNice>(`${API_HOST}/nice/${region}/war/${warId}`);
 }
 
+export interface ScriptMetaQuest {
+  id: number;
+  name: string;
+  spotId: number;
+  warId: number;
+  warLongName?: string;
+}
+
+export interface ScriptMetaNice {
+  scriptId: string;
+  script: string;
+  quests: ScriptMetaQuest[];
+}
+
+export async function fetchScriptMeta(
+  region: Region,
+  scriptId: string
+): Promise<ScriptMetaNice | null> {
+  try {
+    return await resourceCache.fetchJson<ScriptMetaNice>(
+      `${API_HOST}/nice/${region}/script/${scriptId}`
+    );
+  } catch {
+    return null;
+  }
+}
+
+export interface PlaylistItem {
+  scriptId: string;
+  scriptUrl: string;
+  questId: number;
+  questName: string;
+  spotId: number;
+}
+
+export function buildWarPlaylist(war: WarNice): PlaylistItem[] {
+  const list: PlaylistItem[] = [];
+  for (const spot of war.spots ?? []) {
+    for (const quest of spot.quests ?? []) {
+      for (const phase of quest.phaseScripts ?? []) {
+        for (const sc of phase.scripts ?? []) {
+          list.push({
+            scriptId: sc.scriptId,
+            scriptUrl: sc.script,
+            questId: quest.id,
+            questName: quest.name,
+            spotId: spot.id,
+          });
+        }
+      }
+    }
+  }
+  return list;
+}
+
 export async function fetchScriptText(region: Region, scriptId: string, customUrl?: string): Promise<string> {
   const url = customUrl || getScriptAssetUrl(region, scriptId);
   return resourceCache.fetchText(url);
