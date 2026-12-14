@@ -408,4 +408,44 @@ describe('FGO Script Parser & Runtime Engine', () => {
       ['unparsed', 'unknownBrandNewCmd'],
     ]);
   });
+
+  it('commits starting position before charaMove, separates opacity/move durations, and honors fade/wt waits', () => {
+    const script = `
+[charaSet U 5009001 1 ニトクリス]
+[fadeout black 1.0]
+[wait fade]
+[charaFadein U 0.4 0,260]
+[charaMove U 0,30 3.0]
+[wt 3.4]
+[charaFadeout U 0.7]
+[end]
+`;
+    const parsed = parseScript('JP', 'transition_test', script);
+
+    // Tick 1: [fadeout black 1.0] + [wait fade] -> waits full 1000ms
+    const t1 = advanceExecution(parsed, createInitialStageState(), maleCtx);
+    expect(t1.interactiveStop).toBe(false);
+    expect(t1.waitMs).toBe(1000);
+
+    // Tick 2: [charaFadein U 0.4 0,260] -> pauses 32ms before [charaMove U 0,30 3.0]
+    const t2 = advanceExecution(parsed, t1.state, maleCtx);
+    expect(t2.interactiveStop).toBe(false);
+    expect(t2.waitMs).toBe(32);
+    expect(t2.state.characters.U.y).toBe(260);
+    expect(t2.state.characters.U.opacityTransitionSec).toBe(0.4);
+    expect(t2.state.characters.U.transitionSec).toBe(0);
+
+    // Tick 3: [charaMove U 0,30 3.0] + [wt 3.4] -> moves to y=30 over 3.0s, keeps opacity 0.4s, waits 3400ms
+    const t3 = advanceExecution(parsed, t2.state, maleCtx);
+    expect(t3.interactiveStop).toBe(false);
+    expect(t3.waitMs).toBe(3400);
+    expect(t3.state.characters.U.y).toBe(30);
+    expect(t3.state.characters.U.transitionSec).toBe(3.0);
+    expect(t3.state.characters.U.opacityTransitionSec).toBe(0.4);
+
+    // Tick 4: [charaFadeout U 0.7] -> updates opacity duration without clobbering move duration
+    const t4 = advanceExecution(parsed, t3.state, maleCtx);
+    expect(t4.state.characters.U.opacityTransitionSec).toBe(0.7);
+    expect(t4.state.characters.U.transitionSec).toBe(3.0);
+  });
 });

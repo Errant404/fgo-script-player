@@ -46,6 +46,7 @@ export const MAX_TRANSITION_DURATION_SEC = 20;
 export const FILTER_TRANSITION_SEC = 0.15;
 
 // Runtime execution limits
-export const MAX_WAIT_MS = 2500;
+export const MAX_WAIT_MS = 6000;
+export const COMMIT_FRAME_WAIT_MS = 32;
 export const MAX_EXECUTION_STEPS = 4000;
 export const PRELOAD_WAIT_TIMEOUT_MS = 8000;

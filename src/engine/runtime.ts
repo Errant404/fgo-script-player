@@ -4,6 +4,7 @@ import {
   COMM_CHARA_DEPTH,
   COMM_CHARA_TRANSITION_SEC,
   COMM_CHARA_VERTICAL_OFFSET,
+  COMMIT_FRAME_WAIT_MS,
   EQUIP_DEFAULT_DEPTH,
   FS_SIDE_OFFSET_X,
   MAX_EXECUTION_STEPS,
@@ -111,6 +112,7 @@ function getOrCreateSlot(
       flipX: false,
       rotation: 0,
       transitionSec: 0,
+      opacityTransitionSec: 0,
       shakeNonce: 0,
       activeEffects: [],
     };
@@ -164,6 +166,7 @@ function applySingleCommand(
         flipX: false,
         rotation: 0,
         transitionSec: 0,
+        opacityTransitionSec: 0,
         shakeNonce: 0,
         activeEffects: [],
       };
@@ -201,6 +204,7 @@ function applySingleCommand(
         flipX: false,
         rotation: 0,
         transitionSec: 0,
+        opacityTransitionSec: 0,
         shakeNonce: 0,
         activeEffects: [],
       };
@@ -224,6 +228,7 @@ function applySingleCommand(
         flipX: false,
         rotation: 0,
         transitionSec: 0,
+        opacityTransitionSec: 0,
         shakeNonce: 0,
         activeEffects: [],
       };
@@ -246,6 +251,7 @@ function applySingleCommand(
         flipX: false,
         rotation: 0,
         transitionSec: 0,
+        opacityTransitionSec: 0,
         shakeNonce: 0,
         activeEffects: [],
       };
@@ -290,10 +296,11 @@ function applySingleCommand(
       const slot = getOrCreateSlot(state.characters, cmd.code);
       slot.visible = true;
       slot.alpha = 1;
-      slot.transitionSec = cmd.durationSec;
+      slot.opacityTransitionSec = cmd.durationSec;
       if (cmd.position) {
         slot.x = applyFsOffset(cmd.position.x, cmd.fsOffset);
         slot.y = cmd.position.y;
+        slot.transitionSec = 0;
       }
       return {};
     }
@@ -302,7 +309,7 @@ function applySingleCommand(
       const slot = getOrCreateSlot(state.characters, cmd.code);
       slot.visible = false;
       slot.alpha = 0;
-      slot.transitionSec = cmd.durationSec;
+      slot.opacityTransitionSec = cmd.durationSec;
       return {};
     }
 
@@ -310,7 +317,7 @@ function applySingleCommand(
       const slot = getOrCreateSlot(state.characters, cmd.code);
       slot.alpha = cmd.alpha;
       if (cmd.alpha > 0) slot.visible = true;
-      slot.transitionSec = cmd.durationSec;
+      slot.opacityTransitionSec = cmd.durationSec;
       return {};
     }
 
@@ -404,6 +411,7 @@ function applySingleCommand(
           flipX: false,
           rotation: 0,
           transitionSec: COMM_CHARA_TRANSITION_SEC,
+          opacityTransitionSec: COMM_CHARA_TRANSITION_SEC,
           shakeNonce: 0,
           activeEffects: ['communication'],
         };
@@ -606,7 +614,13 @@ function applySingleCommand(
         state.waitingTouch = true;
         return { stop: true };
       }
-      if (cmd.kind === 'time' || cmd.kind === 'fade') {
+      if (cmd.kind === 'fade') {
+        const sec =
+          state.fadeOverlay.durationSec > 0 ? state.fadeOverlay.durationSec : cmd.durationSec;
+        const ms = Math.min(Math.max(0, Math.round(sec * 1000)), MAX_WAIT_MS);
+        if (ms > 0) return { waitMs: ms };
+      }
+      if (cmd.kind === 'time') {
         const ms = Math.min(Math.max(0, Math.round(cmd.durationSec * 1000)), MAX_WAIT_MS);
         if (ms > 0) return { waitMs: ms };
       }
@@ -744,11 +758,36 @@ export function advanceExecution(
   const audioEffects: AudioSideEffect[] = [];
 
   let guard = 0;
+  const positionedInBatch = new Set<string>();
 
   while (state.pc < script.commands.length && guard < MAX_EXECUTION_STEPS) {
     guard++;
     const cmd = script.commands[state.pc];
+
+    // If a slot was just placed at a starting position in this same tick, pause 1 frame
+    // before executing CHARA_MOVE so CSS transitions animate from the starting position.
+    if (
+      !options?.skipWaits &&
+      cmd.type === 'CHARA_MOVE' &&
+      !cmd.isReturn &&
+      positionedInBatch.has(cmd.code)
+    ) {
+      return {
+        state,
+        audioEffects,
+        waitMs: COMMIT_FRAME_WAIT_MS,
+        interactiveStop: false,
+      };
+    }
+
     const outcome = applySingleCommand(cmd, state, script, ctx, audioEffects);
+
+    if (
+      (cmd.type === 'CHARA_FADE_IN' && cmd.position) ||
+      cmd.type === 'CHARA_PUT'
+    ) {
+      positionedInBatch.add(cmd.code);
+    }
 
     if (outcome.jumpPc !== undefined) {
       state.pc = outcome.jumpPc;

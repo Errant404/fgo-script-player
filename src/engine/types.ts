@@ -271,6 +271,7 @@ export interface CharacterSlotState {
   flipX: boolean;
   rotation: number;
   transitionSec: number;
+  opacityTransitionSec: number;
   shakeNonce: number;
   specialEffect?: { name: string; durationSec: number; nonce: number };
   layerParent?: string;

@@ -99,7 +99,8 @@ export function CharacterSprite({
     Math.round(slot.depth * SLOT_Z_INDEX_DEPTH_STEP) +
     (isTalking ? SLOT_Z_INDEX_TALKING_BOOST : 0);
   const opacity = slot.visible ? slot.alpha : 0;
-  const transitionDuration = `${Math.max(0, Math.min(slot.transitionSec, MAX_TRANSITION_DURATION_SEC))}s`;
+  const moveDuration = `${Math.max(0, Math.min(slot.transitionSec, MAX_TRANSITION_DURATION_SEC))}s`;
+  const opacityDuration = `${Math.max(0, Math.min(slot.opacityTransitionSec, MAX_TRANSITION_DURATION_SEC))}s`;
 
   // Handle Equip (Craft Essence / CharaGraph)
   if (slot.assetType === 'equip') {
@@ -115,7 +116,7 @@ export function CharacterSprite({
           opacity,
           zIndex: zIndex + SLOT_Z_INDEX_EQUIP_OFFSET,
           transform: `scale(${slot.scale}) rotate(${slot.rotation}deg)`,
-          transition: `opacity ${transitionDuration} ease, left ${transitionDuration} ease, top ${transitionDuration} ease, transform ${transitionDuration} ease`,
+          transition: `opacity ${opacityDuration} ease, left ${moveDuration} ease, top ${moveDuration} ease, transform ${moveDuration} ease`,
           filter: filterCss,
         }}
       >
@@ -139,7 +140,7 @@ export function CharacterSprite({
           zIndex: Math.max(1, zIndex),
           transformOrigin: 'center bottom',
           transform: `scale(${slot.scale})`,
-          transition: `opacity ${transitionDuration} ease, left ${transitionDuration} ease, top ${transitionDuration} ease, transform ${transitionDuration} ease`,
+          transition: `opacity ${opacityDuration} ease, left ${moveDuration} ease, top ${moveDuration} ease, transform ${moveDuration} ease`,
           filter: filterCss,
           backgroundImage: `url("${cachedAssetUrl}")`,
           backgroundSize: 'cover',
@@ -160,7 +161,7 @@ export function CharacterSprite({
           opacity,
           zIndex: zIndex + SLOT_Z_INDEX_IMAGE_OFFSET,
           transform: `translate(-50%, -50%) scale(${slot.scale * (slot.flipX ? -1 : 1)}, ${slot.scale}) rotate(${slot.rotation}deg)`,
-          transition: `opacity ${transitionDuration} ease, left ${transitionDuration} ease, top ${transitionDuration} ease, transform ${transitionDuration} ease`,
+          transition: `opacity ${opacityDuration} ease, left ${moveDuration} ease, top ${moveDuration} ease, transform ${moveDuration} ease`,
           filter: filterCss,
         }}
       >
@@ -240,7 +241,7 @@ export function CharacterSprite({
         zIndex,
         transformOrigin: `center ${STAGE_CENTER_Y}px`,
         transform: `scale(${scaleX}, ${totalScale}) rotate(${slot.rotation}deg)`,
-        transition: `opacity ${transitionDuration} ease, left ${transitionDuration} ease, top ${transitionDuration} ease, transform ${transitionDuration} ease, filter ${FILTER_TRANSITION_SEC}s ease`,
+        transition: `opacity ${opacityDuration} ease, left ${moveDuration} ease, top ${moveDuration} ease, transform ${moveDuration} ease, filter ${FILTER_TRANSITION_SEC}s ease`,
         filter: filterCss,
       }}
     >
