@@ -172,14 +172,11 @@ class ResourceCacheManager {
     }
   }
 
-  async fetchJson<T>(url: string, options?: { persistent?: boolean }): Promise<T> {
+  async fetchJson<T>(url: string): Promise<T> {
     if (this.jsonMem.has(url)) {
       return this.jsonMem.get(url) as T;
     }
-    const res =
-      options?.persistent === false
-        ? await fetch(url)
-        : await this.fetchCachedResponse(url);
+    const res = await fetch(url);
     if (!res.ok) {
       throw new Error(`HTTP ${res.status} fetching ${url}`);
     }
