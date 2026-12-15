@@ -351,12 +351,12 @@ export function collectActiveStateAssets(
     items.push({ url: state.pictureFrameUrl, kind: 'image' });
   }
   for (const sub of Object.values(state.subCameras)) {
-    if (sub.visible && sub.maskUrl) {
+    if (sub.maskUrl) {
       items.push({ url: sub.maskUrl, kind: 'image' });
     }
   }
   for (const c of Object.values(state.characters)) {
-    if (!c.visible || !c.assetUrl) continue;
+    if ((!c.visible && !c.subCameraLayer) || !c.assetUrl) continue;
     items.push({ url: c.assetUrl, kind: 'image' });
     if (c.assetType === 'chara' && c.charaGraphId && c.charaGraphId > 0) {
       items.push({
