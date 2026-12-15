@@ -489,14 +489,6 @@ function parseBracketCommand(
           ? getImageAssetUrl(ctx.region, femaleImageName)
           : undefined,
         variant,
-        gap:
-          variant !== 'normal'
-            ? {
-                level: 'degraded',
-                name: cmd,
-                reason: 'Rendered as static image (no vertical/horizontal strip layout)',
-              }
-            : undefined,
       };
     }
 
@@ -578,21 +570,28 @@ function parseBracketCommand(
       };
 
     case 'charaFilter': {
-      const filter = params[2] ?? 'normal';
+      const rawFilter = (params[2] ?? 'normal').toLowerCase();
+      const filter = rawFilter === 'nnormal' ? 'normal' : rawFilter;
+      const supported =
+        filter === 'normal' ||
+        filter === 'silhouette' ||
+        filter === 'gray' ||
+        filter === 'inversion' ||
+        filter === 'invert' ||
+        filter === 'sepia';
       return {
         type: 'CHARA_FILTER',
         lineNumber,
         code: params[1] ?? '',
         filter,
         colorHex: params[3],
-        gap:
-          filter !== 'normal' && filter !== 'silhouette'
-            ? {
-                level: 'degraded',
-                name: `charaFilter:${filter}`,
-                reason: 'Only silhouette character filter is rendered',
-              }
-            : undefined,
+        gap: !supported
+          ? {
+              level: 'degraded',
+              name: `charaFilter:${filter}`,
+              reason: 'Unsupported character filter name',
+            }
+          : undefined,
       };
     }
 
@@ -972,11 +971,6 @@ function parseBracketCommand(
         assetUrl: getCharaFigureMergedUrl(ctx.region, params[1] ?? '0'),
         position: params[2] !== undefined ? parsePosition(params[2]) : { x: 0, y: 0 },
         face: parseInt(params[3] ?? '0', 10) || 0,
-        gap: {
-          level: 'degraded',
-          name: cmd,
-          reason: 'Rendered as semi-transparent sprite (no hologram frame/scanline shader)',
-        },
       };
     }
 
@@ -1175,19 +1169,26 @@ function parseBracketCommand(
       };
 
     case 'cameraFilter': {
-      const filter = params[1] ?? 'normal';
+      const filter = (params[1] ?? 'normal').toLowerCase();
+      const supported =
+        filter === 'normal' ||
+        filter === 'gray' ||
+        filter === 'inversion' ||
+        filter === 'invert' ||
+        filter === 'darkred' ||
+        filter === 'aberration' ||
+        filter === 'sepia';
       return {
         type: 'CAMERA_FILTER',
         lineNumber,
         filter,
-        gap:
-          filter !== 'normal' && filter !== 'gray'
-            ? {
-                level: 'degraded',
-                name: `cameraFilter:${filter}`,
-                reason: 'Only grayscale camera filter is rendered',
-              }
-            : undefined,
+        gap: !supported
+          ? {
+              level: 'degraded',
+              name: `cameraFilter:${filter}`,
+              reason: 'Unsupported camera filter name',
+            }
+          : undefined,
       };
     }
 

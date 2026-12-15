@@ -41,6 +41,24 @@ export const SLOT_Z_INDEX_IMAGE_OFFSET = 15;
 export const SLOT_CHILD_DEPTH_OFFSET = 0.1;
 
 export const DIMMED_CHARACTER_BRIGHTNESS = 0.62;
+
+export function resolveCameraFilterCss(filter: string): string | null {
+  switch (filter.toLowerCase()) {
+    case 'gray':
+      return 'grayscale(1)';
+    case 'inversion':
+    case 'invert':
+      return 'invert(1)';
+    case 'darkred':
+      return 'sepia(1) saturate(4) hue-rotate(-50deg) brightness(0.6)';
+    case 'aberration':
+      return 'drop-shadow(3px 0 0 rgba(255, 0, 0, 0.45)) drop-shadow(-3px 0 0 rgba(0, 255, 255, 0.45))';
+    case 'sepia':
+      return 'sepia(0.85)';
+    default:
+      return null;
+  }
+}
 export const FILTER_TRANSITION_SEC = 0.15;
 
 // Runtime execution limits

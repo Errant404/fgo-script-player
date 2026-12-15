@@ -3,6 +3,7 @@ import type { Region } from '../types/atlas';
 import type { StageState } from '../engine/types';
 import {
   getWipeClipPaths,
+  resolveCameraFilterCss,
   resolveEasing,
   SLOT_CHILD_DEPTH_OFFSET,
   STAGE_HEIGHT,
@@ -167,7 +168,8 @@ export function Stage({
   }, [cachedBgUrl, state.backgroundCrossFadeSec]);
 
   const cameraFilters: string[] = [];
-  if (state.cameraFilter === 'gray') cameraFilters.push('grayscale(1)');
+  const camFilterCss = resolveCameraFilterCss(state.cameraFilter);
+  if (camFilterCss) cameraFilters.push(camFilterCss);
   if (state.blurAmount > 0) cameraFilters.push(`blur(${state.blurAmount}px)`);
 
   const hasSepia = state.activeEffects.some((e) => e.includes('sepia'));

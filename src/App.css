@@ -146,6 +146,30 @@
   max-height: none;
 }
 
+.stage-slot-image.is-vertical-strip img {
+  width: 100%;
+  height: auto;
+}
+
+.stage-slot-image.is-horizontal-strip img {
+  height: 100%;
+  width: auto;
+}
+
+.chara-comm-scanlines {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    0deg,
+    rgba(120, 235, 255, 0.16) 0px,
+    rgba(120, 235, 255, 0.16) 2px,
+    transparent 2px,
+    transparent 5px
+  );
+  mix-blend-mode: screen;
+}
+
 .stage-picture-frame {
   position: absolute;
   left: 0;

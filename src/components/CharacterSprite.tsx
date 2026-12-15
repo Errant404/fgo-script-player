@@ -15,6 +15,7 @@ import {
   EQUIP_DISPLAY_WIDTH,
   FILTER_TRANSITION_SEC,
   getWipeClipPaths,
+  resolveCameraFilterCss,
   resolveEasing,
   SCENE_SET_CENTER_Y,
   SCENE_TEXTURE_HEIGHT,
@@ -25,6 +26,7 @@ import {
   SLOT_Z_INDEX_IMAGE_OFFSET,
   SLOT_Z_INDEX_TALKING_BOOST,
   STAGE_CENTER_Y,
+  STAGE_HEIGHT,
   startShakeAnimation,
 } from '../engine/constants';
 import { resourceCache } from '../services/cache';
@@ -257,11 +259,19 @@ export function CharacterSprite({
 
   if (!slot.assetUrl || !cachedAssetUrl) return null;
 
+  const isComm = slot.activeEffects.includes('communication');
   const filters: string[] = [];
   if (slot.filter === 'silhouette') {
     filters.push('brightness(0)');
-  } else if (dimmed) {
-    filters.push(`brightness(${DIMMED_CHARACTER_BRIGHTNESS})`);
+  } else {
+    const slotFilterCss = resolveCameraFilterCss(slot.filter);
+    if (slotFilterCss) filters.push(slotFilterCss);
+    if (dimmed) {
+      filters.push(`brightness(${DIMMED_CHARACTER_BRIGHTNESS})`);
+    }
+  }
+  if (isComm) {
+    filters.push('sepia(0.35) hue-rotate(145deg) saturate(1.75) brightness(1.06)');
   }
   if (cameraFilter === 'gray') {
     filters.push('grayscale(1)');
@@ -329,16 +339,20 @@ export function CharacterSprite({
 
   // Handle ImageSet / VerticalImageSet / HorizontalImageSet
   if (slot.assetType === 'image') {
+    const isVertical = slot.imageVariant === 'vertical';
+    const isHorizontal = slot.imageVariant === 'horizontal';
     return (
       <div
         ref={slotRootRef}
-        className="stage-slot stage-slot-image"
+        className={`stage-slot stage-slot-image ${isVertical ? 'is-vertical-strip' : ''} ${isHorizontal ? 'is-horizontal-strip' : ''}`}
         style={{
           left: stageWidth / 2 + slot.x,
-          top: STAGE_CENTER_Y - slot.y,
+          top: isVertical ? -slot.y : STAGE_CENTER_Y - slot.y,
+          width: isVertical ? stageWidth : undefined,
+          height: isHorizontal ? STAGE_HEIGHT : undefined,
           opacity,
           zIndex: zIndex + SLOT_Z_INDEX_IMAGE_OFFSET,
-          transform: `translate(-50%, -50%) scale(${slot.scale * (slot.flipX ? -1 : 1)}, ${slot.scale}) rotate(${slot.rotation}deg) rotateX(${slot.rotationX}deg)`,
+          transform: `${isVertical ? 'translateX(-50%)' : 'translate(-50%, -50%)'} scale(${slot.scale * (slot.flipX ? -1 : 1)}, ${slot.scale}) rotate(${slot.rotation}deg) rotateX(${slot.rotationX}deg)`,
           transition: `opacity ${opacityDuration} ease, left ${moveDuration} ${moveEasing}, top ${moveDuration} ${moveEasing}, transform ${moveDuration} ${moveEasing}`,
           filter: filterCss,
         }}
@@ -431,7 +445,7 @@ export function CharacterSprite({
   return (
     <div
       ref={slotRootRef}
-      className="stage-slot stage-slot-chara"
+      className={`stage-slot stage-slot-chara ${isComm ? 'stage-slot-comm' : ''}`}
       style={{
         left,
         top,
@@ -470,6 +484,7 @@ export function CharacterSprite({
       />
       {prevFaceNode}
       {faceNode}
+      {isComm && <div className="chara-comm-scanlines" />}
     </div>
   );
 }
