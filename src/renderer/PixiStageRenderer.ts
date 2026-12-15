@@ -592,20 +592,21 @@ export class PixiStageRenderer {
     let maskBoundsH = tex.height;
 
     if (slot.assetType === 'scene') {
-      // SceneSet: cover-scaled stageWidth x SCENE_TEXTURE_HEIGHT, centered around SCENE_SET_CENTER_Y (-200)
+      // SceneSet runs inside a CharaFigure slot whose transform pivot sits at
+      // (stageW / 2 + slot.x, STAGE_CENTER_Y - slot.y) while the 626px-tall
+      // background sprite is offset by SCENE_SET_CENTER_Y (-200) inside the slot,
+      // so charaScale scales both the sprite and the -200 offset together.
       zIndex = Math.max(1, zIndex);
       const coverScale = Math.max(stageW / tex.width, SCENE_TEXTURE_HEIGHT / tex.height);
       node.bodySprite.texture = tex;
       node.bodySprite.anchor.set(0.5, 0.5);
+      node.bodySprite.position.set(0, SCENE_SET_CENTER_Y);
       node.bodySprite.scale.set(coverScale);
       node.container.pivot.set(0, 0);
-      const centerX = originOffsetX + stageW / 2 + slot.x;
-      const centerY =
-        originOffsetY +
-        SCENE_VERTICAL_BLEED_OFFSET -
-        (slot.y - SCENE_SET_CENTER_Y) +
-        SCENE_TEXTURE_HEIGHT / 2;
-      node.container.position.set(centerX, centerY);
+      node.container.position.set(
+        originOffsetX + stageW / 2 + slot.x,
+        originOffsetY + STAGE_CENTER_Y - slot.y
+      );
       node.container.scale.set(slot.scale * flipSign, slot.scale * cosX);
       node.container.rotation = rotZRad;
       maskBoundsW = stageW;
@@ -807,7 +808,11 @@ export class PixiStageRenderer {
           slot.imageVariant !== 'horizontal');
       node.cutinMask.position.set(
         isCenteredAnchor ? -maskBoundsW / 2 : 0,
-        isCenteredAnchor ? -maskBoundsH / 2 : 0
+        slot.assetType === 'scene'
+          ? SCENE_SET_CENTER_Y - maskBoundsH / 2
+          : isCenteredAnchor
+            ? -maskBoundsH / 2
+            : 0
       );
       drawWipeShape(
         node.cutinMask,
