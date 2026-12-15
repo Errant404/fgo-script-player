@@ -866,7 +866,7 @@ export class PixiStageRenderer {
     for (const sub of Object.values(frame.subCameras)) {
       const slots = subSlotGroups.get(sub.id) ?? [];
       let node = this.subCameras.get(sub.id);
-      const desiredRtWidth = sub.maskUrl ? STAGE_WIDTH_STANDARD : stageW;
+      const desiredRtWidth = stageW;
 
       if (!node) {
         node = this.createSubCameraNode(sub.id, desiredRtWidth);
