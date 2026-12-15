@@ -113,6 +113,7 @@ function getOrCreateSlot(
       filter: 'normal',
       flipX: false,
       rotation: 0,
+      rotationX: 0,
       transitionSec: 0,
       opacityTransitionSec: 0,
       shakeNonce: 0,
@@ -169,6 +170,7 @@ function applySingleCommand(
         filter: 'normal',
         flipX: false,
         rotation: 0,
+        rotationX: 0,
         transitionSec: 0,
         opacityTransitionSec: 0,
         shakeNonce: 0,
@@ -209,6 +211,7 @@ function applySingleCommand(
         filter: 'normal',
         flipX: false,
         rotation: 0,
+        rotationX: 0,
         transitionSec: 0,
         opacityTransitionSec: 0,
         shakeNonce: 0,
@@ -235,6 +238,7 @@ function applySingleCommand(
         filter: 'normal',
         flipX: false,
         rotation: 0,
+        rotationX: 0,
         transitionSec: 0,
         opacityTransitionSec: 0,
         shakeNonce: 0,
@@ -260,6 +264,7 @@ function applySingleCommand(
         filter: 'normal',
         flipX: false,
         rotation: 0,
+        rotationX: 0,
         transitionSec: 0,
         opacityTransitionSec: 0,
         shakeNonce: 0,
@@ -339,11 +344,60 @@ function applySingleCommand(
 
     case 'CHARA_MOVE': {
       const slot = getOrCreateSlot(state.characters, cmd.code);
-      if (!cmd.isReturn) {
-        slot.x = applyFsOffset(cmd.position.x, cmd.fsOffset);
-        slot.y = cmd.position.y;
+      const targetX = applyFsOffset(cmd.position.x, cmd.fsOffset);
+      const targetY = cmd.position.y;
+      if (cmd.isReturn) {
+        slot.moveReturn = {
+          dx: targetX - slot.x,
+          dy: targetY - slot.y,
+          durationSec: cmd.durationSec,
+          easing: cmd.easing,
+          nonce: (slot.moveReturn?.nonce ?? 0) + 1,
+        };
+      } else {
+        slot.x = targetX;
+        slot.y = targetY;
+        slot.transitionSec = cmd.durationSec;
+        slot.moveEasing = cmd.easing;
       }
-      slot.transitionSec = cmd.durationSec;
+      return {};
+    }
+
+    case 'CHARA_LOOP_MOVE': {
+      const slot = getOrCreateSlot(state.characters, cmd.code);
+      if (cmd.stop) {
+        slot.loopMove = undefined;
+      } else {
+        slot.loopMove = {
+          dx1: cmd.dx1,
+          dy1: cmd.dy1,
+          dx2: cmd.dx2,
+          dy2: cmd.dy2,
+          dur1Sec: cmd.dur1Sec,
+          dur2Sec: cmd.dur2Sec,
+          loops: cmd.loops,
+          easing: cmd.easing,
+          nonce: (slot.loopMove?.nonce ?? 0) + 1,
+        };
+      }
+      return {};
+    }
+
+    case 'CHARA_FADE_LOOP': {
+      const slot = getOrCreateSlot(state.characters, cmd.code);
+      if (cmd.stop) {
+        slot.fadeLoop = undefined;
+      } else {
+        slot.visible = true;
+        slot.fadeLoop = {
+          alpha1: cmd.alpha1,
+          alpha2: cmd.alpha2,
+          dur1Sec: cmd.dur1Sec,
+          dur2Sec: cmd.dur2Sec,
+          loops: cmd.loops,
+          nonce: (slot.fadeLoop?.nonce ?? 0) + 1,
+        };
+      }
       return {};
     }
 
@@ -359,6 +413,7 @@ function applySingleCommand(
       const slot = getOrCreateSlot(state.characters, cmd.code);
       slot.scale = cmd.scale;
       if (cmd.durationSec !== undefined) slot.transitionSec = cmd.durationSec;
+      slot.moveEasing = cmd.easing;
       return {};
     }
 
@@ -376,7 +431,14 @@ function applySingleCommand(
 
     case 'CHARA_ROLL': {
       const slot = getOrCreateSlot(state.characters, cmd.code);
-      slot.rotation = cmd.angle;
+      if (cmd.resetAll) {
+        slot.rotation = 0;
+        slot.rotationX = 0;
+      } else if (cmd.axis === 'x') {
+        slot.rotationX = cmd.angle;
+      } else {
+        slot.rotation = cmd.angle;
+      }
       slot.transitionSec = cmd.durationSec;
       return {};
     }
@@ -431,6 +493,7 @@ function applySingleCommand(
           filter: 'normal',
           flipX: false,
           rotation: 0,
+          rotationX: 0,
           transitionSec: COMM_CHARA_TRANSITION_SEC,
           opacityTransitionSec: COMM_CHARA_TRANSITION_SEC,
           shakeNonce: 0,
@@ -532,11 +595,12 @@ function applySingleCommand(
         y: cmd.y,
         scale: cmd.scale || 1,
         durationSec: cmd.durationSec,
+        easing: cmd.easing,
       };
       return {};
 
     case 'CAMERA_HOME':
-      state.camera = { x: 0, y: 0, scale: 1, durationSec: cmd.durationSec };
+      state.camera = { x: 0, y: 0, scale: 1, durationSec: cmd.durationSec, easing: undefined };
       return {};
 
     case 'CAMERA_FILTER':

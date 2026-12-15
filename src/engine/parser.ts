@@ -650,22 +650,38 @@ function parseBracketCommand(
       };
 
     case 'charaFadeTime':
-    case 'charaFadeTimeLoop':
-    case 'charaFadeTimeLoopStop':
       return {
         type: 'CHARA_FADE_TIME',
         lineNumber,
         code: params[1] ?? '',
         durationSec: parseNum(params[2]),
-        alpha: cmd === 'charaFadeTimeLoopStop' ? 1 : parseNum(params[3], 1),
-        gap:
-          cmd !== 'charaFadeTime'
-            ? {
-                level: 'degraded',
-                name: cmd,
-                reason: 'Sets static opacity (no looping alpha pulse)',
-              }
-            : undefined,
+        alpha: parseNum(params[3], 1),
+      };
+
+    case 'charaFadeTimeLoop':
+      // [charaFadeTimeLoop <code> <loops> <dur1> <alpha1> <dur2> <alpha2> <endMode>]
+      return {
+        type: 'CHARA_FADE_LOOP',
+        lineNumber,
+        code: params[1] ?? '',
+        loops: parseInt(params[2] ?? '0', 10) || 0,
+        dur1Sec: parseNum(params[3]),
+        alpha1: parseNum(params[4], 1),
+        dur2Sec: parseNum(params[5]),
+        alpha2: parseNum(params[6], 1),
+      };
+
+    case 'charaFadeTimeLoopStop':
+      return {
+        type: 'CHARA_FADE_LOOP',
+        lineNumber,
+        code: params[1] ?? '',
+        loops: 0,
+        dur1Sec: 0,
+        alpha1: 1,
+        dur2Sec: 0,
+        alpha2: 1,
+        stop: true,
       };
 
     case 'charaMove':
@@ -695,6 +711,7 @@ function parseBracketCommand(
         code: params[1] ?? '',
         position: parsePosition(params[2]),
         durationSec: parseNum(params[3]),
+        easing: cmd.includes('Ease') ? params[4] : undefined,
         fsOffset:
           cmd.includes('FSL') || cmd.includes('SideL')
             ? 'left'
@@ -702,19 +719,6 @@ function parseBracketCommand(
               ? 'right'
               : undefined,
         isReturn: cmd.includes('Return'),
-        gap: cmd.includes('Return')
-          ? {
-              level: 'degraded',
-              name: cmd,
-              reason: 'No bounce-back animation (keeps original position)',
-            }
-          : cmd.includes('Ease')
-            ? {
-                level: 'degraded',
-                name: cmd,
-                reason: 'Uses generic CSS ease (ignores custom Unity easing curve)',
-              }
-            : undefined,
       };
 
     case 'charaPut':
@@ -746,14 +750,7 @@ function parseBracketCommand(
         code: params[1] ?? '',
         scale: parseNum(params[2], 1),
         durationSec: cmd === 'charaScale' ? 0 : parseNum(params[3]),
-        gap:
-          cmd === 'charaMoveScaleEase'
-            ? {
-                level: 'degraded',
-                name: cmd,
-                reason: 'Uses generic CSS ease (ignores custom Unity easing curve)',
-              }
-            : undefined,
+        easing: cmd === 'charaMoveScaleEase' ? params[4] : undefined,
       };
 
     case 'charaDepth':
@@ -799,14 +796,7 @@ function parseBracketCommand(
         code: params[1] ?? '',
         angle,
         durationSec: parseNum(params[4]),
-        gap:
-          axis === 'x'
-            ? {
-                level: 'degraded',
-                name: 'charaRollAxis:x',
-                reason: 'Mapped to 2D Z-rotation (no 3D X-axis flip)',
-              }
-            : undefined,
+        axis: axis === 'x' ? 'x' : 'z',
       };
     }
 
@@ -820,17 +810,7 @@ function parseBracketCommand(
         code: params[1] ?? '',
         angle: cmd === 'charaRollAxisLoopStop' ? 0 : parseNum(params[2]),
         durationSec: parseNum(params[3]),
-        gap:
-          cmd === 'charaRollMoveEx' || cmd === 'charaRollAxisLoopStop'
-            ? {
-                level: 'degraded',
-                name: cmd,
-                reason:
-                  cmd === 'charaRollMoveEx'
-                    ? 'Ignores pivot/easing parameters in extended roll'
-                    : 'Resets rotation to 0 (no continuous axis loop)',
-              }
-            : undefined,
+        resetAll: cmd === 'charaRollAxisLoopStop',
       };
 
     case 'charaAttack':
@@ -839,20 +819,48 @@ function parseBracketCommand(
         type: 'CHARA_MOVE',
         lineNumber,
         code: params[1] ?? '',
+        easing: params[2],
         position: parsePosition(params[3]),
         durationSec: parseNum(params[4]),
-        gap: {
-          level: 'degraded',
-          name: cmd,
-          reason: 'Uses generic CSS ease (ignores custom Unity easing curve)',
-        },
+      };
+
+    case 'charaRelativeLoopMove':
+    case 'charaRelativeLoopMoveEase': {
+      // [charaRelativeLoopMove <code> <loops> <dx1,dy1> <dx2,dy2> <dur1> <dur2> <wait> [easing]]
+      const p1 = parsePosition(params[3]);
+      const p2 = parsePosition(params[4]);
+      return {
+        type: 'CHARA_LOOP_MOVE',
+        lineNumber,
+        code: params[1] ?? '',
+        loops: parseInt(params[2] ?? '0', 10) || 0,
+        dx1: p1.x,
+        dy1: p1.y,
+        dx2: p2.x,
+        dy2: p2.y,
+        dur1Sec: parseNum(params[5]),
+        dur2Sec: parseNum(params[6]),
+        easing: cmd === 'charaRelativeLoopMoveEase' ? params[8] ?? params[7] : undefined,
+      };
+    }
+
+    case 'charaRelativeLoopMoveStop':
+      return {
+        type: 'CHARA_LOOP_MOVE',
+        lineNumber,
+        code: params[1] ?? '',
+        loops: 0,
+        dx1: 0,
+        dy1: 0,
+        dx2: 0,
+        dy2: 0,
+        dur1Sec: 0,
+        dur2Sec: 0,
+        stop: true,
       };
 
     case 'charaShake':
     case 'charaShakeStop':
-    case 'charaRelativeLoopMove':
-    case 'charaRelativeLoopMoveEase':
-    case 'charaRelativeLoopMoveStop':
       return {
         type: 'CHARA_SHAKE',
         lineNumber,
@@ -860,13 +868,8 @@ function parseBracketCommand(
         power: parseNum(params[2]),
         durationSec: parseNum(params[5] ?? params[4]),
         stop: cmd.endsWith('Stop'),
-        gap: cmd.startsWith('charaRelativeLoopMove')
-          ? {
-              level: 'degraded',
-              name: cmd,
-              reason: 'Fallback to shake (no relative loop movement)',
-            }
-          : cmd === 'charaShakeStop'
+        gap:
+          cmd === 'charaShakeStop'
             ? {
                 level: 'unimplemented',
                 name: cmd,
@@ -1186,12 +1189,8 @@ function parseBracketCommand(
         x: pos.x,
         y: pos.y,
         durationSec: parseNum(params[2]),
+        easing: params[3],
         scale: parseNum(params[4], 1),
-        gap: {
-          level: 'degraded',
-          name: cmd,
-          reason: 'Uses generic CSS ease (ignores custom Unity easing curve)',
-        },
       };
     }
 

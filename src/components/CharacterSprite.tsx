@@ -14,6 +14,7 @@ import {
   EQUIP_DEFAULT_TOP,
   EQUIP_DISPLAY_WIDTH,
   FILTER_TRANSITION_SEC,
+  resolveEasing,
   SCENE_SET_CENTER_Y,
   SCENE_TEXTURE_HEIGHT,
   SCENE_VERTICAL_BLEED_OFFSET,
@@ -81,12 +82,83 @@ export function CharacterSprite({
   const cachedAssetUrl = useCachedAssetUrl(slot.assetUrl);
 
   // Cross-fade tracking for charaChange / charaCrossFade and charaFaceFade
+  const slotRootRef = useRef<HTMLDivElement | null>(null);
   const bodyLayerRef = useRef<HTMLDivElement | null>(null);
   const faceLayerRef = useRef<HTMLDivElement | null>(null);
   const lastAssetRef = useRef<string | null>(null);
   const lastFaceRef = useRef<number>(slot.face);
   const [prevAssetUrl, setPrevAssetUrl] = useState<string | null>(null);
   const [prevFace, setPrevFace] = useState<number | null>(null);
+
+  // WAAPI bounce-back for charaMoveReturn* (keyed strictly on nonce so cloneStageState doesn't replay)
+  const moveReturnNonce = slot.moveReturn?.nonce ?? 0;
+  const moveReturnRef = useRef(slot.moveReturn);
+  moveReturnRef.current = slot.moveReturn;
+  useEffect(() => {
+    const mr = moveReturnRef.current;
+    const el = slotRootRef.current;
+    if (!moveReturnNonce || !mr || !el || typeof el.animate !== 'function') return;
+    const durMs = Math.max(100, Math.round(mr.durationSec * 2000));
+    const anim = el.animate(
+      [
+        { translate: '0px 0px' },
+        { translate: `${mr.dx}px ${-mr.dy}px` },
+        { translate: '0px 0px' },
+      ],
+      { duration: durMs, easing: resolveEasing(mr.easing) }
+    );
+    return () => anim.cancel();
+  }, [moveReturnNonce]);
+
+  // WAAPI relative loop move for charaRelativeLoopMove*
+  const loopMoveNonce = slot.loopMove?.nonce ?? 0;
+  const loopMoveRef = useRef(slot.loopMove);
+  loopMoveRef.current = slot.loopMove;
+  useEffect(() => {
+    const lm = loopMoveRef.current;
+    const el = slotRootRef.current;
+    if (!loopMoveNonce || !lm || !el || typeof el.animate !== 'function') return;
+    const durMs = Math.max(80, Math.round((lm.dur1Sec + lm.dur2Sec) * 1000));
+    const offset = lm.dur1Sec + lm.dur2Sec > 0 ? lm.dur1Sec / (lm.dur1Sec + lm.dur2Sec) : 0.5;
+    const anim = el.animate(
+      [
+        { translate: '0px 0px', offset: 0 },
+        { translate: `${lm.dx1}px ${-lm.dy1}px`, offset },
+        { translate: `${lm.dx2}px ${-lm.dy2}px`, offset: 1 },
+      ],
+      {
+        duration: durMs,
+        iterations: lm.loops > 0 ? lm.loops : Infinity,
+        easing: resolveEasing(lm.easing),
+      }
+    );
+    return () => anim.cancel();
+  }, [loopMoveNonce]);
+
+  // WAAPI opacity loop for charaFadeTimeLoop
+  const fadeLoopNonce = slot.fadeLoop?.nonce ?? 0;
+  const fadeLoopRef = useRef(slot.fadeLoop);
+  fadeLoopRef.current = slot.fadeLoop;
+  useEffect(() => {
+    const fl = fadeLoopRef.current;
+    const el = slotRootRef.current;
+    if (!fadeLoopNonce || !fl || !el || typeof el.animate !== 'function') return;
+    const durMs = Math.max(100, Math.round((fl.dur1Sec + fl.dur2Sec) * 1000));
+    const offset = fl.dur1Sec + fl.dur2Sec > 0 ? fl.dur1Sec / (fl.dur1Sec + fl.dur2Sec) : 0.5;
+    const anim = el.animate(
+      [
+        { opacity: slot.alpha, offset: 0 },
+        { opacity: fl.alpha1, offset },
+        { opacity: fl.alpha2, offset: 1 },
+      ],
+      {
+        duration: durMs,
+        iterations: fl.loops > 0 ? fl.loops : Infinity,
+        easing: 'ease-in-out',
+      }
+    );
+    return () => anim.cancel();
+  }, [fadeLoopNonce, slot.alpha]);
 
   useEffect(() => {
     const prev = lastAssetRef.current;
@@ -163,6 +235,7 @@ export function CharacterSprite({
     (isTalking ? SLOT_Z_INDEX_TALKING_BOOST : 0);
   const opacity = slot.visible ? slot.alpha : 0;
   const moveDuration = `${Math.max(0, slot.transitionSec)}s`;
+  const moveEasing = resolveEasing(slot.moveEasing);
   const opacityDuration = `${Math.max(0, slot.opacityTransitionSec)}s`;
 
   // Handle Equip (Craft Essence / CharaGraph)
@@ -171,6 +244,7 @@ export function CharacterSprite({
     const top = EQUIP_DEFAULT_TOP - slot.y;
     return (
       <div
+        ref={slotRootRef}
         className="stage-slot stage-slot-equip"
         style={{
           left,
@@ -178,8 +252,8 @@ export function CharacterSprite({
           width: EQUIP_DISPLAY_WIDTH,
           opacity,
           zIndex: zIndex + SLOT_Z_INDEX_EQUIP_OFFSET,
-          transform: `scale(${slot.scale}) rotate(${slot.rotation}deg)`,
-          transition: `opacity ${opacityDuration} ease, left ${moveDuration} ease, top ${moveDuration} ease, transform ${moveDuration} ease`,
+          transform: `scale(${slot.scale}) rotate(${slot.rotation}deg) rotateX(${slot.rotationX}deg)`,
+          transition: `opacity ${opacityDuration} ease, left ${moveDuration} ${moveEasing}, top ${moveDuration} ${moveEasing}, transform ${moveDuration} ${moveEasing}`,
           filter: filterCss,
         }}
       >
@@ -193,6 +267,7 @@ export function CharacterSprite({
     const top = SCENE_VERTICAL_BLEED_OFFSET - (slot.y - SCENE_SET_CENTER_Y);
     return (
       <div
+        ref={slotRootRef}
         className="stage-slot stage-slot-scene"
         style={{
           left: slot.x,
@@ -203,7 +278,7 @@ export function CharacterSprite({
           zIndex: Math.max(1, zIndex),
           transformOrigin: 'center center',
           transform: `scale(${slot.scale})`,
-          transition: `opacity ${opacityDuration} ease, left ${moveDuration} ease, top ${moveDuration} ease, transform ${moveDuration} ease`,
+          transition: `opacity ${opacityDuration} ease, left ${moveDuration} ${moveEasing}, top ${moveDuration} ${moveEasing}, transform ${moveDuration} ${moveEasing}`,
           filter: filterCss,
           backgroundImage: `url("${cachedAssetUrl}")`,
           backgroundSize: 'cover',
@@ -217,14 +292,15 @@ export function CharacterSprite({
   if (slot.assetType === 'image') {
     return (
       <div
+        ref={slotRootRef}
         className="stage-slot stage-slot-image"
         style={{
           left: stageWidth / 2 + slot.x,
           top: STAGE_CENTER_Y - slot.y,
           opacity,
           zIndex: zIndex + SLOT_Z_INDEX_IMAGE_OFFSET,
-          transform: `translate(-50%, -50%) scale(${slot.scale * (slot.flipX ? -1 : 1)}, ${slot.scale}) rotate(${slot.rotation}deg)`,
-          transition: `opacity ${opacityDuration} ease, left ${moveDuration} ease, top ${moveDuration} ease, transform ${moveDuration} ease`,
+          transform: `translate(-50%, -50%) scale(${slot.scale * (slot.flipX ? -1 : 1)}, ${slot.scale}) rotate(${slot.rotation}deg) rotateX(${slot.rotationX}deg)`,
+          transition: `opacity ${opacityDuration} ease, left ${moveDuration} ${moveEasing}, top ${moveDuration} ${moveEasing}, transform ${moveDuration} ${moveEasing}`,
           filter: filterCss,
         }}
       >
@@ -315,6 +391,7 @@ export function CharacterSprite({
 
   return (
     <div
+      ref={slotRootRef}
       key={slot.shakeNonce > 0 ? `${slot.code}-shake-${slot.shakeNonce}` : slot.code}
       className={`stage-slot stage-slot-chara ${slot.shakeNonce > 0 ? 'anim-shake' : ''}`}
       style={{
@@ -324,9 +401,9 @@ export function CharacterSprite({
         height: bodyClipHeight,
         opacity,
         zIndex,
-        transformOrigin: 'center top',
-        transform: `scale(${scaleX}, ${totalScale}) rotate(${slot.rotation}deg)`,
-        transition: `opacity ${opacityDuration} ease, left ${moveDuration} ease, top ${moveDuration} ease, transform ${moveDuration} ease, filter ${FILTER_TRANSITION_SEC}s ease`,
+        transformOrigin: slot.rotationX ? `center ${STAGE_CENTER_Y}px` : 'center top',
+        transform: `scale(${scaleX}, ${totalScale}) rotate(${slot.rotation}deg) rotateX(${slot.rotationX}deg)`,
+        transition: `opacity ${opacityDuration} ease, left ${moveDuration} ${moveEasing}, top ${moveDuration} ${moveEasing}, transform ${moveDuration} ${moveEasing}, filter ${FILTER_TRANSITION_SEC}s ease`,
         filter: filterCss,
       }}
     >

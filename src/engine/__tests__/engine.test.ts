@@ -121,7 +121,7 @@ describe('FGO Script Engine Regression Tests', () => {
     expect(t1.waitMs).toBe(400);
 
     const t2 = advanceExecution(parsed, t1.state, maleCtx);
-    expect(t2.state.camera).toEqual({ x: -100, y: -30, scale: 1.4, durationSec: 1.5 });
+    expect(t2.state.camera).toEqual({ x: -100, y: -30, scale: 1.4, durationSec: 1.5, easing: 'easeOutQuad' });
   });
 
   it('isolates charaLayer sub-camera slots and clears subCameraLayer on normal', () => {
@@ -189,8 +189,6 @@ back on main camera
     expect(gaps).toEqual([
       ['degraded', 'bScene'],
       ['degraded', 'verticalImageSet'],
-      ['degraded', 'charaFadeTimeLoop'],
-      ['degraded', 'charaAttack'],
       ['unimplemented', 'cameraRoll'],
       ['degraded', 'messageShake'],
       ['degraded', 'jingle'],
@@ -203,8 +201,6 @@ back on main camera
       ['unimplemented', 'charaEffect'],
       ['unimplemented', 'spriteMaskSet'],
       ['degraded', 'wipeFilter'],
-      ['degraded', 'charaMoveReturn'],
-      ['degraded', 'charaRelativeLoopMove'],
       ['degraded', 'charaSpecialEffect'],
       ['degraded', 'cameraFilter:summon'],
       ['unparsed', 'unknownBrandNewCmd'],

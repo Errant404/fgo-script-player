@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Region } from '../types/atlas';
 import type { StageState } from '../engine/types';
 import {
+  resolveEasing,
   SLOT_CHILD_DEPTH_OFFSET,
   STAGE_HEIGHT,
   STAGE_WIDTH_FULLSCREEN,
@@ -144,7 +145,7 @@ export function Stage({
             width: logicalWidth,
             height: STAGE_HEIGHT,
             transform: `translate(${-state.camera.x}px, ${state.camera.y}px) scale(${state.camera.scale})`,
-            transition: `transform ${state.camera.durationSec}s ease, filter ${state.blurTransitionSec}s ease`,
+            transition: `transform ${state.camera.durationSec}s ${resolveEasing(state.camera.easing)}, filter ${state.blurTransitionSec}s ease`,
             filter: cameraFilters.length > 0 ? cameraFilters.join(' ') : 'none',
           }}
         >
