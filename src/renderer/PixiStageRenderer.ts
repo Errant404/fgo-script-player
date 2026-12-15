@@ -234,7 +234,7 @@ export class PixiStageRenderer {
 
     this.mainCameraContainer.addChild(this.bgContainer, this.mainSlotsContainer);
 
-    this.pictureFrameSprite.anchor.set(0.5, 0.5);
+    this.pictureFrameSprite.anchor.set(0.5, 0);
 
     this.rootContainer.addChild(
       this.mainCameraContainer,
@@ -364,14 +364,14 @@ export class PixiStageRenderer {
     // 7. Render sub-cameras into offscreen RenderTextures and composite on stage
     this.updateSubCameras(frame, subSlotGroups, stageW);
 
-    // 8. Picture frame overlay
+    // 8. Picture frame overlay (FGO pictureFrame textures are 1024x1024 atlases packed at top)
     const pfTex = this.textureStore.getTexture(frame.pictureFrameUrl);
     if (pfTex) {
       this.pictureFrameSprite.visible = true;
       this.pictureFrameSprite.texture = pfTex;
-      const scale = Math.max(stageW / pfTex.width, STAGE_HEIGHT / pfTex.height);
+      const scale = stageW / pfTex.width;
       this.pictureFrameSprite.scale.set(scale);
-      this.pictureFrameSprite.position.set(stageW / 2, STAGE_CENTER_Y);
+      this.pictureFrameSprite.position.set(stageW / 2, SCENE_VERTICAL_BLEED_OFFSET);
     } else {
       this.pictureFrameSprite.visible = false;
     }
