@@ -43,6 +43,7 @@ class ResourceCacheManager {
   };
 
   private emitStats() {
+    this.stats.queued = this.preloadQueue.length + this.inflightPreloads.size;
     const snapshot = { ...this.stats };
     for (const listener of this.listeners) {
       listener(snapshot);
@@ -239,7 +240,6 @@ class ResourceCacheManager {
 
   resetPreloadQueue() {
     this.preloadQueue = [];
-    this.stats.queued = 0;
     this.emitStats();
   }
 
@@ -250,7 +250,13 @@ class ResourceCacheManager {
     const toAdd: Array<{ url: string; kind: 'image' | 'audio' }> = [];
     for (const item of items) {
       if (!item.url) continue;
-      if (this.preloadedUrls.has(item.url) || this.failedUrls.has(item.url)) continue;
+      if (
+        this.preloadedUrls.has(item.url) ||
+        this.failedUrls.has(item.url) ||
+        this.inflightPreloads.has(item.url)
+      ) {
+        continue;
+      }
       if (this.preloadQueue.some((q) => q.url === item.url)) continue;
       if (toAdd.some((q) => q.url === item.url)) continue;
       toAdd.push(item);
@@ -261,7 +267,6 @@ class ResourceCacheManager {
       } else {
         this.preloadQueue.push(...toAdd);
       }
-      this.stats.queued += toAdd.length;
       this.emitStats();
       this.drainQueue();
     }
@@ -367,12 +372,12 @@ class ResourceCacheManager {
         this.stats.failed++;
       } finally {
         this.inflightPreloads.delete(item.url);
-        this.stats.queued = Math.max(0, this.stats.queued - 1);
         this.emitStats();
       }
     })();
 
     this.inflightPreloads.set(item.url, promise);
+    this.emitStats();
     return promise;
   }
 
@@ -386,6 +391,9 @@ class ResourceCacheManager {
       if (!item.url || seen.has(item.url)) continue;
       seen.add(item.url);
       if (this.preloadedUrls.has(item.url) || this.failedUrls.has(item.url)) continue;
+      // Remove from background queue if already queued so it isn't double-counted
+      const qIdx = this.preloadQueue.findIndex((q) => q.url === item.url);
+      if (qIdx !== -1) this.preloadQueue.splice(qIdx, 1);
       const inflight = this.inflightPreloads.get(item.url);
       if (inflight) {
         waits.push(inflight);
@@ -394,8 +402,6 @@ class ResourceCacheManager {
       }
     }
     if (newItems.length > 0) {
-      this.stats.queued += newItems.length;
-      this.emitStats();
       for (const item of newItems) {
         waits.push(this.preloadSingle(item));
       }
