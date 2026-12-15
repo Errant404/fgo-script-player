@@ -1014,7 +1014,8 @@ export class PixiStageRenderer {
           dispW,
           dispH,
           sub.edgeWidth,
-          sub.edgeColor
+          sub.edgeColor,
+          sub.alpha
         );
         filters.push(node.maskFilterHandle.filter);
       } else {

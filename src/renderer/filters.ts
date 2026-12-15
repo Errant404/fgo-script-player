@@ -163,6 +163,7 @@ uniform vec4 uOutputFrame;
 uniform vec4 uSpriteRect;
 uniform vec4 uEdgeColor;
 uniform float uEdgeWidth;
+uniform float uAlpha;
 
 void main(void) {
   // Exact stage-space pixel coordinate -> unclipped [0, 1] sprite UV
@@ -202,7 +203,7 @@ void main(void) {
       float ea = uEdgeColor.a * edgeFactor;
       vec3 srcStraight = src.a > 0.001 ? (src.rgb / src.a) : vec3(0.0);
       vec3 blended = mix(srcStraight, uEdgeColor.rgb, ea);
-      float outA = max(src.a, ea) * maskAlpha;
+      float outA = max(src.a, ea * uAlpha) * maskAlpha;
       finalColor = vec4(blended * outA, outA);
       return;
     }
@@ -221,7 +222,8 @@ export interface SubCameraMaskFilterHandle {
     spriteWidth: number,
     spriteHeight: number,
     edgeWidth: number,
-    edgeColor: string
+    edgeColor: string,
+    alpha: number
   ) => void;
 }
 
@@ -242,6 +244,7 @@ export function createSubCameraMaskEdgeFilter(
         uSpriteRect: { value: new Float32Array([0, 0, 1024, 1024]), type: 'vec4<f32>' },
         uEdgeColor: { value: rgba, type: 'vec4<f32>' },
         uEdgeWidth: { value: edgeWidth, type: 'f32' },
+        uAlpha: { value: 1, type: 'f32' },
       },
     },
   });
@@ -255,7 +258,8 @@ export function createSubCameraMaskEdgeFilter(
       spriteWidth: number,
       spriteHeight: number,
       nextEdgeWidth: number,
-      nextEdgeColor: string
+      nextEdgeColor: string,
+      nextAlpha: number
     ) {
       filter.resources.uMaskTexture = nextMask.source;
       const uniforms = filter.resources.maskUniforms.uniforms;
@@ -269,6 +273,7 @@ export function createSubCameraMaskEdgeFilter(
       uniforms.uEdgeColor[2] = b;
       uniforms.uEdgeColor[3] = a;
       uniforms.uEdgeWidth = nextEdgeWidth;
+      uniforms.uAlpha = Math.max(0, Math.min(1, nextAlpha));
     },
   };
 }
