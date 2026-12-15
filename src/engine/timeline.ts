@@ -480,30 +480,42 @@ export class StageTimeline {
       this.lastWipeNonce = 0;
     } else if (instant || state.wipeOverlay.nonce !== this.lastWipeNonce) {
       this.lastWipeNonce = state.wipeOverlay.nonce;
-      const durMs = Math.max(0, Math.round(state.wipeOverlay.durationSec * 1000));
-      if (instant || durMs === 0) {
-        this.wipe =
-          state.wipeOverlay.direction === 'out'
-            ? {
-                nonce: state.wipeOverlay.nonce,
-                direction: 'out',
-                style: state.wipeOverlay.style,
-                color: state.wipeOverlay.color,
-                durationMs: 0,
-                elapsedMs: 0,
-                progress: 1,
-              }
-            : null;
-      } else {
+      if (state.wipeOverlay.staticProgress !== undefined) {
         this.wipe = {
           nonce: state.wipeOverlay.nonce,
-          direction: state.wipeOverlay.direction,
+          direction: 'out',
           style: state.wipeOverlay.style,
           color: state.wipeOverlay.color,
-          durationMs: durMs,
+          durationMs: 0,
           elapsedMs: 0,
-          progress: 0,
+          progress: state.wipeOverlay.staticProgress,
         };
+      } else {
+        const durMs = Math.max(0, Math.round(state.wipeOverlay.durationSec * 1000));
+        if (instant || durMs === 0) {
+          this.wipe =
+            state.wipeOverlay.direction === 'out'
+              ? {
+                  nonce: state.wipeOverlay.nonce,
+                  direction: 'out',
+                  style: state.wipeOverlay.style,
+                  color: state.wipeOverlay.color,
+                  durationMs: 0,
+                  elapsedMs: 0,
+                  progress: 1,
+                }
+              : null;
+        } else {
+          this.wipe = {
+            nonce: state.wipeOverlay.nonce,
+            direction: state.wipeOverlay.direction,
+            style: state.wipeOverlay.style,
+            color: state.wipeOverlay.color,
+            durationMs: durMs,
+            elapsedMs: 0,
+            progress: 0,
+          };
+        }
       }
     }
 

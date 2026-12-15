@@ -100,9 +100,40 @@ function drawWipeShape(
   // Circle / iris wipe
   if (s.includes('circle')) {
     const maxR = Math.hypot(width / 2, height / 2) * 1.05;
-    const r = mode === 'cover' || mode === 'reveal' ? maxR * p : maxR * (1 - p);
-    if (r > 0.5) {
-      g.circle(width / 2, height / 2, r).fill(fillColor);
+    if (mode === 'reveal' || mode === 'hide') {
+      // Slot cut-in mask: filled circle = visible region
+      const r = mode === 'reveal' ? maxR * p : maxR * (1 - p);
+      if (r > 0.5) {
+        g.circle(width / 2, height / 2, r).fill(fillColor);
+      }
+      return;
+    }
+    if (s.includes('circleout')) {
+      // Reverse iris: black disc expands from center (cover) or shrinks to center (uncover)
+      const r = mode === 'cover' ? maxR * p : maxR * (1 - p);
+      if (r > 0.5) {
+        g.circle(width / 2, height / 2, r).fill(fillColor);
+      }
+      return;
+    }
+    // Standard circleIn iris: black outside, circular window open in center
+    const openR = mode === 'cover' ? maxR * (1 - p) : maxR * p;
+    if (openR < maxR - 0.5) {
+      g.rect(0, 0, width, height).fill(fillColor);
+      if (openR > 0.5) {
+        g.circle(width / 2, height / 2, openR).cut();
+      }
+    }
+    return;
+  }
+
+  // Cinema letterbox bars (e.g. [wipeFilter cinema 0.5 0])
+  if (s.includes('cinema')) {
+    const closedFrac = mode === 'cover' || mode === 'hide' ? p : 1 - p;
+    const barH = height * 0.25 * closedFrac;
+    if (barH > 0.5) {
+      g.rect(0, 0, width, barH).fill(fillColor);
+      g.rect(0, height - barH, width, barH).fill(fillColor);
     }
     return;
   }

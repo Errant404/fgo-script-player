@@ -227,7 +227,15 @@ export type ScriptCommandPayload =
   | { type: 'CHARA_CUT_IN'; lineNumber: number; code: string; effect: string; durationSec: number; pause: boolean }
   | { type: 'CHARA_EFFECT'; lineNumber: number; code: string; effect: string; stop?: boolean }
   | { type: 'FADE'; lineNumber: number; direction: 'in' | 'out'; color: string; durationSec: number }
-  | { type: 'WIPE'; lineNumber: number; direction: 'in' | 'out'; style: string; color?: string; durationSec: number }
+  | {
+      type: 'WIPE';
+      lineNumber: number;
+      direction: 'in' | 'out' | 'off';
+      style: string;
+      color?: string;
+      durationSec: number;
+      staticProgress?: number;
+    }
   | {
       type: 'FLASH';
       lineNumber: number;
@@ -353,6 +361,7 @@ export interface WipeState {
   style: string;
   color: string;
   durationSec: number;
+  staticProgress?: number;
   nonce: number;
 }
 

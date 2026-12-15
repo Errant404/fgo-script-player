@@ -55,7 +55,7 @@ export const overlayCommandGroups: CommandGroup[] = [
     }),
   },
   {
-    names: ['wipeout', 'wipeFilter'],
+    names: ['wipeout'],
     parse: (_cmd, params, _raw, lineNumber) => ({
       type: 'WIPE',
       lineNumber,
@@ -66,7 +66,19 @@ export const overlayCommandGroups: CommandGroup[] = [
     }),
   },
   {
-    names: ['wipein', 'wipeOff'],
+    names: ['wipeFilter'],
+    parse: (_cmd, params, _raw, lineNumber) => ({
+      type: 'WIPE',
+      lineNumber,
+      direction: 'out',
+      style: params[1] ?? 'circleIn',
+      color: '#000000',
+      durationSec: 0,
+      staticProgress: Math.max(0, Math.min(1, parseNum(params[2], 0.5))),
+    }),
+  },
+  {
+    names: ['wipein'],
     parse: (_cmd, params, _raw, lineNumber) => ({
       type: 'WIPE',
       lineNumber,
@@ -74,6 +86,17 @@ export const overlayCommandGroups: CommandGroup[] = [
       style: params[1] ?? 'leftToRight',
       color: '#000000',
       durationSec: parseNum(params[2]),
+    }),
+  },
+  {
+    names: ['wipeOff'],
+    parse: (_cmd, _params, _raw, lineNumber) => ({
+      type: 'WIPE',
+      lineNumber,
+      direction: 'off',
+      style: '',
+      color: '#000000',
+      durationSec: 0,
     }),
   },
   {
@@ -224,13 +247,18 @@ export function executeOverlayCommand(cmd: ScriptCommand, state: StageState): bo
       };
       return true;
     case 'WIPE':
-      state.wipeOverlay = {
-        direction: cmd.direction,
-        style: cmd.style,
-        color: cmd.color ?? '#000000',
-        durationSec: cmd.durationSec,
-        nonce: (state.wipeOverlay?.nonce ?? 0) + 1,
-      };
+      if (cmd.direction === 'off') {
+        state.wipeOverlay = null;
+      } else {
+        state.wipeOverlay = {
+          direction: cmd.direction,
+          style: cmd.style,
+          color: cmd.color ?? '#000000',
+          durationSec: cmd.durationSec,
+          staticProgress: cmd.staticProgress,
+          nonce: (state.wipeOverlay?.nonce ?? 0) + 1,
+        };
+      }
       return true;
     case 'FLASH':
       state.flash =
