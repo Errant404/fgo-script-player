@@ -51,10 +51,16 @@ const SUB_CAMERA_RT_HEIGHT = 1024;
 
 interface SlotDisplayNode {
   container: Container;
+  prevGroup: Container;
   prevBodySprite: Sprite;
+  prevAssetFaceSprite: Sprite;
+  prevGroupAlphaFilter: AlphaFilter;
+  currGroup: Container;
   bodySprite: Sprite;
   prevFaceSprite: Sprite;
   faceSprite: Sprite;
+  currGroupAlphaFilter: AlphaFilter;
+  currGroupAlphaActive: boolean;
   cutinMask: Graphics;
   filterKey: string;
   cachedFilters: Filter[];
@@ -485,18 +491,35 @@ export class PixiStageRenderer {
 
   private createSlotNode(): SlotDisplayNode {
     const container = new Container();
+    const prevGroup = new Container();
     const prevBodySprite = new Sprite();
+    const prevAssetFaceSprite = new Sprite();
+    const prevGroupAlphaFilter = new AlphaFilter({ alpha: 1 });
+    prevGroup.addChild(prevBodySprite, prevAssetFaceSprite);
+    prevGroup.filters = [prevGroupAlphaFilter];
+    prevGroup.visible = false;
+
+    const currGroup = new Container();
     const bodySprite = new Sprite();
     const prevFaceSprite = new Sprite();
     const faceSprite = new Sprite();
+    const currGroupAlphaFilter = new AlphaFilter({ alpha: 1 });
+    currGroup.addChild(bodySprite, prevFaceSprite, faceSprite);
+
     const cutinMask = new Graphics();
-    container.addChild(prevBodySprite, bodySprite, prevFaceSprite, faceSprite, cutinMask);
+    container.addChild(prevGroup, currGroup, cutinMask);
     return {
       container,
+      prevGroup,
       prevBodySprite,
+      prevAssetFaceSprite,
+      prevGroupAlphaFilter,
+      currGroup,
       bodySprite,
       prevFaceSprite,
       faceSprite,
+      currGroupAlphaFilter,
+      currGroupAlphaActive: false,
       cutinMask,
       filterKey: '',
       cachedFilters: [],
@@ -508,6 +531,8 @@ export class PixiStageRenderer {
   private destroySlotNode(node: SlotDisplayNode): void {
     for (const f of node.cachedFilters) f.destroy();
     node.cachedFilters = [];
+    node.prevGroupAlphaFilter.destroy();
+    node.currGroupAlphaFilter.destroy();
     node.groupAlphaFilter.destroy();
     node.container.destroy({ children: true });
   }
@@ -583,7 +608,9 @@ export class PixiStageRenderer {
       (isTalking ? SLOT_Z_INDEX_TALKING_BOOST : 0);
 
     // Reset children defaults
+    node.prevGroup.visible = false;
     node.prevBodySprite.visible = false;
+    node.prevAssetFaceSprite.visible = false;
     node.prevFaceSprite.visible = false;
     node.faceSprite.visible = false;
     node.bodySprite.visible = true;
@@ -591,11 +618,16 @@ export class PixiStageRenderer {
     node.bodySprite.anchor.set(0, 0);
     node.bodySprite.position.set(0, 0);
     node.bodySprite.scale.set(1, 1);
+    if (node.currGroupAlphaActive) {
+      node.currGroup.filters = null;
+      node.currGroupAlphaActive = false;
+    }
 
     // Brightness tint (fast GPU vertex tint, zero shader overhead)
     const tint = slot.filter === 'silhouette' ? 0xffffff : brightnessToTint(slot.brightness);
     node.bodySprite.tint = tint;
     node.prevBodySprite.tint = tint;
+    node.prevAssetFaceSprite.tint = tint;
     node.faceSprite.tint = tint;
     node.prevFaceSprite.tint = tint;
 
@@ -708,6 +740,33 @@ export class PixiStageRenderer {
       const srcBodyW = Math.round(figureWidth / texScale);
       const srcBodyH = Math.round(bodyClipHeight / texScale);
 
+      // Helper for CharaFigure face tile coordinates on a given merged sheet
+      const computeFaceFrameFor = (
+        faceNum: number,
+        fW: number,
+        fH: number,
+        figH: number,
+        tScale: number
+      ): { sx: number; sy: number; sw: number; sh: number } => {
+        const faceIdx = faceNum - 1;
+        const perRow = Math.max(1, Math.floor(CHARA_FACE_PAGE_SIZE / fW));
+        const col = faceIdx % perRow;
+        const row = Math.floor(faceIdx / perRow);
+        const page = Math.floor(row / perRow);
+        const rowInPage = row % perRow;
+        const srcX = col * fW;
+        const srcY =
+          fH === CHARA_FACE_DEFAULT_SIZE && figH === CHARA_FIGURE_DEFAULT_SIZE
+            ? CHARA_FIGURE_DEFAULT_SIZE - CHARA_FACE_DEFAULT_SIZE + CHARA_FACE_DEFAULT_SIZE * row
+            : figH + CHARA_FACE_PAGE_SIZE * page + rowInPage * fH;
+        return {
+          sx: Math.round(srcX / tScale),
+          sy: Math.round(srcY / tScale),
+          sw: Math.round(fW / tScale),
+          sh: Math.round(fH / tScale),
+        };
+      };
+
       node.bodySprite.texture = this.textureStore.getBodyTexture(
         slot.assetUrl,
         tex,
@@ -715,48 +774,97 @@ export class PixiStageRenderer {
         srcBodyH
       );
       node.bodySprite.scale.set(texScale);
-      node.bodySprite.alpha = slot.prevAssetUrl ? slot.crossFadeProgress : 1;
+      node.bodySprite.alpha = 1;
 
-      // Previous body during charaCrossFade / charaChange
-      if (slot.prevAssetUrl && slot.crossFadeProgress < 1) {
+      // Cross-fade (charaCrossFade / charaChange): composite outgoing (prevBody + prevFace) and
+      // incoming (currBody + currFace) as two flattened AlphaFilter groups so neither bleeds base face
+      // and the outgoing silhouette fades smoothly 1 -> 0 without popping.
+      const isCrossFading = !!slot.prevAssetUrl && slot.crossFadeProgress < 1;
+      if (isCrossFading && slot.prevAssetUrl) {
         const prevTex = this.textureStore.getTexture(slot.prevAssetUrl);
         if (prevTex) {
-          const pScale = figureWidth / Math.max(1, prevTex.source.width);
+          const prevSvt =
+            slot.prevCharaGraphId && slot.prevCharaGraphId > 0
+              ? this.textureStore.getSvtScript(this.region, slot.prevCharaGraphId)
+              : svtScript;
+          const prevDims =
+            slot.prevCharaGraphId && slot.prevCharaGraphId > 0
+              ? this.textureStore.getCharaBaseDims(this.region, slot.prevCharaGraphId)
+              : baseDims;
+          const prevFigW = prevDims.width;
+          const prevFigH = prevDims.height;
+          const prevOffsetX = prevSvt?.offsetX ?? 0;
+          const prevOffsetY = prevSvt?.offsetY ?? 0;
+          const prevSvtScale = prevSvt?.scale ?? 1;
+          const prevFaceW =
+            prevSvt?.extendData?.faceSizeRect?.[0] ??
+            prevSvt?.extendData?.faceSize ??
+            CHARA_FACE_DEFAULT_SIZE;
+          const prevFaceH =
+            prevSvt?.extendData?.faceSizeRect?.[1] ??
+            prevSvt?.extendData?.faceSize ??
+            CHARA_FACE_DEFAULT_SIZE;
+          const prevBodyClipH =
+            prevFaceH === CHARA_FACE_DEFAULT_SIZE && prevFigH === CHARA_FIGURE_DEFAULT_SIZE
+              ? CHARA_FIGURE_DEFAULT_SIZE - CHARA_FACE_DEFAULT_SIZE
+              : prevFigH;
+          const pTexScale = prevFigW / Math.max(1, prevTex.source.width);
+
+          node.prevGroup.visible = true;
+          node.prevGroup.pivot.set(prevFigW / 2, 0);
+          node.prevGroup.position.set(
+            figureWidth / 2 + (prevOffsetX - offsetX) / Math.max(0.01, svtScale),
+            -(prevOffsetY - offsetY) / Math.max(0.01, svtScale)
+          );
+          node.prevGroup.scale.set(prevSvtScale / Math.max(0.01, svtScale));
+          // Hold outgoing opaque through the first half so overlapping body pixels stay solid
+          // (no mid-fade background ghosting), then fade outgoing silhouette smoothly 1 -> 0.
+          node.prevGroupAlphaFilter.alpha = Math.max(
+            0,
+            Math.min(1, 2 * (1 - slot.crossFadeProgress))
+          );
+
           node.prevBodySprite.visible = true;
           node.prevBodySprite.texture = this.textureStore.getBodyTexture(
             slot.prevAssetUrl,
             prevTex,
-            Math.round(figureWidth / pScale),
-            Math.round(bodyClipHeight / pScale)
+            Math.round(prevFigW / pTexScale),
+            Math.round(prevBodyClipH / pTexScale)
           );
-          node.prevBodySprite.scale.set(pScale);
+          node.prevBodySprite.scale.set(pTexScale);
           node.prevBodySprite.alpha = 1;
+
+          if (prevSvt && slot.prevFace && slot.prevFace > 0) {
+            const pf = computeFaceFrameFor(
+              slot.prevFace,
+              prevFaceW,
+              prevFaceH,
+              prevFigH,
+              pTexScale
+            );
+            if (pf.sy + pf.sh <= prevTex.source.height) {
+              node.prevAssetFaceSprite.visible = true;
+              node.prevAssetFaceSprite.texture = this.textureStore.getSubTexture(
+                slot.prevAssetUrl,
+                prevTex,
+                pf.sx,
+                pf.sy,
+                pf.sw,
+                pf.sh
+              );
+              node.prevAssetFaceSprite.position.set(prevSvt.faceX, prevSvt.faceY);
+              node.prevAssetFaceSprite.scale.set(pTexScale);
+              node.prevAssetFaceSprite.alpha = 1;
+            }
+          }
         }
+        node.currGroupAlphaFilter.alpha = Math.max(0, Math.min(1, slot.crossFadeProgress));
+        node.currGroup.filters = [node.currGroupAlphaFilter];
+        node.currGroupAlphaActive = true;
       }
 
-      // Face compositing
-      const computeFaceFrame = (faceNum: number): { sx: number; sy: number; sw: number; sh: number } => {
-        const faceIdx = faceNum - 1;
-        const perRow = Math.max(1, Math.floor(CHARA_FACE_PAGE_SIZE / faceW));
-        const col = faceIdx % perRow;
-        const row = Math.floor(faceIdx / perRow);
-        const page = Math.floor(row / perRow);
-        const rowInPage = row % perRow;
-        const srcX = col * faceW;
-        const srcY =
-          faceH === CHARA_FACE_DEFAULT_SIZE && figureHeight === CHARA_FIGURE_DEFAULT_SIZE
-            ? CHARA_FIGURE_DEFAULT_SIZE - CHARA_FACE_DEFAULT_SIZE + CHARA_FACE_DEFAULT_SIZE * row
-            : figureHeight + CHARA_FACE_PAGE_SIZE * page + rowInPage * faceH;
-        return {
-          sx: Math.round(srcX / texScale),
-          sy: Math.round(srcY / texScale),
-          sw: Math.round(faceW / texScale),
-          sh: Math.round(faceH / texScale),
-        };
-      };
-
       if (svtScript && slot.prevFaceOnly && slot.prevFaceOnly > 0 && slot.faceFadeProgress < 1) {
-        const pf = computeFaceFrame(slot.prevFaceOnly);
+        const pf = computeFaceFrameFor(slot.prevFaceOnly, faceW, faceH, figureHeight, texScale);
         if (pf.sy + pf.sh <= tex.source.height) {
           node.prevFaceSprite.visible = true;
           node.prevFaceSprite.texture = this.textureStore.getSubTexture(
@@ -769,12 +877,12 @@ export class PixiStageRenderer {
           );
           node.prevFaceSprite.position.set(svtScript.faceX, svtScript.faceY);
           node.prevFaceSprite.scale.set(texScale);
-          node.prevFaceSprite.alpha = slot.prevAssetUrl ? slot.crossFadeProgress : 1;
+          node.prevFaceSprite.alpha = 1;
         }
       }
 
       if (svtScript && slot.face > 0) {
-        const cf = computeFaceFrame(slot.face);
+        const cf = computeFaceFrameFor(slot.face, faceW, faceH, figureHeight, texScale);
         if (cf.sy + cf.sh <= tex.source.height) {
           node.faceSprite.visible = true;
           node.faceSprite.texture = this.textureStore.getSubTexture(
@@ -787,9 +895,7 @@ export class PixiStageRenderer {
           );
           node.faceSprite.position.set(svtScript.faceX, svtScript.faceY);
           node.faceSprite.scale.set(texScale);
-          const bodyAlpha = slot.prevAssetUrl ? slot.crossFadeProgress : 1;
-          const faceAlpha = slot.prevFaceOnly ? slot.faceFadeProgress : 1;
-          node.faceSprite.alpha = bodyAlpha * faceAlpha;
+          node.faceSprite.alpha = slot.prevFaceOnly ? slot.faceFadeProgress : 1;
         }
       }
 
