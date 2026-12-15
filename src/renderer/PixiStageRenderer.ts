@@ -772,7 +772,8 @@ export class PixiStageRenderer {
       const figureHeight = baseDims.height;
       const offsetX = svtScript?.offsetX ?? 0;
       const offsetY = svtScript?.offsetY ?? 0;
-      const svtScale = svtScript?.scale ?? 1;
+      // FGO mstSvtScript uses scale <= 0 (e.g. Lev 98004000 has scale: 0.0) to mean default 1.0
+      const svtScale = svtScript && svtScript.scale > 0 ? svtScript.scale : 1;
 
       const faceW =
         svtScript?.extendData?.faceSizeRect?.[0] ??
@@ -848,7 +849,7 @@ export class PixiStageRenderer {
           const prevFigH = prevDims.height;
           const prevOffsetX = prevSvt?.offsetX ?? 0;
           const prevOffsetY = prevSvt?.offsetY ?? 0;
-          const prevSvtScale = prevSvt?.scale ?? 1;
+          const prevSvtScale = prevSvt && prevSvt.scale > 0 ? prevSvt.scale : 1;
           const prevFaceW =
             prevSvt?.extendData?.faceSizeRect?.[0] ??
             prevSvt?.extendData?.faceSize ??
