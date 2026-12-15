@@ -67,10 +67,9 @@ export function createInitialStageState(): StageState {
     bgm: null,
     fadeOverlay: { color: '#000000', alpha: 0, durationSec: 0 },
     tintOverlay: { color: '#000000', alpha: 0, durationSec: 0 },
-    flashNonce: 0,
-    flashColor: '#ffffff',
-    shakeNonce: 0,
-    shakePower: 0,
+    flash: null,
+    stageShake: null,
+    messageShake: null,
     camera: { x: 0, y: 0, scale: 1, durationSec: 0 },
     cameraFilter: 'normal',
     blurAmount: 0,
@@ -116,7 +115,7 @@ function getOrCreateSlot(
       rotationX: 0,
       transitionSec: 0,
       opacityTransitionSec: 0,
-      shakeNonce: 0,
+      shake: null,
       activeEffects: [],
     };
   }
@@ -173,7 +172,7 @@ function applySingleCommand(
         rotationX: 0,
         transitionSec: 0,
         opacityTransitionSec: 0,
-        shakeNonce: 0,
+        shake: null,
         activeEffects: [],
       };
       return {};
@@ -214,7 +213,7 @@ function applySingleCommand(
         rotationX: 0,
         transitionSec: 0,
         opacityTransitionSec: 0,
-        shakeNonce: 0,
+        shake: null,
         activeEffects: [],
       };
       return {};
@@ -241,7 +240,7 @@ function applySingleCommand(
         rotationX: 0,
         transitionSec: 0,
         opacityTransitionSec: 0,
-        shakeNonce: 0,
+        shake: null,
         activeEffects: [],
       };
       return {};
@@ -267,7 +266,7 @@ function applySingleCommand(
         rotationX: 0,
         transitionSec: 0,
         opacityTransitionSec: 0,
-        shakeNonce: 0,
+        shake: null,
         activeEffects: [],
       };
       return {};
@@ -444,9 +443,17 @@ function applySingleCommand(
     }
 
     case 'CHARA_SHAKE': {
-      if (!cmd.stop) {
-        const slot = getOrCreateSlot(state.characters, cmd.code);
-        slot.shakeNonce++;
+      const slot = getOrCreateSlot(state.characters, cmd.code);
+      if (cmd.stop) {
+        slot.shake = null;
+      } else {
+        slot.shake = {
+          intervalSec: cmd.intervalSec,
+          powerX: cmd.powerX,
+          powerY: cmd.powerY,
+          durationSec: cmd.durationSec,
+          nonce: (slot.shake?.nonce ?? 0) + 1,
+        };
       }
       return {};
     }
@@ -496,7 +503,7 @@ function applySingleCommand(
           rotationX: 0,
           transitionSec: COMM_CHARA_TRANSITION_SEC,
           opacityTransitionSec: COMM_CHARA_TRANSITION_SEC,
-          shakeNonce: 0,
+          shake: null,
           activeEffects: ['communication'],
         };
       }
@@ -570,8 +577,17 @@ function applySingleCommand(
       return {};
 
     case 'FLASH':
-      state.flashColor = cmd.color;
-      state.flashNonce++;
+      if (cmd.mode === 'off') {
+        state.flash = null;
+      } else {
+        state.flash = {
+          mode: cmd.mode,
+          color: cmd.color,
+          inSec: cmd.inSec,
+          outSec: cmd.outSec,
+          nonce: (state.flash?.nonce ?? 0) + 1,
+        };
+      }
       return {};
 
     case 'OVERLAY':
@@ -583,9 +599,26 @@ function applySingleCommand(
       return {};
 
     case 'SHAKE':
-      if (!cmd.stop) {
-        state.shakeNonce++;
-        state.shakePower = cmd.power;
+      if (cmd.target === 'message') {
+        state.messageShake = cmd.stop
+          ? null
+          : {
+              intervalSec: cmd.intervalSec,
+              powerX: cmd.powerX,
+              powerY: cmd.powerY,
+              durationSec: cmd.durationSec,
+              nonce: (state.messageShake?.nonce ?? 0) + 1,
+            };
+      } else {
+        state.stageShake = cmd.stop
+          ? null
+          : {
+              intervalSec: cmd.intervalSec,
+              powerX: cmd.powerX,
+              powerY: cmd.powerY,
+              durationSec: cmd.durationSec,
+              nonce: (state.stageShake?.nonce ?? 0) + 1,
+            };
       }
       return {};
 

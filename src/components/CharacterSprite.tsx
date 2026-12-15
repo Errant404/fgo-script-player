@@ -24,6 +24,7 @@ import {
   SLOT_Z_INDEX_IMAGE_OFFSET,
   SLOT_Z_INDEX_TALKING_BOOST,
   STAGE_CENTER_Y,
+  startShakeAnimation,
 } from '../engine/constants';
 import { resourceCache } from '../services/cache';
 import { useCachedAssetUrl } from '../hooks/useCachedAssetUrl';
@@ -89,6 +90,18 @@ export function CharacterSprite({
   const lastFaceRef = useRef<number>(slot.face);
   const [prevAssetUrl, setPrevAssetUrl] = useState<string | null>(null);
   const [prevFace, setPrevFace] = useState<number | null>(null);
+
+  // WAAPI parameterized character shake (supports charaShakeStop cancellation)
+  const charaShakeNonce = slot.shake?.nonce ?? 0;
+  const charaShakeRef = useRef(slot.shake);
+  charaShakeRef.current = slot.shake;
+  useEffect(() => {
+    const spec = charaShakeRef.current;
+    const el = slotRootRef.current;
+    if (!charaShakeNonce || !spec || !el) return;
+    const anim = startShakeAnimation(el, spec);
+    return () => anim?.cancel();
+  }, [charaShakeNonce]);
 
   // WAAPI bounce-back for charaMoveReturn* (keyed strictly on nonce so cloneStageState doesn't replay)
   const moveReturnNonce = slot.moveReturn?.nonce ?? 0;
@@ -392,8 +405,7 @@ export function CharacterSprite({
   return (
     <div
       ref={slotRootRef}
-      key={slot.shakeNonce > 0 ? `${slot.code}-shake-${slot.shakeNonce}` : slot.code}
-      className={`stage-slot stage-slot-chara ${slot.shakeNonce > 0 ? 'anim-shake' : ''}`}
+      className="stage-slot stage-slot-chara"
       style={{
         left,
         top,

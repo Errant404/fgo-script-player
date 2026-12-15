@@ -750,6 +750,7 @@ export function App() {
               ended={stageState.ended}
               waitingTouch={stageState.waitingTouch}
               messageVisible={stageState.messageVisible}
+              messageShake={stageState.messageShake}
               ctx={execCtx}
               onAdvance={handleAdvance}
               onSelectChoice={handleSelectChoice}

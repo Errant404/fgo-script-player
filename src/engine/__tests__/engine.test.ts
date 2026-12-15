@@ -190,7 +190,6 @@ back on main camera
       ['degraded', 'bScene'],
       ['degraded', 'verticalImageSet'],
       ['unimplemented', 'cameraRoll'],
-      ['degraded', 'messageShake'],
       ['degraded', 'jingle'],
       ['unimplemented', 'wait:charaMove'],
       ['degraded', 'ifClear'],

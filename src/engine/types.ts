@@ -186,7 +186,16 @@ export type ScriptCommandPayload =
   | { type: 'CHARA_DEPTH'; lineNumber: number; code: string; depth: number }
   | { type: 'CHARA_FLIP'; lineNumber: number; code: string; flipX: boolean }
   | { type: 'CHARA_ROLL'; lineNumber: number; code: string; angle: number; durationSec: number; axis?: 'x' | 'z'; resetAll?: boolean }
-  | { type: 'CHARA_SHAKE'; lineNumber: number; code: string; durationSec: number; power: number; stop?: boolean }
+  | {
+      type: 'CHARA_SHAKE';
+      lineNumber: number;
+      code: string;
+      intervalSec: number;
+      powerX: number;
+      powerY: number;
+      durationSec: number;
+      stop?: boolean;
+    }
   | { type: 'CHARA_CLEAR'; lineNumber: number; code: string }
   | {
       type: 'COMM_CHARA';
@@ -209,9 +218,25 @@ export type ScriptCommandPayload =
   | { type: 'CHARA_EFFECT'; lineNumber: number; code: string; effect: string; stop?: boolean }
   | { type: 'FADE'; lineNumber: number; direction: 'in' | 'out'; color: string; durationSec: number }
   | { type: 'WIPE'; lineNumber: number; direction: 'in' | 'out'; style: string; durationSec: number }
-  | { type: 'FLASH'; lineNumber: number; color: string; durationSec: number }
+  | {
+      type: 'FLASH';
+      lineNumber: number;
+      mode: 'once' | 'loop' | 'off';
+      color: string;
+      inSec: number;
+      outSec: number;
+    }
   | { type: 'OVERLAY'; lineNumber: number; color: string; alpha: number; durationSec: number }
-  | { type: 'SHAKE'; lineNumber: number; durationSec: number; power: number; stop?: boolean }
+  | {
+      type: 'SHAKE';
+      lineNumber: number;
+      target: 'stage' | 'message';
+      intervalSec: number;
+      powerX: number;
+      powerY: number;
+      durationSec: number;
+      stop?: boolean;
+    }
   | { type: 'CAMERA_MOVE'; lineNumber: number; scale: number; x: number; y: number; durationSec: number; easing?: string }
   | { type: 'CAMERA_HOME'; lineNumber: number; durationSec: number }
   | { type: 'CAMERA_FILTER'; lineNumber: number; filter: 'normal' | 'gray' | 'summon' | string }
@@ -278,6 +303,22 @@ export interface ParsedScript {
   unparsedCount: number;
 }
 
+export interface ShakeState {
+  intervalSec: number;
+  powerX: number;
+  powerY: number;
+  durationSec: number;
+  nonce: number;
+}
+
+export interface FlashState {
+  mode: 'once' | 'loop';
+  color: string;
+  inSec: number;
+  outSec: number;
+  nonce: number;
+}
+
 export interface CharacterSlotState {
   code: string;
   assetType: 'chara' | 'image' | 'equip' | 'scene';
@@ -302,7 +343,7 @@ export interface CharacterSlotState {
   transitionSec: number;
   moveEasing?: string;
   opacityTransitionSec: number;
-  shakeNonce: number;
+  shake: ShakeState | null;
   moveReturn?: { dx: number; dy: number; durationSec: number; easing?: string; nonce: number };
   loopMove?: {
     dx1: number;
@@ -351,10 +392,9 @@ export interface StageState {
   bgm: { fileName: string; assetUrl: string; volume: number } | null;
   fadeOverlay: { color: string; alpha: number; durationSec: number };
   tintOverlay: { color: string; alpha: number; durationSec: number };
-  flashNonce: number;
-  flashColor: string;
-  shakeNonce: number;
-  shakePower: number;
+  flash: FlashState | null;
+  stageShake: ShakeState | null;
+  messageShake: ShakeState | null;
   camera: { x: number; y: number; scale: number; durationSec: number; easing?: string };
   cameraFilter: string;
   blurAmount: number;

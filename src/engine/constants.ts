@@ -81,3 +81,31 @@ export function resolveEasing(name?: string): string {
   if (!name) return 'ease';
   return UNITY_EASING_MAP[name.toLowerCase()] ?? 'ease';
 }
+
+export interface ShakeParams {
+  intervalSec: number;
+  powerX: number;
+  powerY: number;
+  durationSec: number;
+}
+
+export function startShakeAnimation(el: HTMLElement, spec: ShakeParams): Animation | null {
+  if (typeof el.animate !== 'function') return null;
+  const px = spec.powerX;
+  const py = spec.powerY;
+  if (px === 0 && py === 0) return null;
+  const stepMs = Math.max(16, Math.round((spec.intervalSec || 0.05) * 1000));
+  const cycleMs = stepMs * 4;
+  const iterations =
+    spec.durationSec > 0 ? Math.max(1, Math.ceil((spec.durationSec * 1000) / cycleMs)) : Infinity;
+  return el.animate(
+    [
+      { translate: '0px 0px' },
+      { translate: `${px}px ${-py}px` },
+      { translate: `${-px}px ${py}px` },
+      { translate: `${Math.round(px * 0.6)}px ${Math.round(py * 0.6)}px` },
+      { translate: '0px 0px' },
+    ],
+    { duration: cycleMs, iterations, easing: 'linear' }
+  );
+}

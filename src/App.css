@@ -180,7 +180,6 @@
   inset: 0;
   pointer-events: none;
   z-index: 75;
-  animation: fgo-flash 0.35s ease-out forwards;
 }
 
 @keyframes fgo-flash {

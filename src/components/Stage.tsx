@@ -7,6 +7,7 @@ import {
   STAGE_HEIGHT,
   STAGE_WIDTH_FULLSCREEN,
   STAGE_WIDTH_STANDARD,
+  startShakeAnimation,
 } from '../engine/constants';
 import { CharacterSprite } from './CharacterSprite';
 import { useCachedAssetUrl } from '../hooks/useCachedAssetUrl';
@@ -75,8 +76,47 @@ export function Stage({
   const cachedPictureFrameUrl = useCachedAssetUrl(state.pictureFrameUrl);
 
   const bgImgRef = useRef<HTMLImageElement | null>(null);
+  const stageCanvasRef = useRef<HTMLDivElement | null>(null);
+  const flashRef = useRef<HTMLDivElement | null>(null);
   const lastBgUrlRef = useRef<string | null>(null);
   const [prevBgUrl, setPrevBgUrl] = useState<string | null>(null);
+
+  // WAAPI parameterized stage shake (supports shakeStop cancellation)
+  const stageShakeNonce = state.stageShake?.nonce ?? 0;
+  const stageShakeRef = useRef(state.stageShake);
+  stageShakeRef.current = state.stageShake;
+  useEffect(() => {
+    const spec = stageShakeRef.current;
+    const el = stageCanvasRef.current;
+    if (!stageShakeNonce || !spec || !el) return;
+    const anim = startShakeAnimation(el, spec);
+    return () => anim?.cancel();
+  }, [stageShakeNonce]);
+
+  // WAAPI parameterized flash (supports once/loop + flashout/flashOff cancellation)
+  const flashNonce = state.flash?.nonce ?? 0;
+  const flashSpecRef = useRef(state.flash);
+  flashSpecRef.current = state.flash;
+  useEffect(() => {
+    const spec = flashSpecRef.current;
+    const el = flashRef.current;
+    if (!flashNonce || !spec || !el || typeof el.animate !== 'function') return;
+    const totalSec = Math.max(0.05, spec.inSec + spec.outSec);
+    const peakOffset = spec.inSec > 0 ? Math.min(0.95, Math.max(0.05, spec.inSec / totalSec)) : 0.15;
+    const anim = el.animate(
+      [
+        { opacity: 0, offset: 0 },
+        { opacity: 0.92, offset: peakOffset },
+        { opacity: 0, offset: 1 },
+      ],
+      {
+        duration: Math.round(totalSec * 1000),
+        iterations: spec.mode === 'loop' ? Infinity : 1,
+        easing: 'ease-in-out',
+      }
+    );
+    return () => anim.cancel();
+  }, [flashNonce]);
 
   useEffect(() => {
     const prev = lastBgUrlRef.current;
@@ -130,8 +170,8 @@ export function Stage({
       role="presentation"
     >
       <div
-        className={`stage-canvas ${state.shakeNonce > 0 ? 'anim-stage-shake' : ''}`}
-        key={state.shakeNonce > 0 ? `stage-${state.shakeNonce}` : 'stage'}
+        ref={stageCanvasRef}
+        className="stage-canvas"
         style={{
           width: logicalWidth,
           height: STAGE_HEIGHT,
@@ -231,11 +271,11 @@ export function Stage({
         />
 
         {/* Flash Effect */}
-        {state.flashNonce > 0 && (
+        {state.flash && (
           <div
-            key={`flash-${state.flashNonce}`}
+            ref={flashRef}
             className="stage-flash"
-            style={{ backgroundColor: state.flashColor }}
+            style={{ backgroundColor: state.flash.color, opacity: 0 }}
           />
         )}
 

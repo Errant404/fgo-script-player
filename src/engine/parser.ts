@@ -360,6 +360,7 @@ function normalizeColor(c: string | undefined): string {
   if (low === 'white') return '#ffffff';
   if (low === 'red') return '#cc1111';
   if (low === 'blue') return '#1133aa';
+  if (/^[0-9a-f]{8}$/i.test(low)) return `#${low.slice(0, 6)}`;
   if (/^[0-9a-f]{6}$/i.test(low)) return `#${low}`;
   if (/^#[0-9a-f]{6}$/i.test(low)) return low;
   return '#000000';
@@ -861,25 +862,16 @@ function parseBracketCommand(
 
     case 'charaShake':
     case 'charaShakeStop':
+      // [charaShake <code> <interval> <powerX> <powerY> <duration>]
       return {
         type: 'CHARA_SHAKE',
         lineNumber,
         code: params[1] ?? '',
-        power: parseNum(params[2]),
-        durationSec: parseNum(params[5] ?? params[4]),
-        stop: cmd.endsWith('Stop'),
-        gap:
-          cmd === 'charaShakeStop'
-            ? {
-                level: 'unimplemented',
-                name: cmd,
-                reason: 'Fixed-duration CSS shake cannot be stopped early',
-              }
-            : {
-                level: 'degraded',
-                name: cmd,
-                reason: 'Fixed CSS keyframe shake (ignores duration/power parameters)',
-              },
+        intervalSec: parseNum(params[2]),
+        powerX: parseNum(params[3]),
+        powerY: parseNum(params[4]),
+        durationSec: parseNum(params[5]),
+        stop: cmd === 'charaShakeStop',
       };
 
     case 'charaLayer': {
@@ -1092,32 +1084,31 @@ function parseBracketCommand(
         },
       };
 
-    case 'flashin':
+    case 'flashin': {
+      // [flashin <once|loop> <inSec> <outSec> <startRGBA> <endRGBA>]
+      const mode = params[1] === 'loop' ? 'loop' : 'once';
+      const inSec = parseNum(params[2]);
+      const outSec = parseNum(params[3]);
+      const color = normalizeColor(params[4] ?? 'white');
       return {
         type: 'FLASH',
         lineNumber,
-        color: normalizeColor(params[3] ?? 'white'),
-        durationSec: parseNum(params[2]),
-        gap: {
-          level: 'degraded',
-          name: cmd,
-          reason: 'Fixed CSS flash animation (ignores exact duration/curve)',
-        },
+        mode,
+        color,
+        inSec,
+        outSec,
       };
+    }
 
     case 'flashout':
     case 'flashOff':
       return {
-        type: 'FADE',
+        type: 'FLASH',
         lineNumber,
-        direction: 'in',
+        mode: 'off',
         color: '#ffffff',
-        durationSec: parseNum(params[1]),
-        gap: {
-          level: 'degraded',
-          name: cmd,
-          reason: 'Mapped to white fade-in (no sustained flash clear)',
-        },
+        inSec: 0,
+        outSec: parseNum(params[1]),
       };
 
     case 'overlayFadein':
@@ -1142,29 +1133,16 @@ function parseBracketCommand(
     case 'shakeStop':
     case 'messageShake':
     case 'messageShakeStop':
+      // [shake <interval> <powerX> <powerY> <duration>]
       return {
         type: 'SHAKE',
         lineNumber,
-        durationSec: parseNum(params[1]),
-        power: parseNum(params[3] ?? params[2]),
+        target: cmd.startsWith('messageShake') ? 'message' : 'stage',
+        intervalSec: parseNum(params[1]),
+        powerX: parseNum(params[2]),
+        powerY: parseNum(params[3]),
+        durationSec: parseNum(params[4]),
         stop: cmd.endsWith('Stop'),
-        gap: cmd.startsWith('messageShake')
-          ? {
-              level: 'degraded',
-              name: cmd,
-              reason: 'Shakes whole stage instead of dialogue box only',
-            }
-          : cmd === 'shakeStop'
-            ? {
-                level: 'unimplemented',
-                name: cmd,
-                reason: 'Fixed-duration CSS shake cannot be stopped early',
-              }
-            : {
-                level: 'degraded',
-                name: cmd,
-                reason: 'Fixed CSS keyframe shake (ignores duration/power parameters)',
-              },
       };
 
     case 'cameraMove': {
