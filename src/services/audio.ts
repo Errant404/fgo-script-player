@@ -5,6 +5,8 @@ class AudioManager {
   private bgmAudio: HTMLAudioElement | null = null;
   private currentBgmUrl: string | null = null;
   private bgmPlaying = false;
+  private standbyBgmAudio: HTMLAudioElement | null = null;
+  private standbyBgmUrl: string | null = null;
   private voiceAudio: HTMLAudioElement | null = null;
   private voiceToken = 0;
   private activeSe = new Map<string, Set<HTMLAudioElement>>();
@@ -96,11 +98,48 @@ class AudioManager {
     }
   }
 
+  private clearStandbyBgm() {
+    if (this.standbyBgmAudio) {
+      this.standbyBgmAudio.pause();
+      this.standbyBgmAudio.removeAttribute('src');
+      this.standbyBgmAudio.load();
+      this.standbyBgmAudio = null;
+    }
+    this.standbyBgmUrl = null;
+  }
+
+  /**
+   * Silently pre-buffers the next upcoming BGM track in the background without
+   * interrupting the currently playing BGM, so mid-cutscene BGM cues start with 0ms wait.
+   */
+  prefetchBgmStream(url: string | null | undefined) {
+    if (!url || typeof Audio === 'undefined') return;
+    if (url === this.currentBgmUrl || url === this.standbyBgmUrl) return;
+    this.clearStandbyBgm();
+    const audio = new Audio(url);
+    audio.preload = 'auto';
+    audio.loop = true;
+    audio.muted = this.muted;
+    audio.volume = Math.max(0, Math.min(1, this.bgmVolume * this.bgmScale));
+    this.standbyBgmAudio = audio;
+    this.standbyBgmUrl = url;
+  }
+
   private getOrCreateBgm(url: string): HTMLAudioElement {
     if (this.currentBgmUrl === url && this.bgmAudio) {
       return this.bgmAudio;
     }
     this.stopBgm();
+    if (this.standbyBgmUrl === url && this.standbyBgmAudio) {
+      const promoted = this.standbyBgmAudio;
+      this.standbyBgmAudio = null;
+      this.standbyBgmUrl = null;
+      promoted.muted = this.muted;
+      promoted.volume = Math.max(0, Math.min(1, this.bgmVolume * this.bgmScale));
+      this.bgmAudio = promoted;
+      this.currentBgmUrl = url;
+      return promoted;
+    }
     const audio = new Audio(url);
     audio.preload = 'auto';
     audio.loop = true;
@@ -113,7 +152,10 @@ class AudioManager {
 
   isBgmStreamReady(url: string | null | undefined): boolean {
     if (!url || typeof Audio === 'undefined') return true;
-    return this.currentBgmUrl === url && !!this.bgmAudio && this.bgmAudio.readyState >= 3;
+    if (this.currentBgmUrl === url && !!this.bgmAudio && this.bgmAudio.readyState >= 3) {
+      return true;
+    }
+    return this.standbyBgmUrl === url && !!this.standbyBgmAudio && this.standbyBgmAudio.readyState >= 3;
   }
 
   /**
@@ -252,6 +294,7 @@ class AudioManager {
 
   stopAll() {
     this.stopBgm();
+    this.clearStandbyBgm();
     this.stopVoice();
     this.stopSe();
   }

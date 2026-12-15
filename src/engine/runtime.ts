@@ -453,6 +453,28 @@ export function collectLookaheadAssets(
   return items;
 }
 
+export function findLookaheadBgmUrl(
+  script: ParsedScript,
+  fromPc: number,
+  windowSize = 35
+): string | null {
+  const end = Math.min(script.commands.length, fromPc + windowSize);
+  for (let i = fromPc; i < end; i++) {
+    const cmd = script.commands[i];
+    if (cmd.type === 'BGM' && cmd.assetUrl) {
+      return cmd.assetUrl;
+    }
+    if (cmd.type === 'DIALOGUE') {
+      for (const ic of cmd.inlineCommands) {
+        if (ic.type === 'BGM' && ic.assetUrl) {
+          return ic.assetUrl;
+        }
+      }
+    }
+  }
+  return null;
+}
+
 export function dialogueNodesToPlainText(
   nodes: DialogueNode[],
   ctx: ExecutionContext

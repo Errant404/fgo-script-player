@@ -36,6 +36,7 @@ import {
   dialogueNodesToPlainText,
   fastForwardToPc,
   fastForwardToStep,
+  findLookaheadBgmUrl,
   type ExecutionContext,
 } from './engine/runtime';
 import type {
@@ -237,9 +238,10 @@ export function App() {
         setStageState(res.state);
         audioManager.applyEffects(res.audioEffects);
 
-        // Enqueue lookahead assets
+        // Enqueue lookahead assets + pre-buffer upcoming BGM track silently
         const lookahead = collectLookaheadAssets(script, res.state.pc, 35, res.state);
         resourceCache.enqueuePreload(lookahead);
+        audioManager.prefetchBgmStream(findLookaheadBgmUrl(script, res.state.pc, 35));
 
         if (res.interactiveStop) {
           pushHistoryForState(res.state);
@@ -373,6 +375,7 @@ export function App() {
           setHistory(restoredHistory);
           audioManager.syncBgm(restored.bgm);
           resourceCache.enqueuePreload(collectLookaheadAssets(parsed, restored.pc, 35, restored));
+          audioManager.prefetchBgmStream(findLookaheadBgmUrl(parsed, restored.pc, 35));
           persistProgress(sel, restored);
         } else {
           // Dry-run to the first interactive stop and wait only for assets actually rendered on Step 1
@@ -388,6 +391,7 @@ export function App() {
             audioManager.prepareBgmStream(firstStopPreview.state.bgm?.assetUrl),
           ]);
           resourceCache.enqueuePreload(collectLookaheadAssets(parsed, 0, 35));
+          audioManager.prefetchBgmStream(findLookaheadBgmUrl(parsed, 0, 35));
           runNextStep(parsed, initial, sel, false);
         }
       } catch (err) {
@@ -468,6 +472,7 @@ export function App() {
         audioManager.stopSe();
         audioManager.syncBgm(restored.bgm);
         resourceCache.enqueuePreload(collectLookaheadAssets(parsedScript, restored.pc, 35, restored));
+        audioManager.prefetchBgmStream(findLookaheadBgmUrl(parsedScript, restored.pc, 35));
         persistProgress(selection, restored);
       };
 
@@ -533,6 +538,7 @@ export function App() {
         setHistory(restoredHistory);
         audioManager.syncBgm(restored.bgm);
         resourceCache.enqueuePreload(collectLookaheadAssets(parsedScript, restored.pc, 35, restored));
+        audioManager.prefetchBgmStream(findLookaheadBgmUrl(parsedScript, restored.pc, 35));
         persistProgress(selection, restored);
       } finally {
         setLoadingScript(false);
