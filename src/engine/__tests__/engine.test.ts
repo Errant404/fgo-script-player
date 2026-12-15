@@ -158,6 +158,41 @@ describe('FGO Script Engine Regression Tests', () => {
     expect(res.state.charaTalkOn).toBe(true);
   });
 
+  it('supports comma-separated multi-slot charaTalk without dimming speakers', () => {
+    const script = `
+[charaSet A 1098320710 1 カドック]
+[charaSet B 1098320710 1 カドック（演出用）]
+[charaSet C 98001000 1 マシュ]
+[charaTalk B,A]
+[charaFadein A 0.1 1]
+[charaFadein B 0.1 -20,0]
+[charaFadein C 0.1 2]
+＠
+dual closeup
+[k]
+[charaFadeout B 0.1]
+＠
+after fadeout
+[k]
+[end]
+`;
+    const parsed = parseScript('JP', 'multitalk_test', script);
+    const s1 = advanceExecution(parsed, createInitialStageState(), maleCtx, { skipWaits: true });
+    const tl = new StageTimeline();
+    tl.syncState(s1.state, true);
+    const f1 = tl.getFrame();
+    expect(f1.slots.A.brightness).toBe(1);
+    expect(f1.slots.B.brightness).toBe(1);
+    expect(f1.slots.C.brightness).toBeLessThan(1);
+
+    const s2 = advanceExecution(parsed, s1.state, maleCtx, { skipWaits: true });
+    expect(s2.state.talkingCode).toBe('A');
+    tl.syncState(s2.state, true);
+    const f2 = tl.getFrame();
+    expect(f2.slots.A.brightness).toBe(1);
+    expect(f2.slots.C.brightness).toBeLessThan(1);
+  });
+
   it('parses cameraMove, cameraMoveEase, cameraRoll, charaRollMoveEx, and subCamera accurately', () => {
     const script = `
 [cameraMove 0.4 150,10 1.25]

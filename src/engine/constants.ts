@@ -42,6 +42,26 @@ export const SLOT_CHILD_DEPTH_OFFSET = 0.1;
 
 export const DIMMED_CHARACTER_BRIGHTNESS = 0.62;
 
+/** Checks whether a character slot code is in a (possibly comma-separated) talkingCode spec (e.g. "B,A"). */
+export function isTalkingSlot(talkingCode: string | null, code: string): boolean {
+  if (!talkingCode) return false;
+  if (talkingCode === code) return true;
+  if (!talkingCode.includes(',')) return false;
+  return talkingCode.split(',').some((part) => part.trim() === code);
+}
+
+/** Removes a faded-out/cleared slot code from a (possibly comma-separated) talkingCode spec. */
+export function removeTalkingSlot(talkingCode: string | null, code: string): string | null {
+  if (!talkingCode) return null;
+  if (talkingCode === code) return null;
+  if (!talkingCode.includes(',')) return talkingCode;
+  const remaining = talkingCode
+    .split(',')
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0 && part !== code);
+  return remaining.length > 0 ? remaining.join(',') : null;
+}
+
 export function resolveCameraFilterCss(filter: string): string | null {
   switch (filter.toLowerCase()) {
     case 'gray':

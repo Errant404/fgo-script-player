@@ -9,6 +9,7 @@ import {
   COMM_CHARA_TRANSITION_SEC,
   COMM_CHARA_VERTICAL_OFFSET,
   EQUIP_DEFAULT_DEPTH,
+  removeTalkingSlot,
 } from '../constants';
 import type { ScriptCommand, StageState } from '../types';
 import {
@@ -784,9 +785,7 @@ export function executeCharaCommand(
           nonce: (slot.cutin?.nonce ?? 0) + 1,
         };
       }
-      if (state.talkingCode === cmd.code) {
-        state.talkingCode = null;
-      }
+      state.talkingCode = removeTalkingSlot(state.talkingCode, cmd.code);
       return true;
     }
 
@@ -923,9 +922,7 @@ export function executeCharaCommand(
         slot.visible = false;
         slot.alpha = 0;
       }
-      if (state.talkingCode === cmd.code) {
-        state.talkingCode = null;
-      }
+      state.talkingCode = removeTalkingSlot(state.talkingCode, cmd.code);
       return true;
     }
 

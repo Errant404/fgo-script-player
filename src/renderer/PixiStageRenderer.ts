@@ -29,6 +29,7 @@ import {
   STAGE_HEIGHT,
   STAGE_WIDTH_FULLSCREEN,
   STAGE_WIDTH_STANDARD,
+  isTalkingSlot,
 } from '../engine/constants';
 import type {
   AnimatedSlotFrame,
@@ -599,8 +600,7 @@ export class PixiStageRenderer {
       frame.charaTalkOn &&
       frame.charaTalkDepthOn &&
       !slot.subCameraLayer &&
-      frame.talkingCode !== null &&
-      slot.code === frame.talkingCode;
+      isTalkingSlot(frame.talkingCode, slot.code);
 
     let zIndex =
       SLOT_Z_INDEX_BASE +

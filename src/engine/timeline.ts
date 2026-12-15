@@ -2,6 +2,7 @@ import {
   DIMMED_CHARACTER_BRIGHTNESS,
   FILTER_TRANSITION_SEC,
   evaluateEasing,
+  isTalkingSlot,
 } from './constants';
 import type { CharacterSlotState, ShakeState, StageState, SubCameraState } from './types';
 
@@ -576,7 +577,7 @@ export class StageTimeline {
       !slot.subCameraLayer &&
       state.charaTalkOn &&
       state.talkingCode !== null &&
-      state.talkingCode !== code;
+      !isTalkingSlot(state.talkingCode, code);
     const targetBrightness = isDimmed ? DIMMED_CHARACTER_BRIGHTNESS : 1;
     const targetAlpha = slot.visible ? slot.alpha : 0;
 
