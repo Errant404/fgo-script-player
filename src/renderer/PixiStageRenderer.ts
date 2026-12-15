@@ -902,17 +902,18 @@ export class PixiStageRenderer {
       const totalScale = slot.scale * svtScale;
       const useCenterYPivot = Math.abs(slot.rotationX) > 0.01;
       const isZRotated = Math.abs(slot.rotation) > 0.01;
+      // FGO Unity's ScriptCharaData root transform (target of charaScale & charaRoll) sits at
+      // stage-top + (slot.x, slot.y), while UIStandFigureR sits inside it at (offsetX, offsetY).
+      // Only charaRollAxis Z rotates around figure center (figureHeight / 2).
       const pivotY = useCenterYPivot
         ? STAGE_CENTER_Y
-        : isZRotated
-          ? slot.rotationPivot === 'center'
-            ? figureHeight / 2
-            : offsetY
-          : 0;
+        : isZRotated && slot.rotationPivot === 'center'
+          ? figureHeight / 2
+          : offsetY;
 
-      node.container.pivot.set(figureWidth / 2, pivotY);
+      node.container.pivot.set(figureWidth / 2 - offsetX, pivotY);
       node.container.position.set(
-        originOffsetX + stageW / 2 + offsetX + slot.x,
+        originOffsetX + stageW / 2 + slot.x,
         originOffsetY - offsetY - slot.y + pivotY
       );
       node.container.scale.set(totalScale * flipSign, totalScale * cosX);
