@@ -461,6 +461,7 @@ export function App() {
       nextState.lastStepStartPc = opt.targetPc;
       nextState.pc = opt.targetPc;
       nextState.choices = null;
+      nextState.dialogue = null;
       runNextStep(parsedScript, nextState, selection, false);
     },
     [execCtx, parsedScript, runNextStep, selection, stageState]
