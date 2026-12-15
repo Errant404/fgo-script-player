@@ -365,9 +365,7 @@ export function collectActiveStateAssets(
       });
     }
   }
-  if (state.bgm?.assetUrl) {
-    items.push({ url: state.bgm.assetUrl, kind: 'audio' });
-  }
+  // BGM is streamed progressively via HTMLAudioElement and intentionally excluded from blocking preloads
   return items;
 }
 
@@ -414,7 +412,6 @@ export function collectLookaheadAssets(
       case 'PICTURE_FRAME':
         if (cmd.assetUrl) items.push({ url: cmd.assetUrl, kind: 'image' });
         break;
-      case 'BGM':
       case 'SE':
       case 'VOICE':
         items.push({ url: cmd.assetUrl, kind: 'audio' });

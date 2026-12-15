@@ -96,10 +96,12 @@ class AudioManager {
 
   private startBgmElement(src: string, token: number) {
     if (token !== this.bgmToken) return;
-    const audio = new Audio(src);
+    const audio = new Audio();
+    audio.preload = 'auto';
     audio.loop = true;
     audio.muted = this.muted;
     audio.volume = Math.max(0, Math.min(1, this.bgmVolume * this.bgmScale));
+    audio.src = src;
     audio.play().catch(() => {
       // Autoplay may be blocked until first user gesture
     });
@@ -120,22 +122,17 @@ class AudioManager {
     this.stopBgm();
     this.currentBgmUrl = url;
     const token = ++this.bgmToken;
-    const syncUrl = resourceCache.getAssetUrl(url);
-    if (syncUrl !== url) {
-      this.startBgmElement(syncUrl, token);
-      return;
-    }
-    resourceCache
-      .resolveAssetUrl(url)
-      .then((blobUrl) => this.startBgmElement(blobUrl, token))
-      .catch(() => this.startBgmElement(url, token));
+    // Stream BGM progressively via native HTMLAudioElement HTTP Range requests
+    // instead of waiting for full-file Blob download in Cache API.
+    this.startBgmElement(url, token);
   }
 
   stopBgm() {
     this.bgmToken++;
     if (this.bgmAudio) {
       this.bgmAudio.pause();
-      this.bgmAudio.src = '';
+      this.bgmAudio.removeAttribute('src');
+      this.bgmAudio.load();
       this.bgmAudio = null;
     }
     this.currentBgmUrl = null;
