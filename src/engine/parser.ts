@@ -387,14 +387,6 @@ function parseBracketCommand(
         bgId,
         assetUrl: getBackgroundAssetUrl(ctx.region, bgId, ctx.enableFullScreen),
         crossFadeSec,
-        gap:
-          crossFadeSec && crossFadeSec > 0
-            ? {
-                level: 'degraded',
-                name: `${cmd}:crossFade`,
-                reason: 'Switches background immediately (no cross-fade blend)',
-              }
-            : undefined,
       };
     }
 
@@ -409,14 +401,6 @@ function parseBracketCommand(
         assetUrl: getBackgroundAssetUrl(ctx.region, maleBg, ctx.enableFullScreen),
         femaleAssetUrl: getBackgroundAssetUrl(ctx.region, femaleBg, ctx.enableFullScreen),
         crossFadeSec,
-        gap:
-          crossFadeSec && crossFadeSec > 0
-            ? {
-                level: 'degraded',
-                name: `${cmd}:crossFade`,
-                reason: 'Switches background immediately (no cross-fade blend)',
-              }
-            : undefined,
       };
     }
 
@@ -550,14 +534,6 @@ function parseBracketCommand(
         assetUrl: getCharaFigureMergedUrl(ctx.region, params[2] ?? '0'),
         baseFace: parseInt(params[3] ?? '1', 10) || 0,
         durationSec,
-        gap:
-          durationSec > 0
-            ? {
-                level: 'degraded',
-                name: cmd,
-                reason: 'Swaps sprite immediately (no fade transition between figures)',
-              }
-            : undefined,
       };
     }
 
@@ -572,11 +548,6 @@ function parseBracketCommand(
         assetUrl: getCharaFigureMergedUrl(ctx.region, params[2] ?? '0'),
         baseFace: parseInt(params[3] ?? '1', 10) || 0,
         durationSec: parseNum(params[4]),
-        gap: {
-          level: 'degraded',
-          name: cmd,
-          reason: 'Swaps sprite immediately (no dual-layer cross-fade blend)',
-        },
       };
     }
 
@@ -603,11 +574,6 @@ function parseBracketCommand(
         code: params[1] ?? '',
         face: parseInt(params[2] ?? '0', 10) || 0,
         durationSec: parseNum(params[3]),
-        gap: {
-          level: 'degraded',
-          name: cmd,
-          reason: 'Switches expression immediately (no face cross-fade)',
-        },
       };
 
     case 'charaFilter': {
@@ -1266,41 +1232,21 @@ function parseBracketCommand(
       };
     }
 
-    case 'blur': {
-      const durationSec = parseNum(params[2]);
+    case 'blur':
       return {
         type: 'BLUR',
         lineNumber,
         amount: parseNum(params[3] ?? params[2]),
-        durationSec,
-        gap:
-          durationSec > 0
-            ? {
-                level: 'degraded',
-                name: cmd,
-                reason: 'Applies blur immediately (no gradual blur transition)',
-              }
-            : undefined,
+        durationSec: parseNum(params[2]),
       };
-    }
 
-    case 'blurOff': {
-      const durationSec = parseNum(params[2]);
+    case 'blurOff':
       return {
         type: 'BLUR',
         lineNumber,
         amount: 0,
-        durationSec,
-        gap:
-          durationSec > 0
-            ? {
-                level: 'degraded',
-                name: cmd,
-                reason: 'Clears blur immediately (no gradual blur transition)',
-              }
-            : undefined,
+        durationSec: parseNum(params[2]),
       };
-    }
 
     case 'subCameraOn':
     case 'subCameraOff':

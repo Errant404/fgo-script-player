@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Region, SvtScript } from '../types/atlas';
 import type { CharacterSlotState } from '../engine/types';
 import {
@@ -79,6 +79,70 @@ export function CharacterSprite({
   }, [region, slot.assetType, charaGraphId]);
 
   const cachedAssetUrl = useCachedAssetUrl(slot.assetUrl);
+
+  // Cross-fade tracking for charaChange / charaCrossFade and charaFaceFade
+  const bodyLayerRef = useRef<HTMLDivElement | null>(null);
+  const faceLayerRef = useRef<HTMLDivElement | null>(null);
+  const lastAssetRef = useRef<string | null>(null);
+  const lastFaceRef = useRef<number>(slot.face);
+  const [prevAssetUrl, setPrevAssetUrl] = useState<string | null>(null);
+  const [prevFace, setPrevFace] = useState<number | null>(null);
+
+  useEffect(() => {
+    const prev = lastAssetRef.current;
+    lastAssetRef.current = cachedAssetUrl;
+    if (
+      slot.assetType !== 'chara' ||
+      !cachedAssetUrl ||
+      !prev ||
+      prev === cachedAssetUrl ||
+      slot.crossFadeSec <= 0
+    ) {
+      setPrevAssetUrl(null);
+      return;
+    }
+    setPrevAssetUrl(prev);
+    const bodyEl = bodyLayerRef.current;
+    const durMs = Math.round(slot.crossFadeSec * 1000);
+    if (!bodyEl || typeof bodyEl.animate !== 'function') {
+      const t = window.setTimeout(() => setPrevAssetUrl(null), durMs);
+      return () => window.clearTimeout(t);
+    }
+    const anim = bodyEl.animate([{ opacity: 0 }, { opacity: 1 }], {
+      duration: durMs,
+      easing: 'ease',
+    });
+    anim.onfinish = () => setPrevAssetUrl(null);
+    return () => anim.cancel();
+  }, [cachedAssetUrl, slot.assetType, slot.crossFadeSec]);
+
+  useEffect(() => {
+    const prev = lastFaceRef.current;
+    lastFaceRef.current = slot.face;
+    if (
+      slot.assetType !== 'chara' ||
+      prev === slot.face ||
+      prev <= 0 ||
+      slot.face <= 0 ||
+      slot.faceTransitionSec <= 0
+    ) {
+      setPrevFace(null);
+      return;
+    }
+    setPrevFace(prev);
+    const faceEl = faceLayerRef.current;
+    const durMs = Math.round(slot.faceTransitionSec * 1000);
+    if (!faceEl || typeof faceEl.animate !== 'function') {
+      const t = window.setTimeout(() => setPrevFace(null), durMs);
+      return () => window.clearTimeout(t);
+    }
+    const anim = faceEl.animate([{ opacity: 0 }, { opacity: 1 }], {
+      duration: durMs,
+      easing: 'ease',
+    });
+    anim.onfinish = () => setPrevFace(null);
+    return () => anim.cancel();
+  }, [slot.face, slot.assetType, slot.faceTransitionSec]);
 
   if (!slot.assetUrl || !cachedAssetUrl) return null;
 
@@ -194,9 +258,8 @@ export function CharacterSprite({
   const left = (stageWidth - figureWidth) / 2 + offsetX + slot.x;
   const top = -offsetY - slot.y;
 
-  let faceNode = null;
-  if (slot.face > 0 && svtScript) {
-    const faceIdx = slot.face - 1;
+  const computeFaceBgPos = (faceNum: number) => {
+    const faceIdx = faceNum - 1;
     const perRow = Math.max(1, Math.floor(CHARA_FACE_PAGE_SIZE / faceW));
     const col = faceIdx % perRow;
     const row = Math.floor(faceIdx / perRow);
@@ -207,8 +270,12 @@ export function CharacterSprite({
       faceH === CHARA_FACE_DEFAULT_SIZE && figureHeight === CHARA_FIGURE_DEFAULT_SIZE
         ? CHARA_FIGURE_DEFAULT_SIZE - CHARA_FACE_DEFAULT_SIZE + CHARA_FACE_DEFAULT_SIZE * row
         : figureHeight + CHARA_FACE_PAGE_SIZE * page + rowInPage * faceH;
+    return `${-srcX}px ${-srcY}px`;
+  };
 
-    faceNode = (
+  let prevFaceNode = null;
+  if (prevFace && prevFace > 0 && svtScript) {
+    prevFaceNode = (
       <div
         className="chara-face-layer"
         style={{
@@ -217,7 +284,26 @@ export function CharacterSprite({
           width: faceW,
           height: faceH,
           backgroundImage: `url("${cachedAssetUrl}")`,
-          backgroundPosition: `${-srcX}px ${-srcY}px`,
+          backgroundPosition: computeFaceBgPos(prevFace),
+          backgroundSize: `${figureWidth}px auto`,
+        }}
+      />
+    );
+  }
+
+  let faceNode = null;
+  if (slot.face > 0 && svtScript) {
+    faceNode = (
+      <div
+        ref={faceLayerRef}
+        className="chara-face-layer"
+        style={{
+          left: svtScript.faceX,
+          top: svtScript.faceY,
+          width: faceW,
+          height: faceH,
+          backgroundImage: `url("${cachedAssetUrl}")`,
+          backgroundPosition: computeFaceBgPos(slot.face),
           backgroundSize: `${figureWidth}px auto`,
         }}
       />
@@ -244,7 +330,20 @@ export function CharacterSprite({
         filter: filterCss,
       }}
     >
+      {prevAssetUrl && (
+        <div
+          className="chara-body-layer"
+          style={{
+            width: figureWidth,
+            height: bodyClipHeight,
+            backgroundImage: `url("${prevAssetUrl}")`,
+            backgroundPosition: '0 0',
+            backgroundSize: `${figureWidth}px auto`,
+          }}
+        />
+      )}
       <div
+        ref={bodyLayerRef}
         className="chara-body-layer"
         style={{
           width: figureWidth,
@@ -254,6 +353,7 @@ export function CharacterSprite({
           backgroundSize: `${figureWidth}px auto`,
         }}
       />
+      {prevFaceNode}
       {faceNode}
     </div>
   );

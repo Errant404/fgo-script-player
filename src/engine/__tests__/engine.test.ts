@@ -189,8 +189,6 @@ back on main camera
     expect(gaps).toEqual([
       ['degraded', 'bScene'],
       ['degraded', 'verticalImageSet'],
-      ['degraded', 'charaCrossFade'],
-      ['degraded', 'charaFaceFade'],
       ['degraded', 'charaFadeTimeLoop'],
       ['degraded', 'charaAttack'],
       ['unimplemented', 'cameraRoll'],

@@ -73,6 +73,31 @@ export function Stage({
   const cachedBgUrl = useCachedAssetUrl(resolvedBgUrl, handleBgError);
   const cachedPictureFrameUrl = useCachedAssetUrl(state.pictureFrameUrl);
 
+  const bgImgRef = useRef<HTMLImageElement | null>(null);
+  const lastBgUrlRef = useRef<string | null>(null);
+  const [prevBgUrl, setPrevBgUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    const prev = lastBgUrlRef.current;
+    lastBgUrlRef.current = cachedBgUrl;
+    if (!cachedBgUrl || !prev || prev === cachedBgUrl || state.backgroundCrossFadeSec <= 0) {
+      setPrevBgUrl(null);
+      return;
+    }
+    setPrevBgUrl(prev);
+    const el = bgImgRef.current;
+    if (!el || typeof el.animate !== 'function') {
+      const t = window.setTimeout(() => setPrevBgUrl(null), state.backgroundCrossFadeSec * 1000);
+      return () => window.clearTimeout(t);
+    }
+    const anim = el.animate([{ opacity: 0 }, { opacity: 1 }], {
+      duration: Math.round(state.backgroundCrossFadeSec * 1000),
+      easing: 'ease',
+    });
+    anim.onfinish = () => setPrevBgUrl(null);
+    return () => anim.cancel();
+  }, [cachedBgUrl, state.backgroundCrossFadeSec]);
+
   const cameraFilters: string[] = [];
   if (state.cameraFilter === 'gray') cameraFilters.push('grayscale(1)');
   if (state.blurAmount > 0) cameraFilters.push(`blur(${state.blurAmount}px)`);
@@ -119,13 +144,24 @@ export function Stage({
             width: logicalWidth,
             height: STAGE_HEIGHT,
             transform: `translate(${-state.camera.x}px, ${state.camera.y}px) scale(${state.camera.scale})`,
-            transition: `transform ${state.camera.durationSec}s ease`,
+            transition: `transform ${state.camera.durationSec}s ease, filter ${state.blurTransitionSec}s ease`,
             filter: cameraFilters.length > 0 ? cameraFilters.join(' ') : 'none',
           }}
         >
+          {/* Previous Background (during cross-fade) */}
+          {prevBgUrl && (
+            <img
+              className="stage-background"
+              src={prevBgUrl}
+              alt=""
+              draggable={false}
+            />
+          )}
+
           {/* Background */}
           {cachedBgUrl && (
             <img
+              ref={bgImgRef}
               className="stage-background"
               src={cachedBgUrl}
               alt=""

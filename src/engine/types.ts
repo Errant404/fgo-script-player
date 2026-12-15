@@ -260,6 +260,8 @@ export interface CharacterSlotState {
   assetUrl: string;
   baseName: string;
   face: number;
+  faceTransitionSec: number;
+  crossFadeSec: number;
   visible: boolean;
   alpha: number;
   x: number;
@@ -308,6 +310,7 @@ export interface StageState {
   camera: { x: number; y: number; scale: number; durationSec: number };
   cameraFilter: string;
   blurAmount: number;
+  blurTransitionSec: number;
   pictureFrameUrl: string | null;
   activeEffects: string[];
   messageVisible: boolean;

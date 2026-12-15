@@ -74,6 +74,7 @@ export function createInitialStageState(): StageState {
     camera: { x: 0, y: 0, scale: 1, durationSec: 0 },
     cameraFilter: 'normal',
     blurAmount: 0,
+    blurTransitionSec: 0,
     pictureFrameUrl: null,
     activeEffects: [],
     messageVisible: true,
@@ -101,6 +102,8 @@ function getOrCreateSlot(
       assetUrl: '',
       baseName: '',
       face: 0,
+      faceTransitionSec: 0,
+      crossFadeSec: 0,
       visible: false,
       alpha: 1,
       x: 0,
@@ -155,6 +158,8 @@ function applySingleCommand(
         assetUrl: useFemale && cmd.femaleAssetUrl ? cmd.femaleAssetUrl : cmd.assetUrl,
         baseName: cmd.baseName,
         face: cmd.baseFace,
+        faceTransitionSec: 0,
+        crossFadeSec: 0,
         visible: false,
         alpha: 1,
         x: prev?.x ?? 0,
@@ -193,6 +198,8 @@ function applySingleCommand(
         assetUrl: resolvedUrl,
         baseName: cmd.imageName,
         face: 0,
+        faceTransitionSec: 0,
+        crossFadeSec: 0,
         visible: false,
         alpha: 1,
         x: 0,
@@ -217,6 +224,8 @@ function applySingleCommand(
         assetUrl: cmd.assetUrl,
         baseName: cmd.baseName,
         face: cmd.baseFace,
+        faceTransitionSec: 0,
+        crossFadeSec: 0,
         visible: false,
         alpha: 1,
         x: 0,
@@ -240,6 +249,8 @@ function applySingleCommand(
         assetUrl: cmd.assetUrl,
         baseName: cmd.bgId,
         face: cmd.baseFace,
+        faceTransitionSec: 0,
+        crossFadeSec: 0,
         visible: false,
         alpha: 1,
         x: 0,
@@ -263,7 +274,7 @@ function applySingleCommand(
       slot.charaGraphId = cmd.charaGraphId;
       slot.assetUrl = cmd.assetUrl;
       slot.face = cmd.baseFace;
-      slot.transitionSec = cmd.durationSec;
+      slot.crossFadeSec = cmd.durationSec;
       return {};
     }
 
@@ -283,6 +294,7 @@ function applySingleCommand(
     case 'CHARA_FACE': {
       const slot = getOrCreateSlot(state.characters, cmd.code);
       slot.face = cmd.face;
+      slot.faceTransitionSec = cmd.durationSec ?? 0;
       return {};
     }
 
@@ -408,6 +420,8 @@ function applySingleCommand(
           assetUrl: cmd.assetUrl ?? '',
           baseName: 'Communication',
           face: cmd.face ?? 0,
+          faceTransitionSec: 0,
+          crossFadeSec: 0,
           visible: true,
           alpha: COMM_CHARA_ALPHA,
           x: cmd.position?.x ?? 0,
@@ -531,6 +545,7 @@ function applySingleCommand(
 
     case 'BLUR':
       state.blurAmount = cmd.amount;
+      state.blurTransitionSec = cmd.durationSec;
       return {};
 
     case 'SUB_CAMERA':
