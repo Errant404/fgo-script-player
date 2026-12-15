@@ -588,7 +588,7 @@ export class PixiStageRenderer {
     // Slot GPU filters (silhouette / communication hologram / named color filters)
     this.updateSlotFilters(node, slot);
 
-    const rotZRad = (slot.rotation * Math.PI) / 180;
+    const rotZRad = -(slot.rotation * Math.PI) / 180;
     const cosX = Math.cos((slot.rotationX * Math.PI) / 180);
     const flipSign = slot.flipX ? -1 : 1;
 
@@ -785,7 +785,14 @@ export class PixiStageRenderer {
 
       const totalScale = slot.scale * svtScale;
       const useCenterYPivot = Math.abs(slot.rotationX) > 0.01;
-      const pivotY = useCenterYPivot ? STAGE_CENTER_Y : 0;
+      const isZRotated = Math.abs(slot.rotation) > 0.01;
+      const pivotY = useCenterYPivot
+        ? STAGE_CENTER_Y
+        : isZRotated
+          ? slot.rotationPivot === 'center'
+            ? figureHeight / 2
+            : offsetY
+          : 0;
 
       node.container.pivot.set(figureWidth / 2, pivotY);
       node.container.position.set(
@@ -962,14 +969,14 @@ export class PixiStageRenderer {
       frame
     );
 
-    // Apply sub-camera pan / zoom / roll around RT center
+    // Apply sub-camera pan / zoom inside RT (subCameraRoll rotates the masked output quad on stage)
     node.cameraPivot.pivot.set(rtW / 2, SUB_CAMERA_RT_HEIGHT / 2);
     node.cameraPivot.position.set(
       rtW / 2 - sub.cameraX,
       SUB_CAMERA_RT_HEIGHT / 2 + sub.cameraY
     );
     node.cameraPivot.scale.set(sub.cameraScale);
-    node.cameraPivot.rotation = (sub.cameraRotation * Math.PI) / 180;
+    node.cameraPivot.rotation = 0;
 
     // Render offscreen into RenderTexture (transparent clear)
     this.app.renderer.render({
@@ -979,15 +986,21 @@ export class PixiStageRenderer {
       clearColor: [0, 0, 0, 0],
     });
 
-    // Composite onto main stage at (stageW/2 + sub.x, STAGE_CENTER_Y - sub.y)
-    const centerX = stageW / 2 + sub.x;
-    const centerY = STAGE_CENTER_Y - sub.y;
+    // Composite onto main stage: subCameraRoll rotates the output quad + mask around stage center
+    const rollRad = -(sub.cameraRotation * Math.PI) / 180;
+    const cosR = Math.cos(rollRad);
+    const sinR = Math.sin(rollRad);
+    const localX = sub.x;
+    const localY = -sub.y;
+    const centerX = stageW / 2 + localX * cosR - localY * sinR;
+    const centerY = STAGE_CENTER_Y + localX * sinR + localY * cosR;
     const dispW = rtW * sub.scale;
     const dispH = SUB_CAMERA_RT_HEIGHT * sub.scale;
 
     node.outputSprite.visible = true;
     node.outputSprite.position.set(centerX, centerY);
     node.outputSprite.scale.set(sub.scale);
+    node.outputSprite.rotation = rollRad;
     node.outputSprite.alpha = Math.max(0, Math.min(1, sub.alpha));
     node.outputSprite.zIndex = SLOT_Z_INDEX_BASE + Math.round(sub.depth * SLOT_Z_INDEX_DEPTH_STEP);
 
@@ -1018,13 +1031,14 @@ export class PixiStageRenderer {
         }
         node.maskFilterHandle.update(
           maskTex,
-          centerX - dispW / 2,
-          centerY - dispH / 2,
+          centerX,
+          centerY,
           dispW,
           dispH,
           sub.edgeWidth,
           sub.edgeColor,
-          sub.alpha
+          sub.alpha,
+          rollRad
         );
         filters.push(node.maskFilterHandle.filter);
       } else {

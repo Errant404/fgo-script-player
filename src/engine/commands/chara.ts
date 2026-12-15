@@ -403,6 +403,9 @@ export const charaCommandGroups: CommandGroup[] = [
         angle,
         durationSec: parseNum(params[4]),
         axis: axis === 'x' ? 'x' : 'z',
+        pivot: 'center',
+        // 4-arg form `[charaRollAxis A z 180 0]` toggles/accumulates rotation (5-arg form specifies absolute angle)
+        relative: axis !== 'x' && params.length <= 5 && angle !== 0,
       };
     },
   },
@@ -887,10 +890,12 @@ export function executeCharaCommand(
       if (cmd.resetAll) {
         slot.rotation = 0;
         slot.rotationX = 0;
+        slot.rotationPivot = undefined;
       } else if (cmd.axis === 'x') {
         slot.rotationX = cmd.angle;
       } else {
-        slot.rotation = cmd.angle;
+        slot.rotation = cmd.relative ? (slot.rotation + cmd.angle) % 360 : cmd.angle;
+        slot.rotationPivot = cmd.pivot ?? 'slot';
       }
       slot.transitionSec = cmd.durationSec;
       return true;

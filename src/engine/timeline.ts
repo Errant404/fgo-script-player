@@ -213,6 +213,7 @@ interface SlotTrack {
   filter: string;
   filterColor?: string;
   flipX: boolean;
+  rotationPivot?: 'slot' | 'center';
   layerParent?: string;
   subCameraLayer?: string;
   activeEffects: string[];
@@ -284,6 +285,7 @@ export interface AnimatedSlotFrame {
   scale: number;
   rotation: number;
   rotationX: number;
+  rotationPivot?: 'slot' | 'center';
   flipX: boolean;
   alpha: number;
   brightness: number;
@@ -595,6 +597,7 @@ export class StageTimeline {
         filter: slot.filter,
         filterColor: slot.filterColor,
         flipX: slot.flipX,
+        rotationPivot: slot.rotationPivot,
         layerParent: slot.layerParent,
         subCameraLayer: slot.subCameraLayer,
         activeEffects: [...slot.activeEffects],
@@ -673,6 +676,7 @@ export class StageTimeline {
       track.filter = slot.filter;
       track.filterColor = slot.filterColor;
       track.flipX = slot.flipX;
+      track.rotationPivot = slot.rotationPivot;
       track.layerParent = slot.layerParent;
       track.subCameraLayer = slot.subCameraLayer;
       track.activeEffects = [...slot.activeEffects];
@@ -1171,6 +1175,7 @@ export class StageTimeline {
         scale: t.scale.value,
         rotation: t.rotation.value,
         rotationX: t.rotationX.value,
+        rotationPivot: t.rotationPivot,
         flipX: t.flipX,
         alpha: effectiveAlpha,
         brightness: t.brightness.value,

@@ -161,14 +161,21 @@ uniform sampler2D uMaskTexture;
 uniform vec4 uInputSize;
 uniform vec4 uOutputFrame;
 uniform vec4 uSpriteRect;
+uniform vec2 uRotCosSin;
 uniform vec4 uEdgeColor;
 uniform float uEdgeWidth;
 uniform float uAlpha;
 
 void main(void) {
-  // Exact stage-space pixel coordinate -> unclipped [0, 1] sprite UV
+  // Exact stage-space pixel coordinate -> inverse-rotated [0, 1] sprite UV
+  // uSpriteRect = (centerX, centerY, width, height); uRotCosSin = (cos(rot), sin(rot))
   vec2 stagePos = uOutputFrame.xy + vTextureCoord * uInputSize.xy;
-  vec2 normUv = (stagePos - uSpriteRect.xy) / max(uSpriteRect.zw, vec2(1.0));
+  vec2 rel = stagePos - uSpriteRect.xy;
+  vec2 unrot = vec2(
+    rel.x * uRotCosSin.x + rel.y * uRotCosSin.y,
+    -rel.x * uRotCosSin.y + rel.y * uRotCosSin.x
+  );
+  vec2 normUv = unrot / max(uSpriteRect.zw, vec2(1.0)) + vec2(0.5);
   if (normUv.x < 0.0 || normUv.x > 1.0 || normUv.y < 0.0 || normUv.y > 1.0) {
     finalColor = vec4(0.0);
     return;
@@ -217,13 +224,14 @@ export interface SubCameraMaskFilterHandle {
   filter: Filter;
   update: (
     maskTexture: Texture,
-    spriteLeft: number,
-    spriteTop: number,
+    centerX: number,
+    centerY: number,
     spriteWidth: number,
     spriteHeight: number,
     edgeWidth: number,
     edgeColor: string,
-    alpha: number
+    alpha: number,
+    rotationRad?: number
   ) => void;
 }
 
@@ -242,6 +250,7 @@ export function createSubCameraMaskEdgeFilter(
       uMaskTexture: maskTexture.source,
       maskUniforms: {
         uSpriteRect: { value: new Float32Array([0, 0, 1024, 1024]), type: 'vec4<f32>' },
+        uRotCosSin: { value: new Float32Array([1, 0]), type: 'vec2<f32>' },
         uEdgeColor: { value: rgba, type: 'vec4<f32>' },
         uEdgeWidth: { value: edgeWidth, type: 'f32' },
         uAlpha: { value: 1, type: 'f32' },
@@ -253,20 +262,23 @@ export function createSubCameraMaskEdgeFilter(
     filter,
     update(
       nextMask: Texture,
-      spriteLeft: number,
-      spriteTop: number,
+      centerX: number,
+      centerY: number,
       spriteWidth: number,
       spriteHeight: number,
       nextEdgeWidth: number,
       nextEdgeColor: string,
-      nextAlpha: number
+      nextAlpha: number,
+      rotationRad = 0
     ) {
       filter.resources.uMaskTexture = nextMask.source;
       const uniforms = filter.resources.maskUniforms.uniforms;
-      uniforms.uSpriteRect[0] = spriteLeft;
-      uniforms.uSpriteRect[1] = spriteTop;
+      uniforms.uSpriteRect[0] = centerX;
+      uniforms.uSpriteRect[1] = centerY;
       uniforms.uSpriteRect[2] = spriteWidth;
       uniforms.uSpriteRect[3] = spriteHeight;
+      uniforms.uRotCosSin[0] = Math.cos(rotationRad);
+      uniforms.uRotCosSin[1] = Math.sin(rotationRad);
       const [r, g, b, a] = parseRgbaString(nextEdgeColor);
       uniforms.uEdgeColor[0] = r;
       uniforms.uEdgeColor[1] = g;

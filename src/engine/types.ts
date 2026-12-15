@@ -185,7 +185,17 @@ export type ScriptCommandPayload =
   | { type: 'CHARA_SCALE'; lineNumber: number; code: string; scale: number; durationSec?: number; easing?: string }
   | { type: 'CHARA_DEPTH'; lineNumber: number; code: string; depth: number }
   | { type: 'CHARA_FLIP'; lineNumber: number; code: string; flipX: boolean }
-  | { type: 'CHARA_ROLL'; lineNumber: number; code: string; angle: number; durationSec: number; axis?: 'x' | 'z'; resetAll?: boolean }
+  | {
+      type: 'CHARA_ROLL';
+      lineNumber: number;
+      code: string;
+      angle: number;
+      durationSec: number;
+      axis?: 'x' | 'z';
+      pivot?: 'slot' | 'center';
+      relative?: boolean;
+      resetAll?: boolean;
+    }
   | {
       type: 'CHARA_SHAKE';
       lineNumber: number;
@@ -367,6 +377,7 @@ export interface CharacterSlotState {
   flipX: boolean;
   rotation: number;
   rotationX: number;
+  rotationPivot?: 'slot' | 'center';
   transitionSec: number;
   moveEasing?: string;
   opacityTransitionSec: number;
