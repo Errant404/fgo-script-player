@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Region } from '../types/atlas';
 import type { StageState } from '../engine/types';
 import {
+  getWipeClipPaths,
   resolveEasing,
   SLOT_CHILD_DEPTH_OFFSET,
   STAGE_HEIGHT,
@@ -78,8 +79,34 @@ export function Stage({
   const bgImgRef = useRef<HTMLImageElement | null>(null);
   const stageCanvasRef = useRef<HTMLDivElement | null>(null);
   const flashRef = useRef<HTMLDivElement | null>(null);
+  const wipeRef = useRef<HTMLDivElement | null>(null);
   const lastBgUrlRef = useRef<string | null>(null);
   const [prevBgUrl, setPrevBgUrl] = useState<string | null>(null);
+
+  // WAAPI directional/shape wipe overlay (wipein/wipeout/wipeFilter/maskin/maskout)
+  const wipeNonce = state.wipeOverlay?.nonce ?? 0;
+  const wipeSpecRef = useRef(state.wipeOverlay);
+  wipeSpecRef.current = state.wipeOverlay;
+  useEffect(() => {
+    const spec = wipeSpecRef.current;
+    const el = wipeRef.current;
+    if (!wipeNonce || !spec || !el || typeof el.animate !== 'function') return;
+    const [fromClip, toClip] = getWipeClipPaths(
+      spec.style,
+      spec.direction === 'out' ? 'cover' : 'uncover'
+    );
+    const durMs = Math.max(0, Math.round(spec.durationSec * 1000));
+    if (durMs === 0) {
+      el.style.clipPath = toClip;
+      return;
+    }
+    const anim = el.animate([{ clipPath: fromClip }, { clipPath: toClip }], {
+      duration: durMs,
+      easing: 'ease-in-out',
+      fill: 'forwards',
+    });
+    return () => anim.cancel();
+  }, [wipeNonce]);
 
   // WAAPI parameterized stage shake (supports shakeStop cancellation)
   const stageShakeNonce = state.stageShake?.nonce ?? 0;
@@ -256,6 +283,22 @@ export function Stage({
               backgroundColor: state.tintOverlay.color,
               opacity: state.tintOverlay.alpha,
               transition: `opacity ${state.tintOverlay.durationSec}s ease`,
+            }}
+          />
+        )}
+
+        {/* Wipe / Mask Overlay */}
+        {state.wipeOverlay && (
+          <div
+            ref={wipeRef}
+            className="stage-overlay stage-wipe-overlay"
+            style={{
+              backgroundColor: state.wipeOverlay.color,
+              opacity: 1,
+              clipPath:
+                state.wipeOverlay.direction === 'out'
+                  ? 'inset(0% 0% 0% 0%)'
+                  : 'inset(0% 0% 0% 100%)',
             }}
           />
         )}

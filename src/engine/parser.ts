@@ -633,14 +633,7 @@ function parseBracketCommand(
         lineNumber,
         code: params[1] ?? '',
         durationSec: parseNum(params[2]),
-        gap:
-          cmd !== 'charaFadeout'
-            ? {
-                level: 'degraded',
-                name: cmd,
-                reason: 'Fallback to plain fade-out (no cut-in mask exit)',
-              }
-            : undefined,
+        cutStyle: cmd !== 'charaFadeout' ? (params[3] ?? 'leftToRight') : undefined,
       };
 
     case 'charaClear':
@@ -924,11 +917,6 @@ function parseBracketCommand(
         effect: params[2] ?? 'leftToRight',
         durationSec: parseNum(params[3]),
         pause: cmd === 'charaCutinPause',
-        gap: {
-          level: 'degraded',
-          name: cmd,
-          reason: 'Fallback to show (no cut-in mask animation)',
-        },
       };
 
     case 'charaEffect':
@@ -1009,7 +997,6 @@ function parseBracketCommand(
       };
 
     case 'fadeout':
-    case 'maskout':
     case 'endFade':
       return {
         type: 'FADE',
@@ -1017,32 +1004,35 @@ function parseBracketCommand(
         direction: 'out',
         color: normalizeColor(params[1]),
         durationSec: parseNum(params[2]),
-        gap:
-          cmd === 'maskout'
-            ? {
-                level: 'degraded',
-                name: cmd,
-                reason: 'Fallback to solid color fade (no mask shape)',
-              }
-            : undefined,
       };
 
     case 'fadein':
-    case 'maskin':
       return {
         type: 'FADE',
         lineNumber,
         direction: 'in',
         color: normalizeColor(params[1]),
         durationSec: parseNum(params[2]),
-        gap:
-          cmd === 'maskin'
-            ? {
-                level: 'degraded',
-                name: cmd,
-                reason: 'Fallback to solid color fade (no mask shape)',
-              }
-            : undefined,
+      };
+
+    case 'maskout':
+      return {
+        type: 'WIPE',
+        lineNumber,
+        direction: 'out',
+        style: 'circleIn',
+        color: normalizeColor(params[1]),
+        durationSec: parseNum(params[2]),
+      };
+
+    case 'maskin':
+      return {
+        type: 'WIPE',
+        lineNumber,
+        direction: 'in',
+        style: 'circleIn',
+        color: normalizeColor(params[1]),
+        durationSec: parseNum(params[2]),
       };
 
     case 'fadeMove':
@@ -1061,12 +1051,8 @@ function parseBracketCommand(
         lineNumber,
         direction: 'out',
         style: params[1] ?? 'leftToRight',
+        color: '#000000',
         durationSec: parseNum(params[2]),
-        gap: {
-          level: 'degraded',
-          name: cmd,
-          reason: 'Fallback to black fade (no directional/shape wipe)',
-        },
       };
 
     case 'wipein':
@@ -1076,12 +1062,8 @@ function parseBracketCommand(
         lineNumber,
         direction: 'in',
         style: params[1] ?? 'leftToRight',
+        color: '#000000',
         durationSec: parseNum(params[2]),
-        gap: {
-          level: 'degraded',
-          name: cmd,
-          reason: 'Fallback to black fade (no directional/shape wipe)',
-        },
       };
 
     case 'flashin': {

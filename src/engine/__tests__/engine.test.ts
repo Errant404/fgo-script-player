@@ -199,7 +199,6 @@ back on main camera
       ['unimplemented', 'fowardEffect'],
       ['unimplemented', 'charaEffect'],
       ['unimplemented', 'spriteMaskSet'],
-      ['degraded', 'wipeFilter'],
       ['degraded', 'charaSpecialEffect'],
       ['degraded', 'cameraFilter:summon'],
       ['unparsed', 'unknownBrandNewCmd'],

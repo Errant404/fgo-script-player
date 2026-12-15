@@ -66,6 +66,7 @@ export function createInitialStageState(): StageState {
     charaTalkDepthOn: true,
     bgm: null,
     fadeOverlay: { color: '#000000', alpha: 0, durationSec: 0 },
+    wipeOverlay: null,
     tintOverlay: { color: '#000000', alpha: 0, durationSec: 0 },
     flash: null,
     stageShake: null,
@@ -327,6 +328,14 @@ function applySingleCommand(
       slot.visible = false;
       slot.alpha = 0;
       slot.opacityTransitionSec = cmd.durationSec;
+      if (cmd.cutStyle) {
+        slot.cutin = {
+          direction: 'out',
+          style: cmd.cutStyle,
+          durationSec: cmd.durationSec,
+          nonce: (slot.cutin?.nonce ?? 0) + 1,
+        };
+      }
       if (state.talkingCode === cmd.code) {
         state.talkingCode = null;
       }
@@ -547,6 +556,13 @@ function applySingleCommand(
       const slot = getOrCreateSlot(state.characters, cmd.code);
       slot.visible = true;
       slot.alpha = 1;
+      slot.opacityTransitionSec = 0;
+      slot.cutin = {
+        direction: 'in',
+        style: cmd.effect,
+        durationSec: cmd.durationSec,
+        nonce: (slot.cutin?.nonce ?? 0) + 1,
+      };
       return {};
     }
 
@@ -561,6 +577,7 @@ function applySingleCommand(
     }
 
     case 'FADE':
+      state.wipeOverlay = null;
       state.fadeOverlay = {
         color: cmd.color,
         alpha: cmd.direction === 'out' ? 1 : 0,
@@ -570,9 +587,16 @@ function applySingleCommand(
 
     case 'WIPE':
       state.fadeOverlay = {
-        color: '#000000',
-        alpha: cmd.direction === 'out' ? 1 : 0,
+        color: cmd.color ?? '#000000',
+        alpha: 0,
         durationSec: cmd.durationSec,
+      };
+      state.wipeOverlay = {
+        direction: cmd.direction,
+        style: cmd.style,
+        color: cmd.color ?? '#000000',
+        durationSec: cmd.durationSec,
+        nonce: (state.wipeOverlay?.nonce ?? 0) + 1,
       };
       return {};
 

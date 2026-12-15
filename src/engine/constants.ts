@@ -109,3 +109,66 @@ export function startShakeAnimation(el: HTMLElement, spec: ShakeParams): Animati
     { duration: cycleMs, iterations, easing: 'linear' }
   );
 }
+
+/**
+ * Returns [fromClipPath, toClipPath] for a directional/shape wipe overlay or character cut-in.
+ * For `mode === 'cover'` (wipeout / maskout), the overlay grows from empty to full.
+ * For `mode === 'reveal'` (wipein / maskin / charaCutin), the element reveals from empty to full
+ * (for overlay reveal, caller uses 'uncover' which shrinks overlay from full to empty).
+ */
+export function getWipeClipPaths(
+  style: string,
+  mode: 'cover' | 'uncover' | 'reveal' | 'hide'
+): [string, string] {
+  const s = style.toLowerCase();
+
+  // Circle / iris wipe
+  if (s.includes('circle')) {
+    if (mode === 'cover' || mode === 'reveal') {
+      return ['circle(0% at 50% 50%)', 'circle(75% at 50% 50%)'];
+    }
+    return ['circle(75% at 50% 50%)', 'circle(0% at 50% 50%)'];
+  }
+
+  // Eyelid open/close
+  if (s.includes('eye')) {
+    if (mode === 'cover' || mode === 'hide') {
+      return ['inset(50% 0% 50% 0%)', 'inset(0% 0% 0% 0%)'];
+    }
+    return ['inset(0% 0% 0% 0%)', 'inset(50% 0% 50% 0%)'];
+  }
+
+  // Diagonal wipes
+  if (s.includes('leftdowntorightup') || s.includes('rightuptoleftdown')) {
+    if (mode === 'cover' || mode === 'reveal') {
+      return ['polygon(0% 100%, 0% 100%, 0% 100%, 0% 100%)', 'polygon(0% 100%, 0% -100%, 200% 100%, 100% 100%)'];
+    }
+    return ['polygon(0% 100%, 0% -100%, 200% 100%, 100% 100%)', 'polygon(100% 0%, 100% 0%, 100% 0%, 100% 0%)'];
+  }
+  if (s.includes('leftuptorightdown') || s.includes('rightdowntoleftup')) {
+    if (mode === 'cover' || mode === 'reveal') {
+      return ['polygon(0% 0%, 0% 0%, 0% 0%, 0% 0%)', 'polygon(0% 0%, 200% 0%, 100% 100%, 0% 200%)'];
+    }
+    return ['polygon(0% 0%, 200% 0%, 100% 100%, 0% 200%)', 'polygon(100% 100%, 100% 100%, 100% 100%, 100% 100%)'];
+  }
+
+  // Vertical wipes
+  if (s.includes('uptodown') || s.includes('verblind') || s.includes('cutver')) {
+    if (mode === 'cover' || mode === 'reveal') return ['inset(0% 0% 100% 0%)', 'inset(0% 0% 0% 0%)'];
+    return ['inset(0% 0% 0% 0%)', 'inset(100% 0% 0% 0%)'];
+  }
+  if (s.includes('downtoup')) {
+    if (mode === 'cover' || mode === 'reveal') return ['inset(100% 0% 0% 0%)', 'inset(0% 0% 0% 0%)'];
+    return ['inset(0% 0% 0% 0%)', 'inset(0% 0% 100% 0%)'];
+  }
+
+  // Right-to-left horizontal wipe
+  if (s.includes('righttoleft') || s.includes('rollleft')) {
+    if (mode === 'cover' || mode === 'reveal') return ['inset(0% 0% 0% 100%)', 'inset(0% 0% 0% 0%)'];
+    return ['inset(0% 0% 0% 0%)', 'inset(0% 100% 0% 0%)'];
+  }
+
+  // Default: Left-to-right horizontal wipe (leftToRight, rectangleStripLeftToRight, rollRight, windRight)
+  if (mode === 'cover' || mode === 'reveal') return ['inset(0% 100% 0% 0%)', 'inset(0% 0% 0% 0%)'];
+  return ['inset(0% 0% 0% 0%)', 'inset(0% 0% 0% 100%)'];
+}

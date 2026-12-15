@@ -130,7 +130,7 @@ export type ScriptCommandPayload =
       position?: ScriptPosition;
       fsOffset?: 'left' | 'right';
     }
-  | { type: 'CHARA_FADE_OUT'; lineNumber: number; code: string; durationSec: number }
+  | { type: 'CHARA_FADE_OUT'; lineNumber: number; code: string; durationSec: number; cutStyle?: string }
   | { type: 'CHARA_FADE_TIME'; lineNumber: number; code: string; durationSec: number; alpha: number }
   | {
       type: 'CHARA_MOVE';
@@ -217,7 +217,7 @@ export type ScriptCommandPayload =
   | { type: 'CHARA_CUT_IN'; lineNumber: number; code: string; effect: string; durationSec: number; pause: boolean }
   | { type: 'CHARA_EFFECT'; lineNumber: number; code: string; effect: string; stop?: boolean }
   | { type: 'FADE'; lineNumber: number; direction: 'in' | 'out'; color: string; durationSec: number }
-  | { type: 'WIPE'; lineNumber: number; direction: 'in' | 'out'; style: string; durationSec: number }
+  | { type: 'WIPE'; lineNumber: number; direction: 'in' | 'out'; style: string; color?: string; durationSec: number }
   | {
       type: 'FLASH';
       lineNumber: number;
@@ -319,6 +319,14 @@ export interface FlashState {
   nonce: number;
 }
 
+export interface WipeState {
+  direction: 'in' | 'out';
+  style: string;
+  color: string;
+  durationSec: number;
+  nonce: number;
+}
+
 export interface CharacterSlotState {
   code: string;
   assetType: 'chara' | 'image' | 'equip' | 'scene';
@@ -365,6 +373,7 @@ export interface CharacterSlotState {
     nonce: number;
   };
   specialEffect?: { name: string; durationSec: number; nonce: number };
+  cutin?: { direction: 'in' | 'out'; style: string; durationSec: number; nonce: number };
   layerParent?: string;
   subCameraLayer?: string;
   activeEffects: string[];
@@ -391,6 +400,7 @@ export interface StageState {
   charaTalkDepthOn: boolean;
   bgm: { fileName: string; assetUrl: string; volume: number } | null;
   fadeOverlay: { color: string; alpha: number; durationSec: number };
+  wipeOverlay: WipeState | null;
   tintOverlay: { color: string; alpha: number; durationSec: number };
   flash: FlashState | null;
   stageShake: ShakeState | null;

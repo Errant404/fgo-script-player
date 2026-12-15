@@ -14,6 +14,7 @@ import {
   EQUIP_DEFAULT_TOP,
   EQUIP_DISPLAY_WIDTH,
   FILTER_TRANSITION_SEC,
+  getWipeClipPaths,
   resolveEasing,
   SCENE_SET_CENTER_Y,
   SCENE_TEXTURE_HEIGHT,
@@ -90,6 +91,31 @@ export function CharacterSprite({
   const lastFaceRef = useRef<number>(slot.face);
   const [prevAssetUrl, setPrevAssetUrl] = useState<string | null>(null);
   const [prevFace, setPrevFace] = useState<number | null>(null);
+
+  // WAAPI clip-path cut-in / cut-out for charaCutin* / charaCutout
+  const cutinNonce = slot.cutin?.nonce ?? 0;
+  const cutinRef = useRef(slot.cutin);
+  cutinRef.current = slot.cutin;
+  useEffect(() => {
+    const ci = cutinRef.current;
+    const el = slotRootRef.current;
+    if (!cutinNonce || !ci || !el || typeof el.animate !== 'function') return;
+    const [fromClip, toClip] = getWipeClipPaths(
+      ci.style,
+      ci.direction === 'in' ? 'reveal' : 'hide'
+    );
+    const durMs = Math.max(80, Math.round(ci.durationSec * 1000));
+    const anim = el.animate(
+      ci.direction === 'in'
+        ? [{ clipPath: fromClip }, { clipPath: toClip }]
+        : [
+            { clipPath: fromClip, opacity: 1 },
+            { clipPath: toClip, opacity: 1 },
+          ],
+      { duration: durMs, easing: 'ease-in-out' }
+    );
+    return () => anim.cancel();
+  }, [cutinNonce]);
 
   // WAAPI parameterized character shake (supports charaShakeStop cancellation)
   const charaShakeNonce = slot.shake?.nonce ?? 0;
