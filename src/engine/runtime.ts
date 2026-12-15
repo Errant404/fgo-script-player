@@ -399,6 +399,15 @@ export function collectLookaheadAssets(
           });
         }
         break;
+      case 'COMM_CHARA':
+        if (cmd.assetUrl) items.push({ url: cmd.assetUrl, kind: 'image' });
+        if (cmd.charaGraphId && cmd.charaGraphId > 0) {
+          items.push({
+            url: getCharaFigureBaseUrl(script.region, cmd.charaGraphId),
+            kind: 'image',
+          });
+        }
+        break;
       case 'SUB_CAMERA':
         if (cmd.maskUrl) items.push({ url: cmd.maskUrl, kind: 'image' });
         break;

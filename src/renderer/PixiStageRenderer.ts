@@ -1,0 +1,1042 @@
+import {
+  Application,
+  BlurFilter,
+  Container,
+  Filter,
+  Graphics,
+  RenderTexture,
+  Sprite,
+  Texture,
+} from 'pixi.js';
+import type { Region } from '../types/atlas';
+import {
+  CHARA_FACE_DEFAULT_SIZE,
+  CHARA_FACE_PAGE_SIZE,
+  CHARA_FIGURE_DEFAULT_SIZE,
+  EQUIP_DEFAULT_TOP,
+  EQUIP_DISPLAY_WIDTH,
+  SCENE_SET_CENTER_Y,
+  SCENE_TEXTURE_HEIGHT,
+  SCENE_VERTICAL_BLEED_OFFSET,
+  SLOT_CHILD_DEPTH_OFFSET,
+  SLOT_Z_INDEX_BASE,
+  SLOT_Z_INDEX_DEPTH_STEP,
+  SLOT_Z_INDEX_EQUIP_OFFSET,
+  SLOT_Z_INDEX_IMAGE_OFFSET,
+  SLOT_Z_INDEX_TALKING_BOOST,
+  STAGE_CENTER_Y,
+  STAGE_HEIGHT,
+  STAGE_WIDTH_FULLSCREEN,
+  STAGE_WIDTH_STANDARD,
+} from '../engine/constants';
+import type {
+  AnimatedSlotFrame,
+  AnimatedStageFrame,
+  AnimatedSubCameraFrame,
+} from '../engine/timeline';
+import {
+  buildNamedColorFilter,
+  createAberrationFilter,
+  createHologramFilter,
+  createManagedBlurFilter,
+  createSilhouetteFilter,
+  createSubCameraMaskEdgeFilter,
+  parseHexColorInt,
+  type SubCameraMaskFilterHandle,
+} from './filters';
+import { PixiTextureStore } from './textureStore';
+
+const SUB_CAMERA_RT_HEIGHT = 1024;
+
+interface SlotDisplayNode {
+  container: Container;
+  prevBodySprite: Sprite;
+  bodySprite: Sprite;
+  prevFaceSprite: Sprite;
+  faceSprite: Sprite;
+  cutinMask: Graphics;
+  filterKey: string;
+  cachedFilters: Filter[];
+}
+
+interface SubCameraDisplayNode {
+  id: string;
+  rtWidth: number;
+  renderTexture: RenderTexture;
+  sceneRoot: Container;
+  cameraPivot: Container;
+  slotsContainer: Container;
+  slots: Map<string, SlotDisplayNode>;
+  outputSprite: Sprite;
+  maskFilterHandle: SubCameraMaskFilterHandle | null;
+  blurFilter: BlurFilter;
+}
+
+function drawWipeShape(
+  g: Graphics,
+  width: number,
+  height: number,
+  style: string,
+  progress: number,
+  mode: 'cover' | 'uncover' | 'reveal' | 'hide',
+  fillColor: number
+): void {
+  g.clear();
+  const p = Math.max(0, Math.min(1, progress));
+  const s = style.toLowerCase();
+
+  // Circle / iris wipe
+  if (s.includes('circle')) {
+    const maxR = Math.hypot(width / 2, height / 2) * 1.05;
+    const r = mode === 'cover' || mode === 'reveal' ? maxR * p : maxR * (1 - p);
+    if (r > 0.5) {
+      g.circle(width / 2, height / 2, r).fill(fillColor);
+    }
+    return;
+  }
+
+  // Eyelid open/close (top & bottom eyelids meeting at center)
+  if (s.includes('eye')) {
+    const closedFrac = mode === 'cover' || mode === 'hide' ? p : 1 - p;
+    const lidH = (height / 2) * closedFrac;
+    if (lidH > 0.5) {
+      g.rect(0, 0, width, lidH).fill(fillColor);
+      g.rect(0, height - lidH, width, lidH).fill(fillColor);
+    }
+    return;
+  }
+
+  // Diagonal wipes
+  if (s.includes('leftdowntorightup') || s.includes('rightuptoleftdown')) {
+    const k = mode === 'cover' || mode === 'reveal' ? p : 1 - p;
+    if (k <= 0.001) return;
+    if (mode === 'cover' || mode === 'reveal') {
+      const span = 2 * k;
+      g.poly([0, height, 0, height * (1 - span), width * span, height]).fill(fillColor);
+    } else {
+      const span = 2 * k;
+      g.poly([width, 0, width * (1 - span), 0, width, height * span]).fill(fillColor);
+    }
+    return;
+  }
+
+  if (s.includes('leftuptorightdown') || s.includes('rightdowntoleftup')) {
+    const k = mode === 'cover' || mode === 'reveal' ? p : 1 - p;
+    if (k <= 0.001) return;
+    if (mode === 'cover' || mode === 'reveal') {
+      const span = 2 * k;
+      g.poly([0, 0, width * span, 0, 0, height * span]).fill(fillColor);
+    } else {
+      const span = 2 * k;
+      g.poly([width, height, width * (1 - span), height, width, height * (1 - span)]).fill(
+        fillColor
+      );
+    }
+    return;
+  }
+
+  // Vertical wipes
+  if (s.includes('uptodown') || s.includes('verblind') || s.includes('cutver')) {
+    if (mode === 'cover' || mode === 'reveal') {
+      if (p > 0.001) g.rect(0, 0, width, height * p).fill(fillColor);
+    } else {
+      const y0 = height * p;
+      if (height - y0 > 0.5) g.rect(0, y0, width, height - y0).fill(fillColor);
+    }
+    return;
+  }
+
+  if (s.includes('downtoup')) {
+    if (mode === 'cover' || mode === 'reveal') {
+      const h = height * p;
+      if (h > 0.5) g.rect(0, height - h, width, h).fill(fillColor);
+    } else {
+      const h = height * (1 - p);
+      if (h > 0.5) g.rect(0, 0, width, h).fill(fillColor);
+    }
+    return;
+  }
+
+  // Right-to-left horizontal wipe
+  if (s.includes('righttoleft') || s.includes('rollleft')) {
+    if (mode === 'cover' || mode === 'reveal') {
+      const w = width * p;
+      if (w > 0.5) g.rect(width - w, 0, w, height).fill(fillColor);
+    } else {
+      const w = width * (1 - p);
+      if (w > 0.5) g.rect(0, 0, w, height).fill(fillColor);
+    }
+    return;
+  }
+
+  // Default: Left-to-right horizontal wipe
+  if (mode === 'cover' || mode === 'reveal') {
+    const w = width * p;
+    if (w > 0.5) g.rect(0, 0, w, height).fill(fillColor);
+  } else {
+    const x0 = width * p;
+    if (width - x0 > 0.5) g.rect(x0, 0, width - x0, height).fill(fillColor);
+  }
+}
+
+function brightnessToTint(brightness: number): number {
+  const v = Math.max(0, Math.min(255, Math.round(brightness * 255)));
+  return (v << 16) | (v << 8) | v;
+}
+
+/**
+ * WebGL2 PixiJS v8 stage renderer for FGO Story Player.
+ * Consumes `AnimatedStageFrame` snapshots from `StageTimeline` at 60fps.
+ */
+export class PixiStageRenderer {
+  private app: Application;
+  private textureStore = new PixiTextureStore();
+  private initialized = false;
+  private destroyed = false;
+  private logicalWidth = STAGE_WIDTH_STANDARD;
+  private region: Region = 'JP';
+
+  // Scene graph containers
+  private rootContainer = new Container();
+  private mainCameraContainer = new Container();
+  private bgContainer = new Container();
+  private prevBgSprite = new Sprite();
+  private currBgSprite = new Sprite();
+  private mainSlotsContainer = new Container();
+  private subCamerasContainer = new Container();
+  private pictureFrameSprite = new Sprite();
+  private sepiaOverlay = new Graphics();
+  private tintOverlay = new Graphics();
+  private wipeOverlay = new Graphics();
+  private fadeOverlay = new Graphics();
+  private flashOverlay = new Graphics();
+
+  // Camera filters
+  private mainBlurFilter: BlurFilter = createManagedBlurFilter();
+  private mainCameraFilterName = 'normal';
+  private mainCameraNamedFilter: Filter | null = null;
+  private aberrationFilter: Filter | null = null;
+
+  // Dynamic visual pools
+  private mainSlots = new Map<string, SlotDisplayNode>();
+  private subCameras = new Map<string, SubCameraDisplayNode>();
+
+  constructor() {
+    this.app = new Application();
+    this.mainSlotsContainer.sortableChildren = true;
+    this.subCamerasContainer.sortableChildren = true;
+
+    this.prevBgSprite.anchor.set(0.5, 0.5);
+    this.currBgSprite.anchor.set(0.5, 0.5);
+    this.bgContainer.addChild(this.prevBgSprite, this.currBgSprite);
+
+    this.mainCameraContainer.addChild(this.bgContainer, this.mainSlotsContainer);
+
+    this.pictureFrameSprite.anchor.set(0.5, 0.5);
+
+    this.rootContainer.addChild(
+      this.mainCameraContainer,
+      this.subCamerasContainer,
+      this.pictureFrameSprite,
+      this.sepiaOverlay,
+      this.tintOverlay,
+      this.wipeOverlay,
+      this.fadeOverlay,
+      this.flashOverlay
+    );
+  }
+
+  async init(hostEl: HTMLElement): Promise<void> {
+    if (this.initialized || this.destroyed) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    await this.app.init({
+      width: this.logicalWidth,
+      height: STAGE_HEIGHT,
+      backgroundColor: 0x000000,
+      antialias: true,
+      resolution: dpr,
+      autoDensity: false,
+      preserveDrawingBuffer: false,
+      preference: 'webgl',
+    });
+
+    if (this.destroyed) {
+      this.app.destroy(true, { children: true });
+      return;
+    }
+
+    this.app.ticker.stop();
+    this.app.stage.addChild(this.rootContainer);
+
+    const canvas = this.app.canvas as HTMLCanvasElement;
+    canvas.style.display = 'block';
+    canvas.style.width = `${this.logicalWidth}px`;
+    canvas.style.height = `${STAGE_HEIGHT}px`;
+    hostEl.appendChild(canvas);
+
+    this.initialized = true;
+  }
+
+  setRegion(region: Region): void {
+    this.region = region;
+  }
+
+  private ensureSize(fullScreen: boolean): void {
+    const nextWidth = fullScreen ? STAGE_WIDTH_FULLSCREEN : STAGE_WIDTH_STANDARD;
+    if (nextWidth === this.logicalWidth) return;
+    this.logicalWidth = nextWidth;
+    if (this.initialized) {
+      this.app.renderer.resize(nextWidth, STAGE_HEIGHT);
+      const canvas = this.app.canvas as HTMLCanvasElement;
+      canvas.style.width = `${nextWidth}px`;
+      canvas.style.height = `${STAGE_HEIGHT}px`;
+    }
+  }
+
+  render(frame: AnimatedStageFrame): void {
+    if (!this.initialized || this.destroyed) return;
+
+    this.ensureSize(frame.fullScreen);
+    const stageW = this.logicalWidth;
+
+    // 1. Stage shake
+    this.rootContainer.position.set(frame.stageShakeOffset.x, frame.stageShakeOffset.y);
+
+    // 2. Main camera transform (centered pivot so zoom & roll pivot cleanly around stage center)
+    this.mainCameraContainer.pivot.set(stageW / 2, STAGE_CENTER_Y);
+    this.mainCameraContainer.position.set(
+      stageW / 2 - frame.camera.x,
+      STAGE_CENTER_Y + frame.camera.y
+    );
+    this.mainCameraContainer.scale.set(frame.camera.scale);
+    this.mainCameraContainer.rotation = (frame.camera.rotation * Math.PI) / 180;
+
+    // 3. Main camera filters (gray / inversion / darkred / aberration / sepia + blur)
+    this.updateMainCameraFilters(frame.cameraFilter, frame.blurAmount);
+
+    // 4. Main background + dual-layer cross-fade
+    this.updateBackgroundSprite(this.prevBgSprite, frame.prevBackgroundUrl, stageW, 1);
+    this.updateBackgroundSprite(
+      this.currBgSprite,
+      frame.backgroundUrl,
+      stageW,
+      frame.prevBackgroundUrl ? frame.backgroundCrossFadeProgress : 1
+    );
+
+    // 5. Partition slots into main stage vs sub-cameras
+    const mainSlotList: AnimatedSlotFrame[] = [];
+    const subSlotGroups = new Map<string, AnimatedSlotFrame[]>();
+
+    for (const slot of Object.values(frame.slots)) {
+      let effective = slot;
+      if (slot.layerParent && frame.slots[slot.layerParent]) {
+        const parent = frame.slots[slot.layerParent];
+        effective = {
+          ...slot,
+          x: parent.x + slot.x,
+          y: parent.y + slot.y,
+          alpha: slot.alpha * parent.alpha,
+          depth: parent.depth + SLOT_CHILD_DEPTH_OFFSET,
+        };
+      }
+      if (effective.subCameraLayer) {
+        const list = subSlotGroups.get(effective.subCameraLayer) ?? [];
+        list.push(effective);
+        subSlotGroups.set(effective.subCameraLayer, list);
+      } else {
+        mainSlotList.push(effective);
+      }
+    }
+
+    // 6. Update main-stage slots
+    this.syncSlotPool(
+      this.mainSlots,
+      this.mainSlotsContainer,
+      mainSlotList,
+      stageW,
+      0,
+      0,
+      frame
+    );
+
+    // 7. Render sub-cameras into offscreen RenderTextures and composite on stage
+    this.updateSubCameras(frame, subSlotGroups, stageW);
+
+    // 8. Picture frame overlay
+    const pfTex = this.textureStore.getTexture(frame.pictureFrameUrl);
+    if (pfTex) {
+      this.pictureFrameSprite.visible = true;
+      this.pictureFrameSprite.texture = pfTex;
+      const scale = Math.max(stageW / pfTex.width, STAGE_HEIGHT / pfTex.height);
+      this.pictureFrameSprite.scale.set(scale);
+      this.pictureFrameSprite.position.set(stageW / 2, STAGE_CENTER_Y);
+    } else {
+      this.pictureFrameSprite.visible = false;
+    }
+
+    // 9. Sepia effect overlay
+    const hasSepia = frame.activeEffects.some((e) => e.toLowerCase().includes('sepia'));
+    this.sepiaOverlay.clear();
+    if (hasSepia) {
+      this.sepiaOverlay.rect(0, 0, stageW, STAGE_HEIGHT).fill({ color: 0x704214, alpha: 0.24 });
+    }
+
+    // 10. Tint overlay
+    this.tintOverlay.clear();
+    if (frame.tintOverlay.alpha > 0.001) {
+      this.tintOverlay
+        .rect(0, 0, stageW, STAGE_HEIGHT)
+        .fill({
+          color: parseHexColorInt(frame.tintOverlay.color),
+          alpha: Math.min(1, frame.tintOverlay.alpha),
+        });
+    }
+
+    // 11. Wipe / mask overlay
+    if (frame.wipeOverlay) {
+      drawWipeShape(
+        this.wipeOverlay,
+        stageW,
+        STAGE_HEIGHT,
+        frame.wipeOverlay.style,
+        frame.wipeOverlay.progress,
+        frame.wipeOverlay.direction === 'out' ? 'cover' : 'uncover',
+        parseHexColorInt(frame.wipeOverlay.color)
+      );
+    } else {
+      this.wipeOverlay.clear();
+    }
+
+    // 12. Fade overlay
+    this.fadeOverlay.clear();
+    if (frame.fadeOverlay.alpha > 0.001) {
+      this.fadeOverlay
+        .rect(0, 0, stageW, STAGE_HEIGHT)
+        .fill({
+          color: parseHexColorInt(frame.fadeOverlay.color),
+          alpha: Math.min(1, frame.fadeOverlay.alpha),
+        });
+    }
+
+    // 13. Flash overlay
+    this.flashOverlay.clear();
+    if (frame.flash && frame.flash.alpha > 0.001) {
+      this.flashOverlay
+        .rect(0, 0, stageW, STAGE_HEIGHT)
+        .fill({
+          color: parseHexColorInt(frame.flash.color),
+          alpha: Math.min(0.95, frame.flash.alpha),
+        });
+    }
+
+    // 14. Present frame
+    this.app.renderer.render(this.app.stage);
+  }
+
+  private updateMainCameraFilters(filterName: string, blurAmount: number): void {
+    const norm = filterName.toLowerCase();
+    if (norm !== this.mainCameraFilterName) {
+      this.mainCameraFilterName = norm;
+      if (this.mainCameraNamedFilter && this.mainCameraNamedFilter !== this.aberrationFilter) {
+        this.mainCameraNamedFilter.destroy();
+      }
+      if (norm === 'aberration') {
+        if (!this.aberrationFilter) {
+          this.aberrationFilter = createAberrationFilter(5);
+        }
+        this.mainCameraNamedFilter = this.aberrationFilter;
+      } else {
+        this.mainCameraNamedFilter = buildNamedColorFilter(norm);
+      }
+    }
+
+    const active: Filter[] = [];
+    if (this.mainCameraNamedFilter) active.push(this.mainCameraNamedFilter);
+    if (blurAmount > 0.05) {
+      this.mainBlurFilter.strength = blurAmount;
+      active.push(this.mainBlurFilter);
+    }
+    this.mainCameraContainer.filters = active.length > 0 ? active : null;
+  }
+
+  private updateBackgroundSprite(
+    sprite: Sprite,
+    url: string | null,
+    stageW: number,
+    alpha: number
+  ): void {
+    const tex = this.textureStore.getTexture(url);
+    if (!tex || alpha <= 0.001) {
+      sprite.visible = false;
+      return;
+    }
+    sprite.visible = true;
+    sprite.texture = tex;
+    const scale = Math.max(stageW / tex.width, SCENE_TEXTURE_HEIGHT / tex.height);
+    sprite.scale.set(scale);
+    sprite.position.set(stageW / 2, STAGE_CENTER_Y);
+    sprite.alpha = Math.min(1, alpha);
+  }
+
+  private createSlotNode(): SlotDisplayNode {
+    const container = new Container();
+    const prevBodySprite = new Sprite();
+    const bodySprite = new Sprite();
+    const prevFaceSprite = new Sprite();
+    const faceSprite = new Sprite();
+    const cutinMask = new Graphics();
+    container.addChild(prevBodySprite, bodySprite, prevFaceSprite, faceSprite, cutinMask);
+    return {
+      container,
+      prevBodySprite,
+      bodySprite,
+      prevFaceSprite,
+      faceSprite,
+      cutinMask,
+      filterKey: '',
+      cachedFilters: [],
+    };
+  }
+
+  private destroySlotNode(node: SlotDisplayNode): void {
+    for (const f of node.cachedFilters) f.destroy();
+    node.cachedFilters = [];
+    node.container.destroy({ children: true });
+  }
+
+  private syncSlotPool(
+    pool: Map<string, SlotDisplayNode>,
+    parent: Container,
+    slots: AnimatedSlotFrame[],
+    stageW: number,
+    originOffsetX: number,
+    originOffsetY: number,
+    frame: AnimatedStageFrame
+  ): void {
+    const activeCodes = new Set(slots.map((s) => s.code));
+    for (const [code, node] of pool.entries()) {
+      if (!activeCodes.has(code)) {
+        parent.removeChild(node.container);
+        this.destroySlotNode(node);
+        pool.delete(code);
+      }
+    }
+
+    for (const slot of slots) {
+      let node = pool.get(slot.code);
+      if (!node) {
+        node = this.createSlotNode();
+        pool.set(slot.code, node);
+        parent.addChild(node.container);
+      }
+      this.updateSlotNode(node, slot, stageW, originOffsetX, originOffsetY, frame);
+    }
+  }
+
+  private updateSlotNode(
+    node: SlotDisplayNode,
+    slot: AnimatedSlotFrame,
+    stageW: number,
+    originOffsetX: number,
+    originOffsetY: number,
+    frame: AnimatedStageFrame
+  ): void {
+    const tex = this.textureStore.getTexture(slot.assetUrl);
+    if (!tex || (slot.alpha <= 0.001 && !slot.cutin)) {
+      node.container.visible = false;
+      return;
+    }
+
+    node.container.visible = true;
+    node.container.alpha = slot.cutin && slot.cutin.direction === 'out' ? 1 : Math.max(0, Math.min(1, slot.alpha));
+
+    const isTalking =
+      frame.charaTalkOn &&
+      frame.charaTalkDepthOn &&
+      !slot.subCameraLayer &&
+      frame.talkingCode !== null &&
+      slot.code === frame.talkingCode;
+
+    let zIndex =
+      SLOT_Z_INDEX_BASE +
+      Math.round(slot.depth * SLOT_Z_INDEX_DEPTH_STEP) +
+      (isTalking ? SLOT_Z_INDEX_TALKING_BOOST : 0);
+
+    // Reset children defaults
+    node.prevBodySprite.visible = false;
+    node.prevFaceSprite.visible = false;
+    node.faceSprite.visible = false;
+    node.bodySprite.visible = true;
+    node.bodySprite.alpha = 1;
+    node.bodySprite.anchor.set(0, 0);
+    node.bodySprite.position.set(0, 0);
+    node.bodySprite.scale.set(1, 1);
+
+    // Brightness tint (fast GPU vertex tint, zero shader overhead)
+    const tint = slot.filter === 'silhouette' ? 0xffffff : brightnessToTint(slot.brightness);
+    node.bodySprite.tint = tint;
+    node.prevBodySprite.tint = tint;
+    node.faceSprite.tint = tint;
+    node.prevFaceSprite.tint = tint;
+
+    // Slot GPU filters (silhouette / communication hologram / named color filters)
+    this.updateSlotFilters(node, slot);
+
+    const rotZRad = (slot.rotation * Math.PI) / 180;
+    const cosX = Math.cos((slot.rotationX * Math.PI) / 180);
+    const flipSign = slot.flipX ? -1 : 1;
+
+    let maskBoundsW = tex.width;
+    let maskBoundsH = tex.height;
+
+    if (slot.assetType === 'scene') {
+      // SceneSet: cover-scaled stageWidth x SCENE_TEXTURE_HEIGHT, centered around SCENE_SET_CENTER_Y (-200)
+      zIndex = Math.max(1, zIndex);
+      const coverScale = Math.max(stageW / tex.width, SCENE_TEXTURE_HEIGHT / tex.height);
+      node.bodySprite.texture = tex;
+      node.bodySprite.anchor.set(0.5, 0.5);
+      node.bodySprite.scale.set(coverScale);
+      node.container.pivot.set(0, 0);
+      const centerX = originOffsetX + stageW / 2 + slot.x;
+      const centerY =
+        originOffsetY +
+        SCENE_VERTICAL_BLEED_OFFSET -
+        (slot.y - SCENE_SET_CENTER_Y) +
+        SCENE_TEXTURE_HEIGHT / 2;
+      node.container.position.set(centerX, centerY);
+      node.container.scale.set(slot.scale * flipSign, slot.scale * cosX);
+      node.container.rotation = rotZRad;
+      maskBoundsW = stageW;
+      maskBoundsH = SCENE_TEXTURE_HEIGHT;
+    } else if (slot.assetType === 'equip') {
+      zIndex += SLOT_Z_INDEX_EQUIP_OFFSET;
+      const eqScale = EQUIP_DISPLAY_WIDTH / Math.max(1, tex.width);
+      const eqH = tex.height * eqScale;
+      node.bodySprite.texture = tex;
+      node.bodySprite.anchor.set(0.5, 0.5);
+      node.bodySprite.scale.set(eqScale);
+      node.container.pivot.set(0, 0);
+      node.container.position.set(
+        originOffsetX + stageW / 2 + slot.x,
+        originOffsetY + EQUIP_DEFAULT_TOP - slot.y + eqH / 2
+      );
+      node.container.scale.set(slot.scale * flipSign, slot.scale * cosX);
+      node.container.rotation = rotZRad;
+      maskBoundsW = EQUIP_DISPLAY_WIDTH;
+      maskBoundsH = eqH;
+    } else if (slot.assetType === 'image') {
+      zIndex += SLOT_Z_INDEX_IMAGE_OFFSET;
+      node.bodySprite.texture = tex;
+      const isStrip = slot.imageVariant === 'vertical' || slot.imageVariant === 'horizontal';
+      if (isStrip) {
+        // 2048x2048 Unity atlas packed at 1:1 logical pixels in top-left
+        const stripLeft =
+          originOffsetX +
+          (slot.imageVariant === 'vertical' ? (stageW - STAGE_WIDTH_STANDARD) / 2 : 0) +
+          slot.x;
+        const stripTop =
+          originOffsetY + SCENE_VERTICAL_BLEED_OFFSET - (slot.y - SCENE_SET_CENTER_Y);
+        node.bodySprite.anchor.set(0, 0);
+        node.container.pivot.set(0, 0);
+        node.container.position.set(stripLeft, stripTop);
+        node.container.scale.set(slot.scale * flipSign, slot.scale * cosX);
+        node.container.rotation = rotZRad;
+      } else {
+        node.bodySprite.anchor.set(0.5, 0.5);
+        node.container.pivot.set(0, 0);
+        node.container.position.set(
+          originOffsetX + stageW / 2 + slot.x,
+          originOffsetY + STAGE_CENTER_Y - slot.y
+        );
+        node.container.scale.set(slot.scale * flipSign, slot.scale * cosX);
+        node.container.rotation = rotZRad;
+      }
+    } else {
+      // Standard CharaFigure (body + face compositing, Pivot.Top except X-axis flip)
+      const svtScript =
+        slot.charaGraphId && slot.charaGraphId > 0
+          ? this.textureStore.getSvtScript(this.region, slot.charaGraphId)
+          : undefined;
+      const baseDims =
+        slot.charaGraphId && slot.charaGraphId > 0
+          ? this.textureStore.getCharaBaseDims(this.region, slot.charaGraphId)
+          : { width: CHARA_FIGURE_DEFAULT_SIZE, height: CHARA_FIGURE_DEFAULT_SIZE };
+
+      const figureWidth = baseDims.width;
+      const figureHeight = baseDims.height;
+      const offsetX = svtScript?.offsetX ?? 0;
+      const offsetY = svtScript?.offsetY ?? 0;
+      const svtScale = svtScript?.scale ?? 1;
+
+      const faceW =
+        svtScript?.extendData?.faceSizeRect?.[0] ??
+        svtScript?.extendData?.faceSize ??
+        CHARA_FACE_DEFAULT_SIZE;
+      const faceH =
+        svtScript?.extendData?.faceSizeRect?.[1] ??
+        svtScript?.extendData?.faceSize ??
+        CHARA_FACE_DEFAULT_SIZE;
+
+      const bodyClipHeight =
+        faceH === CHARA_FACE_DEFAULT_SIZE && figureHeight === CHARA_FIGURE_DEFAULT_SIZE
+          ? CHARA_FIGURE_DEFAULT_SIZE - CHARA_FACE_DEFAULT_SIZE
+          : figureHeight;
+
+      // Scale factor if merged sheet width differs from base figureWidth
+      const texScale = figureWidth / Math.max(1, tex.source.width);
+      const srcBodyW = Math.round(figureWidth / texScale);
+      const srcBodyH = Math.round(bodyClipHeight / texScale);
+
+      node.bodySprite.texture = this.textureStore.getSubTexture(
+        slot.assetUrl,
+        tex,
+        0,
+        0,
+        srcBodyW,
+        srcBodyH
+      );
+      node.bodySprite.scale.set(texScale);
+      node.bodySprite.alpha = slot.prevAssetUrl ? slot.crossFadeProgress : 1;
+
+      // Previous body during charaCrossFade / charaChange
+      if (slot.prevAssetUrl && slot.crossFadeProgress < 1) {
+        const prevTex = this.textureStore.getTexture(slot.prevAssetUrl);
+        if (prevTex) {
+          const pScale = figureWidth / Math.max(1, prevTex.source.width);
+          node.prevBodySprite.visible = true;
+          node.prevBodySprite.texture = this.textureStore.getSubTexture(
+            slot.prevAssetUrl,
+            prevTex,
+            0,
+            0,
+            Math.round(figureWidth / pScale),
+            Math.round(bodyClipHeight / pScale)
+          );
+          node.prevBodySprite.scale.set(pScale);
+          node.prevBodySprite.alpha = 1;
+        }
+      }
+
+      // Face compositing
+      const computeFaceFrame = (faceNum: number): { sx: number; sy: number; sw: number; sh: number } => {
+        const faceIdx = faceNum - 1;
+        const perRow = Math.max(1, Math.floor(CHARA_FACE_PAGE_SIZE / faceW));
+        const col = faceIdx % perRow;
+        const row = Math.floor(faceIdx / perRow);
+        const page = Math.floor(row / perRow);
+        const rowInPage = row % perRow;
+        const srcX = col * faceW;
+        const srcY =
+          faceH === CHARA_FACE_DEFAULT_SIZE && figureHeight === CHARA_FIGURE_DEFAULT_SIZE
+            ? CHARA_FIGURE_DEFAULT_SIZE - CHARA_FACE_DEFAULT_SIZE + CHARA_FACE_DEFAULT_SIZE * row
+            : figureHeight + CHARA_FACE_PAGE_SIZE * page + rowInPage * faceH;
+        return {
+          sx: Math.round(srcX / texScale),
+          sy: Math.round(srcY / texScale),
+          sw: Math.round(faceW / texScale),
+          sh: Math.round(faceH / texScale),
+        };
+      };
+
+      if (svtScript && slot.prevFaceOnly && slot.prevFaceOnly > 0 && slot.faceFadeProgress < 1) {
+        const pf = computeFaceFrame(slot.prevFaceOnly);
+        if (pf.sy + pf.sh <= tex.source.height) {
+          node.prevFaceSprite.visible = true;
+          node.prevFaceSprite.texture = this.textureStore.getSubTexture(
+            slot.assetUrl,
+            tex,
+            pf.sx,
+            pf.sy,
+            pf.sw,
+            pf.sh
+          );
+          node.prevFaceSprite.position.set(svtScript.faceX, svtScript.faceY);
+          node.prevFaceSprite.scale.set(texScale);
+          node.prevFaceSprite.alpha = slot.prevAssetUrl ? slot.crossFadeProgress : 1;
+        }
+      }
+
+      if (svtScript && slot.face > 0) {
+        const cf = computeFaceFrame(slot.face);
+        if (cf.sy + cf.sh <= tex.source.height) {
+          node.faceSprite.visible = true;
+          node.faceSprite.texture = this.textureStore.getSubTexture(
+            slot.assetUrl,
+            tex,
+            cf.sx,
+            cf.sy,
+            cf.sw,
+            cf.sh
+          );
+          node.faceSprite.position.set(svtScript.faceX, svtScript.faceY);
+          node.faceSprite.scale.set(texScale);
+          const bodyAlpha = slot.prevAssetUrl ? slot.crossFadeProgress : 1;
+          const faceAlpha = slot.prevFaceOnly ? slot.faceFadeProgress : 1;
+          node.faceSprite.alpha = bodyAlpha * faceAlpha;
+        }
+      }
+
+      const totalScale = slot.scale * svtScale;
+      const useCenterYPivot = Math.abs(slot.rotationX) > 0.01;
+      const pivotY = useCenterYPivot ? STAGE_CENTER_Y : 0;
+
+      node.container.pivot.set(figureWidth / 2, pivotY);
+      node.container.position.set(
+        originOffsetX + stageW / 2 + offsetX + slot.x,
+        originOffsetY - offsetY - slot.y + pivotY
+      );
+      node.container.scale.set(totalScale * flipSign, totalScale * cosX);
+      node.container.rotation = rotZRad;
+
+      maskBoundsW = figureWidth;
+      maskBoundsH = bodyClipHeight;
+    }
+
+    node.container.zIndex = zIndex;
+
+    // Cut-in / cut-out directional mask
+    if (slot.cutin) {
+      node.cutinMask.visible = true;
+      const isCenteredAnchor =
+        slot.assetType === 'scene' ||
+        slot.assetType === 'equip' ||
+        (slot.assetType === 'image' &&
+          slot.imageVariant !== 'vertical' &&
+          slot.imageVariant !== 'horizontal');
+      node.cutinMask.position.set(
+        isCenteredAnchor ? -maskBoundsW / 2 : 0,
+        isCenteredAnchor ? -maskBoundsH / 2 : 0
+      );
+      drawWipeShape(
+        node.cutinMask,
+        maskBoundsW,
+        maskBoundsH,
+        slot.cutin.style,
+        slot.cutin.progress,
+        slot.cutin.direction === 'in' ? 'reveal' : 'hide',
+        0xffffff
+      );
+      node.container.mask = node.cutinMask;
+    } else if (node.container.mask) {
+      node.container.mask = null;
+      node.cutinMask.clear();
+      node.cutinMask.visible = false;
+    }
+  }
+
+  private updateSlotFilters(node: SlotDisplayNode, slot: AnimatedSlotFrame): void {
+    const isComm = slot.activeEffects.includes('communication');
+    const key = `${slot.filter}|${slot.filterColor ?? ''}|${isComm ? '1' : '0'}`;
+    if (key === node.filterKey) return;
+
+    for (const f of node.cachedFilters) f.destroy();
+    node.cachedFilters = [];
+    node.filterKey = key;
+
+    if (slot.filter === 'silhouette') {
+      node.cachedFilters.push(createSilhouetteFilter(slot.filterColor));
+    } else {
+      const named = buildNamedColorFilter(slot.filter);
+      if (named) node.cachedFilters.push(named);
+    }
+
+    if (isComm) {
+      node.cachedFilters.push(createHologramFilter());
+    }
+
+    node.container.filters = node.cachedFilters.length > 0 ? node.cachedFilters : null;
+  }
+
+  private updateSubCameras(
+    frame: AnimatedStageFrame,
+    subSlotGroups: Map<string, AnimatedSlotFrame[]>,
+    stageW: number
+  ): void {
+    const activeIds = new Set(Object.keys(frame.subCameras));
+    for (const [id, node] of this.subCameras.entries()) {
+      if (!activeIds.has(id)) {
+        this.subCamerasContainer.removeChild(node.outputSprite);
+        this.destroySubCameraNode(node);
+        this.subCameras.delete(id);
+      }
+    }
+
+    for (const sub of Object.values(frame.subCameras)) {
+      const slots = subSlotGroups.get(sub.id) ?? [];
+      let node = this.subCameras.get(sub.id);
+      const desiredRtWidth = sub.maskUrl ? STAGE_WIDTH_STANDARD : stageW;
+
+      if (!node) {
+        node = this.createSubCameraNode(sub.id, desiredRtWidth);
+        this.subCameras.set(sub.id, node);
+        this.subCamerasContainer.addChild(node.outputSprite);
+      } else if (node.rtWidth !== desiredRtWidth) {
+        node.rtWidth = desiredRtWidth;
+        node.renderTexture.resize(desiredRtWidth, SUB_CAMERA_RT_HEIGHT, this.app.renderer.resolution);
+      }
+
+      if (sub.alpha <= 0.001 || slots.length === 0) {
+        node.outputSprite.visible = false;
+        continue;
+      }
+
+      this.renderSubCamera(node, sub, slots, stageW, frame);
+    }
+  }
+
+  private createSubCameraNode(id: string, rtWidth: number): SubCameraDisplayNode {
+    const renderTexture = RenderTexture.create({
+      width: rtWidth,
+      height: SUB_CAMERA_RT_HEIGHT,
+      resolution: this.app.renderer.resolution,
+    });
+    const sceneRoot = new Container();
+    const cameraPivot = new Container();
+    const slotsContainer = new Container();
+    slotsContainer.sortableChildren = true;
+    cameraPivot.addChild(slotsContainer);
+    sceneRoot.addChild(cameraPivot);
+
+    const outputSprite = new Sprite(renderTexture);
+    outputSprite.anchor.set(0.5, 0.5);
+
+    return {
+      id,
+      rtWidth,
+      renderTexture,
+      sceneRoot,
+      cameraPivot,
+      slotsContainer,
+      slots: new Map(),
+      outputSprite,
+      maskFilterHandle: null,
+      blurFilter: createManagedBlurFilter(),
+    };
+  }
+
+  private destroySubCameraNode(node: SubCameraDisplayNode): void {
+    for (const slotNode of node.slots.values()) {
+      this.destroySlotNode(slotNode);
+    }
+    node.slots.clear();
+    node.maskFilterHandle?.filter.destroy();
+    node.blurFilter.destroy();
+    node.sceneRoot.destroy({ children: true });
+    node.outputSprite.destroy();
+    node.renderTexture.destroy(true);
+  }
+
+  private renderSubCamera(
+    node: SubCameraDisplayNode,
+    sub: AnimatedSubCameraFrame,
+    slots: AnimatedSlotFrame[],
+    stageW: number,
+    frame: AnimatedStageFrame
+  ): void {
+    const rtW = node.rtWidth;
+    const originOffsetX = (rtW - stageW) / 2;
+    const originOffsetY = SUB_CAMERA_RT_HEIGHT / 2 - STAGE_CENTER_Y; // +224px
+
+    // Populate sub-camera's own slots in identical stage coordinates shifted into the 1024-tall RT
+    this.syncSlotPool(
+      node.slots,
+      node.slotsContainer,
+      slots,
+      stageW,
+      originOffsetX,
+      originOffsetY,
+      frame
+    );
+
+    // Apply sub-camera pan / zoom / roll around RT center
+    node.cameraPivot.pivot.set(rtW / 2, SUB_CAMERA_RT_HEIGHT / 2);
+    node.cameraPivot.position.set(
+      rtW / 2 - sub.cameraX,
+      SUB_CAMERA_RT_HEIGHT / 2 + sub.cameraY
+    );
+    node.cameraPivot.scale.set(sub.cameraScale);
+    node.cameraPivot.rotation = (sub.cameraRotation * Math.PI) / 180;
+
+    // Render offscreen into RenderTexture (transparent clear)
+    this.app.renderer.render({
+      container: node.sceneRoot,
+      target: node.renderTexture,
+      clear: true,
+      clearColor: [0, 0, 0, 0],
+    });
+
+    // Composite onto main stage at (stageW/2 + sub.x, STAGE_CENTER_Y - sub.y)
+    const centerX = stageW / 2 + sub.x;
+    const centerY = STAGE_CENTER_Y - sub.y;
+    const dispW = rtW * sub.scale;
+    const dispH = SUB_CAMERA_RT_HEIGHT * sub.scale;
+
+    node.outputSprite.visible = true;
+    node.outputSprite.position.set(centerX, centerY);
+    node.outputSprite.scale.set(sub.scale);
+    node.outputSprite.alpha = Math.max(0, Math.min(1, sub.alpha));
+    node.outputSprite.zIndex = SLOT_Z_INDEX_BASE + Math.round(sub.depth * SLOT_Z_INDEX_DEPTH_STEP);
+
+    // Sub-camera mask + edge border + blur filters
+    const filters: Filter[] = [];
+    if (sub.maskUrl) {
+      const maskTex: Texture | null = this.textureStore.getTexture(sub.maskUrl);
+      if (maskTex) {
+        if (!node.maskFilterHandle) {
+          node.maskFilterHandle = createSubCameraMaskEdgeFilter(
+            maskTex,
+            sub.edgeWidth,
+            sub.edgeColor
+          );
+        }
+        node.maskFilterHandle.update(
+          maskTex,
+          centerX - dispW / 2,
+          centerY - dispH / 2,
+          dispW,
+          dispH,
+          sub.edgeWidth,
+          sub.edgeColor
+        );
+        filters.push(node.maskFilterHandle.filter);
+      } else {
+        // Hide unmasked flash while mask texture is still decoding
+        node.outputSprite.visible = false;
+      }
+    }
+
+    if (sub.blurAmount > 0.05) {
+      node.blurFilter.strength = sub.blurAmount;
+      filters.push(node.blurFilter);
+    }
+
+    node.outputSprite.filters = filters.length > 0 ? filters : null;
+  }
+
+  destroy(): void {
+    if (this.destroyed) return;
+    this.destroyed = true;
+
+    for (const node of this.mainSlots.values()) {
+      this.destroySlotNode(node);
+    }
+    this.mainSlots.clear();
+
+    for (const sub of this.subCameras.values()) {
+      this.destroySubCameraNode(sub);
+    }
+    this.subCameras.clear();
+
+    this.mainBlurFilter.destroy();
+    if (this.mainCameraNamedFilter && this.mainCameraNamedFilter !== this.aberrationFilter) {
+      this.mainCameraNamedFilter.destroy();
+    }
+    this.aberrationFilter?.destroy();
+    this.textureStore.destroy();
+
+    if (this.initialized) {
+      this.app.destroy(true, { children: true });
+      this.initialized = false;
+    }
+  }
+}

@@ -86,6 +86,7 @@ export function App() {
   const [uiHidden, setUiHidden] = useState(false);
   const [stageScale, setStageScale] = useState(1);
   const [forceLandscape, setForceLandscape] = useState(false);
+  const [snapNonce, setSnapNonce] = useState(0);
 
   // Detect phone/mobile portrait and force landscape rotation
   useEffect(() => {
@@ -220,6 +221,9 @@ export function App() {
     ) => {
       clearTimers();
       const res = advanceExecution(script, fromState, execCtx, { skipWaits });
+      if (skipWaits) {
+        setSnapNonce((n) => n + 1);
+      }
       setStageState(res.state);
       audioManager.applyEffects(res.audioEffects);
 
@@ -332,6 +336,7 @@ export function App() {
           // Wait until current frame assets are fully ready before lifting black screen
           await resourceCache.preloadAndWait(collectActiveStateAssets(parsed, restored));
           historyIdRef.current = restoredHistory.length + 1;
+          setSnapNonce((n) => n + 1);
           setStageState(restored);
           setHistory(restoredHistory);
           audioManager.syncBgm(restored.bgm);
@@ -416,6 +421,7 @@ export function App() {
       if (!selection) return;
       clearTimers();
       const restored = cloneStageState(entry.snapshot);
+      setSnapNonce((n) => n + 1);
       setStageState(restored);
       setHistory((prev) => {
         const idx = prev.findIndex((h) => h.id === entry.id);
@@ -462,6 +468,7 @@ export function App() {
         resourceCache.resetPreloadQueue();
         await resourceCache.preloadAndWait(collectActiveStateAssets(parsedScript, restored));
         historyIdRef.current = restoredHistory.length + 1;
+        setSnapNonce((n) => n + 1);
         setStageState(restored);
         setHistory(restoredHistory);
         audioManager.syncBgm(restored.bgm);
@@ -735,7 +742,9 @@ export function App() {
 
           <Stage
             region={settings.region}
+            scriptKey={parsedScript ? `${parsedScript.region}:${parsedScript.scriptId}` : 'empty'}
             state={stageState}
+            snapNonce={snapNonce}
             onStageClick={handleAdvance}
             onSkipMovie={handleSkipMovie}
             onScaleChange={handleStageScaleChange}

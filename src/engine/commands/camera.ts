@@ -164,7 +164,10 @@ export const cameraCommandGroups: CommandGroup[] = [
       'subStretchout',
     ],
     parse: (cmd, params, _raw, lineNumber, ctx) => {
-      const target = params[1]?.startsWith('#') ? params[1] : undefined;
+      const hasExplicitTarget = Boolean(params[1]?.startsWith('#'));
+      const target = hasExplicitTarget ? params[1] : undefined;
+      const argOffset = hasExplicitTarget ? 1 : 0;
+      const p = (idx: number) => params[idx + argOffset];
       const base = {
         type: 'SUB_CAMERA' as const,
         lineNumber,
@@ -176,88 +179,89 @@ export const cameraCommandGroups: CommandGroup[] = [
 
       if (cmd === 'subCameraFilter') {
         // [subCameraFilter #A maskEdge cut359_mask10 5 255,255,255,255] or [subCameraFilter #A through]
-        const mode = params[2] ?? '';
-        const maskName = mode.startsWith('mask') ? params[3] : undefined;
+        const mode = p(1) ?? '';
+        const maskName = mode.startsWith('mask') ? p(2) : undefined;
+        const isMaskEdge = mode.startsWith('maskEdge');
         return {
           ...base,
           maskUrl: maskName ? getImageAssetUrl(ctx.region, maskName) : undefined,
-          edgeWidth: mode === 'maskEdge' ? parseNum(params[4]) : 0,
-          edgeColor: mode === 'maskEdge' ? parseRgbaCsv(params[5]) : 'rgba(255,255,255,0)',
+          edgeWidth: isMaskEdge ? parseNum(p(3)) : 0,
+          edgeColor: isMaskEdge ? parseRgbaCsv(p(4)) : 'rgba(255,255,255,0)',
         };
       }
       if (cmd.startsWith('subRenderFadein')) {
-        // [subRenderFadein* #A <dur> <x,y>]
+        // [subRenderFadein* [#A] <dur> <x,y>]
         return {
           ...base,
-          durationSec: parseNum(params[2]),
-          position: params[3] !== undefined ? parsePosition(params[3]) : undefined,
+          durationSec: parseNum(p(1)),
+          position: p(2) !== undefined ? parsePosition(p(2)) : undefined,
         };
       }
       if (cmd === 'subRenderFadeout') {
-        return { ...base, durationSec: parseNum(params[2]) };
+        return { ...base, durationSec: parseNum(p(1)) };
       }
       if (cmd.startsWith('subRenderMoveEase') || cmd.startsWith('subRenderMove')) {
         if (cmd.includes('Scale')) {
           return {
             ...base,
-            scale: parseNum(params[2], 1),
-            durationSec: parseNum(params[3]),
-            easing: cmd.includes('Ease') ? params[4] : undefined,
+            scale: parseNum(p(1), 1),
+            durationSec: parseNum(p(2)),
+            easing: cmd.includes('Ease') ? p(3) : undefined,
           };
         }
-        // [subRenderMove* #A <x,y> <dur> [easing]]
+        // [subRenderMove* [#A] <x,y> <dur> [easing]]
         return {
           ...base,
-          position: parsePosition(params[2]),
-          durationSec: parseNum(params[3]),
-          easing: cmd.includes('Ease') ? params[4] : undefined,
+          position: parsePosition(p(1)),
+          durationSec: parseNum(p(2)),
+          easing: cmd.includes('Ease') ? p(3) : undefined,
         };
       }
       if (cmd === 'subRenderScale') {
-        return { ...base, scale: parseNum(params[2], 1), durationSec: 0 };
+        return { ...base, scale: parseNum(p(1), 1), durationSec: 0 };
       }
       if (cmd === 'subRenderDepth') {
-        return { ...base, depth: parseNum(params[2]) };
+        return { ...base, depth: parseNum(p(1)) };
       }
       if (cmd === 'subCameraMove') {
         // [subCameraMove #A <dur> <x,y> <scale>]
         return {
           ...base,
-          durationSec: parseNum(params[2]),
-          position: parsePosition(params[3]),
-          scale: parseNum(params[4], 1),
+          durationSec: parseNum(p(1)),
+          position: parsePosition(p(2)),
+          scale: parseNum(p(3), 1),
         };
       }
       if (cmd === 'subCameraMoveEase') {
         // [subCameraMoveEase #A <x,y> <dur> <easing> <scale>]
         return {
           ...base,
-          position: parsePosition(params[2]),
-          durationSec: parseNum(params[3]),
-          easing: params[4],
-          scale: parseNum(params[5], 1),
+          position: parsePosition(p(1)),
+          durationSec: parseNum(p(2)),
+          easing: p(3),
+          scale: parseNum(p(4), 1),
         };
       }
       if (cmd === 'subCameraHome') {
-        return { ...base, durationSec: parseNum(params[2]) };
+        return { ...base, durationSec: parseNum(p(1)) };
       }
       if (cmd === 'subCameraRoll') {
-        return { ...base, scale: parseNum(params[2]), durationSec: 0 };
+        return { ...base, scale: parseNum(p(1)), durationSec: 0 };
       }
       if (cmd === 'subCameraRollMove') {
-        return { ...base, durationSec: parseNum(params[2]), scale: parseNum(params[3]) };
+        return { ...base, durationSec: parseNum(p(1)), scale: parseNum(p(2)) };
       }
       if (cmd === 'subBlur' || cmd === 'subBlur2') {
         return {
           ...base,
-          durationSec: parseNum(params[3]),
-          blurAmount: parseNum(params[5] ?? params[4]),
+          durationSec: parseNum(p(2)),
+          blurAmount: parseNum(p(4) ?? p(3)),
         };
       }
       if (cmd === 'subBlurOff' || cmd === 'subBlur2Off') {
         return {
           ...base,
-          durationSec: parseNum(params[3]),
+          durationSec: parseNum(p(2)),
           blurAmount: 0,
         };
       }

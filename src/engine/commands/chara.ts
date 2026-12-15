@@ -506,13 +506,6 @@ export const charaCommandGroups: CommandGroup[] = [
         parentCode: !isSubCameraLayer && !isNormalLayer && params[2] ? params[1] : undefined,
         childCode: isSubCameraLayer || isNormalLayer ? (params[1] ?? '') : (params[2] ?? params[1] ?? ''),
         subCameraLayer: subTarget,
-        gap: isSubCameraLayer
-          ? {
-              level: 'unimplemented',
-              name: 'charaLayer:sub',
-              reason: 'Sub-camera layer assignment not yet rendered (pending PixiJS renderer)',
-            }
-          : undefined,
       };
     },
   },
