@@ -15,6 +15,58 @@ function noopGroup(names: readonly string[], reason?: string): CommandGroup {
   };
 }
 
+const SUPPORTED_WAIT_CHANNELS = new Set([
+  'fade',
+  'wipe',
+  'mask',
+  'camera',
+  'charaMove',
+  'charaCrossFade',
+  'charaChange',
+  'charaFade',
+  'charaCut',
+  'scene',
+  'flash',
+]);
+
+function computeChannelWaitSec(state: StageState, channel: string, targetCode?: string): number {
+  const slots = targetCode
+    ? state.characters[targetCode]
+      ? [state.characters[targetCode]]
+      : []
+    : Object.values(state.characters);
+
+  switch (channel) {
+    case 'fade':
+      return state.fadeOverlay.durationSec;
+    case 'wipe':
+    case 'mask':
+      return state.wipeOverlay?.durationSec ?? state.fadeOverlay.durationSec;
+    case 'camera':
+      return state.camera.durationSec;
+    case 'scene':
+      return state.backgroundCrossFadeSec;
+    case 'flash':
+      return state.flash && state.flash.mode === 'once'
+        ? state.flash.inSec + state.flash.outSec
+        : 0;
+    case 'charaMove':
+      return slots.reduce((max, s) => {
+        const d = s.moveReturn ? s.moveReturn.durationSec : s.transitionSec;
+        return Math.max(max, d);
+      }, 0);
+    case 'charaCrossFade':
+    case 'charaChange':
+      return slots.reduce((max, s) => Math.max(max, s.crossFadeSec), 0);
+    case 'charaFade':
+      return slots.reduce((max, s) => Math.max(max, s.opacityTransitionSec), 0);
+    case 'charaCut':
+      return slots.reduce((max, s) => Math.max(max, s.cutin?.durationSec ?? 0), 0);
+    default:
+      return 0;
+  }
+}
+
 export const flowCommandGroups: CommandGroup[] = [
   {
     names: ['messageOff'],
@@ -51,13 +103,24 @@ export const flowCommandGroups: CommandGroup[] = [
       if (waitKind === 'time') {
         return { type: 'WAIT', lineNumber, kind: 'time', durationSec: parseNum(params[2]) };
       }
-      if (waitKind === 'fade' || waitKind === 'wipe') {
-        return { type: 'WAIT', lineNumber, kind: 'fade', durationSec: 0 };
+      if (waitKind === 'fade' || waitKind === 'wipe' || waitKind === 'mask') {
+        return { type: 'WAIT', lineNumber, kind: 'fade', channel: waitKind, durationSec: 0 };
+      }
+      if (SUPPORTED_WAIT_CHANNELS.has(waitKind)) {
+        return {
+          type: 'WAIT',
+          lineNumber,
+          kind: 'channel',
+          channel: waitKind,
+          targetCode: params[2],
+          durationSec: 0,
+        };
       }
       return {
         type: 'WAIT',
         lineNumber,
         kind: 'other',
+        channel: waitKind,
         durationSec: 0,
         gap: {
           level: 'unimplemented',
@@ -265,8 +328,9 @@ export function executeFlowCommand(
         state.waitingTouch = true;
         return { handled: true, stop: true };
       }
-      if (cmd.kind === 'fade') {
-        const sec = state.fadeOverlay.durationSec > 0 ? state.fadeOverlay.durationSec : cmd.durationSec;
+      if (cmd.kind === 'fade' || cmd.kind === 'channel') {
+        const channel = cmd.channel ?? 'fade';
+        const sec = computeChannelWaitSec(state, channel, cmd.targetCode) || cmd.durationSec;
         const ms = Math.max(0, Math.round(sec * 1000));
         if (ms > 0) return { handled: true, waitMs: ms };
       }

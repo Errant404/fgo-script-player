@@ -100,6 +100,78 @@ export function resolveEasing(name?: string): string {
   return UNITY_EASING_MAP[name.toLowerCase()] ?? 'ease';
 }
 
+/**
+ * Evaluate a Unity Penner easing function at normalized progress t in [0, 1].
+ */
+export function evaluateEasing(name: string | undefined, rawT: number): number {
+  const t = Math.max(0, Math.min(1, rawT));
+  if (t <= 0) return 0;
+  if (t >= 1) return 1;
+  const key = (name ?? '').toLowerCase();
+  const c1 = 1.70158;
+  const c2 = c1 * 1.525;
+  const c3 = c1 + 1;
+  switch (key) {
+    case 'linear':
+      return t;
+    case 'easeinsine':
+      return 1 - Math.cos((t * Math.PI) / 2);
+    case 'easeoutsine':
+      return Math.sin((t * Math.PI) / 2);
+    case 'easeinoutsine':
+      return -(Math.cos(Math.PI * t) - 1) / 2;
+    case 'easeinquad':
+      return t * t;
+    case 'easeoutquad':
+      return 1 - (1 - t) * (1 - t);
+    case 'easeinoutquad':
+      return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+    case 'easeincubic':
+      return t * t * t;
+    case 'easeoutcubic':
+      return 1 - Math.pow(1 - t, 3);
+    case 'easeinoutcubic':
+      return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    case 'easeinquart':
+      return t * t * t * t;
+    case 'easeoutquart':
+      return 1 - Math.pow(1 - t, 4);
+    case 'easeinoutquart':
+      return t < 0.5 ? 8 * t * t * t * t : 1 - Math.pow(-2 * t + 2, 4) / 2;
+    case 'easeinquint':
+      return t * t * t * t * t;
+    case 'easeoutquint':
+      return 1 - Math.pow(1 - t, 5);
+    case 'easeinoutquint':
+      return t < 0.5 ? 16 * t * t * t * t * t : 1 - Math.pow(-2 * t + 2, 5) / 2;
+    case 'easeinexpo':
+      return Math.pow(2, 10 * t - 10);
+    case 'easeoutexpo':
+      return 1 - Math.pow(2, -10 * t);
+    case 'easeinoutexpo':
+      return t < 0.5 ? Math.pow(2, 20 * t - 10) / 2 : (2 - Math.pow(2, -20 * t + 10)) / 2;
+    case 'easeincirc':
+      return 1 - Math.sqrt(1 - t * t);
+    case 'easeoutcirc':
+      return Math.sqrt(1 - Math.pow(t - 1, 2));
+    case 'easeinoutcirc':
+      return t < 0.5
+        ? (1 - Math.sqrt(1 - Math.pow(2 * t, 2))) / 2
+        : (Math.sqrt(1 - Math.pow(-2 * t + 2, 2)) + 1) / 2;
+    case 'easeinback':
+      return c3 * t * t * t - c1 * t * t;
+    case 'easeoutback':
+      return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+    case 'easeinoutback':
+      return t < 0.5
+        ? (Math.pow(2 * t, 2) * ((c2 + 1) * 2 * t - c2)) / 2
+        : (Math.pow(2 * t - 2, 2) * ((c2 + 1) * (t * 2 - 2) + c2) + 2) / 2;
+    default:
+      // Smooth default matching FGO/CSS ease-out-quad feel
+      return 1 - (1 - t) * (1 - t);
+  }
+}
+
 export interface ShakeParams {
   intervalSec: number;
   powerX: number;

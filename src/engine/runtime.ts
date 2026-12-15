@@ -1,6 +1,6 @@
 import { getCharaFigureBaseUrl } from '../services/atlasApi';
 import { executeRegisteredCommand } from './commands';
-import { COMMIT_FRAME_WAIT_MS, MAX_EXECUTION_STEPS } from './constants';
+import { MAX_EXECUTION_STEPS } from './constants';
 import type {
   DialogueNode,
   HistoryEntry,
@@ -167,17 +167,18 @@ export function advanceExecution(
     const cmd = script.commands[state.pc];
 
     if (
-      !options?.skipWaits &&
       cmd.type === 'CHARA_MOVE' &&
       !cmd.isReturn &&
       positionedInBatch.has(cmd.code)
     ) {
-      return {
-        state,
-        audioEffects,
-        waitMs: COMMIT_FRAME_WAIT_MS,
-        interactiveStop: false,
-      };
+      const existing = state.characters[cmd.code];
+      if (existing) {
+        existing.moveFrom = {
+          x: existing.x,
+          y: existing.y,
+          nonce: (existing.moveFrom?.nonce ?? 0) + 1,
+        };
+      }
     }
 
     const outcome = applySingleCommand(cmd, state, script, ctx, audioEffects);

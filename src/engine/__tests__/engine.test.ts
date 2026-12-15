@@ -8,6 +8,7 @@ import {
   fastForwardToStep,
   type ExecutionContext,
 } from '../runtime';
+import { StageTimeline } from '../timeline';
 
 const maleCtx: ExecutionContext = { masterGender: 'male', masterName: 'Gudao' };
 
@@ -51,7 +52,7 @@ describe('FGO Script Engine Regression Tests', () => {
     expect(ffPc.history.length).toBe(3);
   });
 
-  it('commits starting position before charaMove, separates opacity/move durations, and honors fade/wt waits', () => {
+  it('records moveFrom before charaMove, separates opacity/move durations, and honors fade/channel/wt waits', () => {
     const script = `
 [charaSet U 5009001 1 ニトクリス]
 [fadeout black 1.0]
@@ -59,6 +60,8 @@ describe('FGO Script Engine Regression Tests', () => {
 [charaFadein U 0.4 0,260]
 [charaMove U 0,30 3.0]
 [wt 3.4]
+[charaMove U 120,30 0.8]
+[wait charaMove U]
 [charaFadeout U 0.7]
 [end]
 `;
@@ -70,21 +73,68 @@ describe('FGO Script Engine Regression Tests', () => {
 
     const t2 = advanceExecution(parsed, t1.state, maleCtx);
     expect(t2.interactiveStop).toBe(false);
-    expect(t2.waitMs).toBe(32);
-    expect(t2.state.characters.U.y).toBe(260);
+    expect(t2.waitMs).toBe(3400);
+    expect(t2.state.characters.U.moveFrom).toEqual({ x: 0, y: 260, nonce: 1 });
+    expect(t2.state.characters.U.y).toBe(30);
+    expect(t2.state.characters.U.transitionSec).toBe(3.0);
     expect(t2.state.characters.U.opacityTransitionSec).toBe(0.4);
-    expect(t2.state.characters.U.transitionSec).toBe(0);
 
     const t3 = advanceExecution(parsed, t2.state, maleCtx);
     expect(t3.interactiveStop).toBe(false);
-    expect(t3.waitMs).toBe(3400);
-    expect(t3.state.characters.U.y).toBe(30);
-    expect(t3.state.characters.U.transitionSec).toBe(3.0);
-    expect(t3.state.characters.U.opacityTransitionSec).toBe(0.4);
+    expect(t3.waitMs).toBe(800);
+    expect(t3.state.characters.U.x).toBe(120);
 
     const t4 = advanceExecution(parsed, t3.state, maleCtx);
     expect(t4.state.characters.U.opacityTransitionSec).toBe(0.7);
-    expect(t4.state.characters.U.transitionSec).toBe(3.0);
+    expect(t4.state.characters.U.transitionSec).toBe(0.8);
+  });
+
+  it('StageTimeline interpolates concurrent alpha/move/camera/subCamera tweens deterministically and snaps cleanly', () => {
+    const script = `
+[charaSet U 5009001 1 ニトクリス]
+[charaFadein U 0.4 0,260]
+[charaMoveEase U 0,30 3.0 linear]
+[cameraMove 1.0 100,-50 1.5]
+[cameraRollMove 1.0 20]
+[subCameraOn 1]
+[subRenderFadein #A 0.5 0,0]
+[subRenderMove #A 200,-100 1.0]
+[wt 3.0]
+[end]
+`;
+    const parsed = parseScript('JP', 'timeline_test', script);
+    const step = advanceExecution(parsed, createInitialStageState(), maleCtx);
+
+    const timeline = new StageTimeline();
+    timeline.syncState(step.state, false);
+
+    // Frame 0: starts at moveFrom (0, 260) with alpha 0
+    const f0 = timeline.getFrame();
+    expect(f0.slots.U.y).toBe(260);
+    expect(f0.slots.U.alpha).toBe(0);
+    expect(f0.camera.x).toBe(0);
+    expect(f0.subCameras['#A'].alpha).toBe(0);
+
+    // At 200ms: alpha is 0.5 (400ms fade), y moved 200/3000 linearly (~244.67)
+    const f200 = timeline.tick(200);
+    expect(f200.slots.U.alpha).toBeCloseTo(0.5, 2);
+    expect(f200.slots.U.y).toBeCloseTo(260 - 230 * (200 / 3000), 1);
+    expect(timeline.getChannelRemainingMs('charaMove', 'U')).toBe(2800);
+    expect(timeline.getChannelRemainingMs('charaFade', 'U')).toBe(200);
+
+    // At 1500ms total (+1300ms): fade finished (1.0), move halfway (145), camera finished
+    const f1500 = timeline.tick(1300);
+    expect(f1500.slots.U.alpha).toBe(1);
+    expect(f1500.slots.U.y).toBeCloseTo(145, 1);
+    expect(f1500.camera.x).toBe(100);
+    expect(f1500.camera.rotation).toBe(20);
+    expect(f1500.subCameras['#A'].alpha).toBe(1);
+    expect(f1500.subCameras['#A'].x).toBe(200);
+
+    // snapFinite completes remaining move immediately
+    const snapped = timeline.snapFinite();
+    expect(snapped.slots.U.y).toBe(30);
+    expect(timeline.getChannelRemainingMs('charaMove', 'U')).toBe(0);
   });
 
   it('clears stale talkingCode on fadeout/charaTalk off and matches speaker baseName', () => {
@@ -184,7 +234,7 @@ back on main camera
 [cameraRoll 15]
 [messageShake 0.3 5]
 [jingle BGM_EVENT_1]
-[wait charaMove]
+[wait effect]
 [ifClear 100]
 [endIf]
 [speed 50]
@@ -214,7 +264,7 @@ back on main camera
     expect(gaps).toEqual([
       ['degraded', 'bScene'],
       ['degraded', 'jingle'],
-      ['unimplemented', 'wait:charaMove'],
+      ['unimplemented', 'wait:effect'],
       ['degraded', 'ifClear'],
       ['unimplemented', 'speed'],
       ['unimplemented', 'input'],

@@ -271,7 +271,14 @@ export type ScriptCommandPayload =
   | { type: 'VOICE_STOP'; lineNumber: number; fileName?: string }
   | { type: 'SOUND_STOP_ALL'; lineNumber: number; fadeoutSec?: number }
   | { type: 'MESSAGE_VISIBLE'; lineNumber: number; visible: boolean }
-  | { type: 'WAIT'; lineNumber: number; kind: 'time' | 'touch' | 'fade' | 'other'; durationSec: number }
+  | {
+      type: 'WAIT';
+      lineNumber: number;
+      kind: 'time' | 'touch' | 'fade' | 'channel' | 'other';
+      durationSec: number;
+      channel?: string;
+      targetCode?: string;
+    }
   | { type: 'CRI_MOVIE'; lineNumber: number; movieName: string; movieUrl: string }
   | { type: 'LABEL'; lineNumber: number; name: string }
   | { type: 'FLAG'; lineNumber: number; name: string; value: string }
@@ -385,6 +392,8 @@ export interface CharacterSlotState {
   };
   specialEffect?: { name: string; durationSec: number; nonce: number };
   cutin?: { direction: 'in' | 'out'; style: string; durationSec: number; nonce: number };
+  /** Exact starting coordinates when placed and moved in the same execution tick. */
+  moveFrom?: { x: number; y: number; nonce: number };
   layerParent?: string;
   subCameraLayer?: string;
   activeEffects: string[];
