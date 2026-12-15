@@ -4,10 +4,13 @@ import { resourceCache } from './cache';
 class AudioManager {
   private bgmAudio: HTMLAudioElement | null = null;
   private currentBgmUrl: string | null = null;
-  private bgmToken = 0;
+  private bgmPlaying = false;
+  private standbyBgmAudio: HTMLAudioElement | null = null;
+  private standbyBgmUrl: string | null = null;
   private voiceAudio: HTMLAudioElement | null = null;
   private voiceToken = 0;
   private activeSe = new Map<string, Set<HTMLAudioElement>>();
+  private seScales = new Map<string, number>();
   private seGeneration = 0;
   private muted = false;
   private bgmVolume = 0.45;
@@ -28,10 +31,11 @@ class AudioManager {
       this.voiceAudio.muted = this.muted;
       this.voiceAudio.volume = this.voiceVolume;
     }
-    for (const set of this.activeSe.values()) {
+    for (const [key, set] of this.activeSe.entries()) {
+      const scale = this.seScales.get(key) ?? 1;
       for (const se of set) {
         se.muted = this.muted;
-        se.volume = this.seVolume;
+        se.volume = Math.max(0, Math.min(1, this.seVolume * scale));
       }
     }
   }
@@ -59,6 +63,7 @@ class AudioManager {
           break;
         case 'seVolume':
           if (eff.fileName && eff.volume !== undefined) {
+            this.seScales.set(eff.fileName, eff.volume);
             const set = this.activeSe.get(eff.fileName);
             if (set) {
               for (const se of set) {
@@ -74,7 +79,9 @@ class AudioManager {
           this.stopVoice();
           break;
         case 'soundStopAll':
-          this.stopAll();
+          this.stopBgm();
+          this.stopVoice();
+          this.stopSe();
           break;
       }
     }
@@ -89,53 +96,119 @@ class AudioManager {
   }
 
   ensureBgmPlaying() {
-    if (this.bgmAudio && this.bgmAudio.paused && this.currentBgmUrl) {
+    if (this.bgmPlaying && this.bgmAudio?.paused) {
       this.bgmAudio.play().catch(() => {});
     }
   }
 
-  private startBgmElement(src: string, token: number) {
-    if (token !== this.bgmToken) return;
-    const audio = new Audio(src);
+  private clearStandbyBgm() {
+    if (this.standbyBgmAudio) {
+      this.standbyBgmAudio.pause();
+      this.standbyBgmAudio.removeAttribute('src');
+      this.standbyBgmAudio.load();
+      this.standbyBgmAudio = null;
+    }
+    this.standbyBgmUrl = null;
+  }
+
+  /**
+   * Silently pre-buffers the next upcoming BGM track in the background without
+   * interrupting the currently playing BGM, so mid-cutscene BGM cues start with 0ms wait.
+   */
+  prefetchBgmStream(url: string | null | undefined) {
+    if (!url || typeof Audio === 'undefined') return;
+    if (url === this.currentBgmUrl || url === this.standbyBgmUrl) return;
+    this.clearStandbyBgm();
+    const audio = new Audio(url);
+    audio.preload = 'auto';
     audio.loop = true;
     audio.muted = this.muted;
     audio.volume = Math.max(0, Math.min(1, this.bgmVolume * this.bgmScale));
-    audio.play().catch(() => {
-      // Autoplay may be blocked until first user gesture
-    });
+    this.standbyBgmAudio = audio;
+    this.standbyBgmUrl = url;
+  }
+
+  private getOrCreateBgm(url: string): HTMLAudioElement {
+    if (this.currentBgmUrl === url && this.bgmAudio) {
+      return this.bgmAudio;
+    }
+    this.stopBgm();
+    if (this.standbyBgmUrl === url && this.standbyBgmAudio) {
+      const promoted = this.standbyBgmAudio;
+      this.standbyBgmAudio = null;
+      this.standbyBgmUrl = null;
+      promoted.muted = this.muted;
+      promoted.volume = Math.max(0, Math.min(1, this.bgmVolume * this.bgmScale));
+      this.bgmAudio = promoted;
+      this.currentBgmUrl = url;
+      return promoted;
+    }
+    const audio = new Audio(url);
+    audio.preload = 'auto';
+    audio.loop = true;
+    audio.muted = this.muted;
+    audio.volume = Math.max(0, Math.min(1, this.bgmVolume * this.bgmScale));
     this.bgmAudio = audio;
+    this.currentBgmUrl = url;
+    return audio;
+  }
+
+  isBgmStreamReady(url: string | null | undefined): boolean {
+    if (!url || typeof Audio === 'undefined') return true;
+    if (
+      this.currentBgmUrl === url &&
+      !!this.bgmAudio &&
+      (this.bgmAudio.readyState >= 3 || this.bgmAudio.error !== null)
+    ) {
+      return true;
+    }
+    return (
+      this.standbyBgmUrl === url &&
+      !!this.standbyBgmAudio &&
+      (this.standbyBgmAudio.readyState >= 3 || this.standbyBgmAudio.error !== null)
+    );
+  }
+
+  /**
+   * Pre-buffers the streaming BGM element until `canplay` (`readyState >= 3`).
+   */
+  prepareBgmStream(url: string | null | undefined): Promise<void> {
+    if (!url || typeof Audio === 'undefined') return Promise.resolve();
+    const audio = this.getOrCreateBgm(url);
+    if (audio.readyState >= 3 || audio.error !== null) return Promise.resolve();
+
+    return new Promise<void>((resolve) => {
+      const done = () => {
+        audio.removeEventListener('canplay', done);
+        audio.removeEventListener('error', done);
+        audio.removeEventListener('abort', done);
+        resolve();
+      };
+      audio.addEventListener('canplay', done, { once: true });
+      audio.addEventListener('error', done, { once: true });
+      audio.addEventListener('abort', done, { once: true });
+    });
   }
 
   playBgm(url: string, scale = 1) {
     this.bgmScale = scale;
-    if (this.currentBgmUrl === url && (this.bgmAudio || this.bgmToken > 0)) {
-      if (this.bgmAudio) {
-        this.bgmAudio.volume = Math.max(0, Math.min(1, this.bgmVolume * this.bgmScale));
-        if (this.bgmAudio.paused) {
-          this.bgmAudio.play().catch(() => {});
-        }
-      }
-      return;
+    const audio = this.getOrCreateBgm(url);
+    this.bgmPlaying = true;
+    audio.muted = this.muted;
+    audio.volume = Math.max(0, Math.min(1, this.bgmVolume * this.bgmScale));
+    if (audio.paused) {
+      audio.play().catch(() => {
+        // Autoplay may be blocked until first user gesture
+      });
     }
-    this.stopBgm();
-    this.currentBgmUrl = url;
-    const token = ++this.bgmToken;
-    const syncUrl = resourceCache.getAssetUrl(url);
-    if (syncUrl !== url) {
-      this.startBgmElement(syncUrl, token);
-      return;
-    }
-    resourceCache
-      .resolveAssetUrl(url)
-      .then((blobUrl) => this.startBgmElement(blobUrl, token))
-      .catch(() => this.startBgmElement(url, token));
   }
 
   stopBgm() {
-    this.bgmToken++;
+    this.bgmPlaying = false;
     if (this.bgmAudio) {
       this.bgmAudio.pause();
-      this.bgmAudio.src = '';
+      this.bgmAudio.removeAttribute('src');
+      this.bgmAudio.load();
       this.bgmAudio = null;
     }
     this.currentBgmUrl = null;
@@ -146,7 +219,8 @@ class AudioManager {
     const audio = new Audio(src);
     audio.loop = loop;
     audio.muted = this.muted;
-    audio.volume = this.seVolume;
+    const scale = this.seScales.get(key) ?? 1;
+    audio.volume = Math.max(0, Math.min(1, this.seVolume * scale));
     let set = this.activeSe.get(key);
     if (!set) {
       set = new Set();
@@ -186,8 +260,10 @@ class AudioManager {
         }
       }
       this.activeSe.clear();
+      this.seScales.clear();
       return;
     }
+    this.seScales.delete(key);
     const set = this.activeSe.get(key);
     if (set) {
       for (const se of set) {
@@ -232,6 +308,7 @@ class AudioManager {
 
   stopAll() {
     this.stopBgm();
+    this.clearStandbyBgm();
     this.stopVoice();
     this.stopSe();
   }

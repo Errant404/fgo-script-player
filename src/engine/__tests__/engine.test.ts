@@ -8,6 +8,7 @@ import {
   fastForwardToStep,
   type ExecutionContext,
 } from '../runtime';
+import { StageTimeline } from '../timeline';
 
 const maleCtx: ExecutionContext = { masterGender: 'male', masterName: 'Gudao' };
 
@@ -51,7 +52,7 @@ describe('FGO Script Engine Regression Tests', () => {
     expect(ffPc.history.length).toBe(3);
   });
 
-  it('commits starting position before charaMove, separates opacity/move durations, and honors fade/wt waits', () => {
+  it('records moveFrom before charaMove, separates opacity/move durations, and honors fade/channel/wt waits', () => {
     const script = `
 [charaSet U 5009001 1 ニトクリス]
 [fadeout black 1.0]
@@ -59,6 +60,8 @@ describe('FGO Script Engine Regression Tests', () => {
 [charaFadein U 0.4 0,260]
 [charaMove U 0,30 3.0]
 [wt 3.4]
+[charaMove U 120,30 0.8]
+[wait charaMove U]
 [charaFadeout U 0.7]
 [end]
 `;
@@ -70,21 +73,68 @@ describe('FGO Script Engine Regression Tests', () => {
 
     const t2 = advanceExecution(parsed, t1.state, maleCtx);
     expect(t2.interactiveStop).toBe(false);
-    expect(t2.waitMs).toBe(32);
-    expect(t2.state.characters.U.y).toBe(260);
+    expect(t2.waitMs).toBe(3400);
+    expect(t2.state.characters.U.moveFrom).toEqual({ x: 0, y: 260, nonce: 1 });
+    expect(t2.state.characters.U.y).toBe(30);
+    expect(t2.state.characters.U.transitionSec).toBe(3.0);
     expect(t2.state.characters.U.opacityTransitionSec).toBe(0.4);
-    expect(t2.state.characters.U.transitionSec).toBe(0);
 
     const t3 = advanceExecution(parsed, t2.state, maleCtx);
     expect(t3.interactiveStop).toBe(false);
-    expect(t3.waitMs).toBe(3400);
-    expect(t3.state.characters.U.y).toBe(30);
-    expect(t3.state.characters.U.transitionSec).toBe(3.0);
-    expect(t3.state.characters.U.opacityTransitionSec).toBe(0.4);
+    expect(t3.waitMs).toBe(800);
+    expect(t3.state.characters.U.x).toBe(120);
 
     const t4 = advanceExecution(parsed, t3.state, maleCtx);
     expect(t4.state.characters.U.opacityTransitionSec).toBe(0.7);
-    expect(t4.state.characters.U.transitionSec).toBe(3.0);
+    expect(t4.state.characters.U.transitionSec).toBe(0.8);
+  });
+
+  it('StageTimeline interpolates concurrent alpha/move/camera/subCamera tweens deterministically and snaps cleanly', () => {
+    const script = `
+[charaSet U 5009001 1 ニトクリス]
+[charaFadein U 0.4 0,260]
+[charaMoveEase U 0,30 3.0 linear]
+[cameraMove 1.0 100,-50 1.5]
+[cameraRollMove 1.0 20]
+[subCameraOn 1]
+[subRenderFadein #A 0.5 0,0]
+[subRenderMove #A 200,-100 1.0]
+[wt 3.0]
+[end]
+`;
+    const parsed = parseScript('JP', 'timeline_test', script);
+    const step = advanceExecution(parsed, createInitialStageState(), maleCtx);
+
+    const timeline = new StageTimeline();
+    timeline.syncState(step.state, false);
+
+    // Frame 0: starts at moveFrom (0, 260) with alpha 0
+    const f0 = timeline.getFrame();
+    expect(f0.slots.U.y).toBe(260);
+    expect(f0.slots.U.alpha).toBe(0);
+    expect(f0.camera.x).toBe(0);
+    expect(f0.subCameras['#A'].alpha).toBe(0);
+
+    // At 200ms: alpha is 0.5 (400ms fade), y moved 200/3000 linearly (~244.67)
+    const f200 = timeline.tick(200);
+    expect(f200.slots.U.alpha).toBeCloseTo(0.5, 2);
+    expect(f200.slots.U.y).toBeCloseTo(260 - 230 * (200 / 3000), 1);
+    expect(timeline.getChannelRemainingMs('charaMove', 'U')).toBe(2800);
+    expect(timeline.getChannelRemainingMs('charaFade', 'U')).toBe(200);
+
+    // At 1500ms total (+1300ms): fade finished (1.0), move halfway (145), camera finished
+    const f1500 = timeline.tick(1300);
+    expect(f1500.slots.U.alpha).toBe(1);
+    expect(f1500.slots.U.y).toBeCloseTo(145, 1);
+    expect(f1500.camera.x).toBe(100);
+    expect(f1500.camera.rotation).toBe(20);
+    expect(f1500.subCameras['#A'].alpha).toBe(1);
+    expect(f1500.subCameras['#A'].x).toBe(200);
+
+    // snapFinite completes remaining move immediately
+    const snapped = timeline.snapFinite();
+    expect(snapped.slots.U.y).toBe(30);
+    expect(timeline.getChannelRemainingMs('charaMove', 'U')).toBe(0);
   });
 
   it('clears stale talkingCode on fadeout/charaTalk off and matches speaker baseName', () => {
@@ -108,20 +158,152 @@ describe('FGO Script Engine Regression Tests', () => {
     expect(res.state.charaTalkOn).toBe(true);
   });
 
-  it('parses cameraMove (<dur> <x,y> <scale>) and cameraMoveEase (<x,y> <dur> <easing> <scale>) accurately', () => {
+  it('supports comma-separated multi-slot charaTalk without dimming speakers', () => {
+    const script = `
+[charaSet A 1098320710 1 カドック]
+[charaSet B 1098320710 1 カドック（演出用）]
+[charaSet C 98001000 1 マシュ]
+[charaTalk B,A]
+[charaFadein A 0.1 1]
+[charaFadein B 0.1 -20,0]
+[charaFadein C 0.1 2]
+＠
+dual closeup
+[k]
+[charaFadeout B 0.1]
+＠
+after fadeout
+[k]
+[end]
+`;
+    const parsed = parseScript('JP', 'multitalk_test', script);
+    const s1 = advanceExecution(parsed, createInitialStageState(), maleCtx, { skipWaits: true });
+    const tl = new StageTimeline();
+    tl.syncState(s1.state, true);
+    const f1 = tl.getFrame();
+    expect(f1.slots.A.brightness).toBe(1);
+    expect(f1.slots.B.brightness).toBe(1);
+    expect(f1.slots.C.brightness).toBeLessThan(1);
+
+    const s2 = advanceExecution(parsed, s1.state, maleCtx, { skipWaits: true });
+    expect(s2.state.talkingCode).toBe('A');
+    tl.syncState(s2.state, true);
+    const f2 = tl.getFrame();
+    expect(f2.slots.A.brightness).toBe(1);
+    expect(f2.slots.C.brightness).toBeLessThan(1);
+  });
+
+  it('keeps fadeOverlay and wipeOverlay independent during fadeout -> wipeout -> fadein -> wipein', () => {
+    const script = `
+[fadeout black 1.0]
+[wait fade]
+[wipeout rectangleStripRightToLeft 0.1 1]
+[wait wipe]
+[scene 51601]
+[fadein black 0.1]
+[wait fade]
+[wipein rectangleStripLeftToRight 0.7 1]
+[wait wipe]
+＠ゴルドルフ
+done
+[k]
+[end]
+`;
+    const parsed = parseScript('JP', 'wipe_fade_test', script);
+    const tl = new StageTimeline();
+    let st = createInitialStageState();
+
+    // Substep 1: fadeout black 1.0 + wait fade
+    st = advanceExecution(parsed, st, maleCtx).state;
+    tl.syncState(st, false);
+    tl.tick(1000);
+    expect(tl.getFrame().fadeOverlay.alpha).toBe(1);
+
+    // Substep 2: wipeout 0.1 + wait wipe (fadeOverlay MUST stay 1, wipe closes to progress 1)
+    st = advanceExecution(parsed, st, maleCtx).state;
+    tl.syncState(st, false);
+    tl.tick(100);
+    expect(tl.getFrame().fadeOverlay.alpha).toBe(1);
+    expect(tl.getFrame().wipeOverlay?.direction).toBe('out');
+    expect(tl.getFrame().wipeOverlay?.progress).toBe(1);
+
+    // Substep 3: scene 51601 + fadein black 0.1 + wait fade (wipeout MUST stay closed at progress 1!)
+    st = advanceExecution(parsed, st, maleCtx).state;
+    tl.syncState(st, false);
+    tl.tick(100);
+    expect(tl.getFrame().fadeOverlay.alpha).toBe(0);
+    expect(tl.getFrame().wipeOverlay?.direction).toBe('out');
+    expect(tl.getFrame().wipeOverlay?.progress).toBe(1);
+
+    // Substep 4: wipein 0.7 + wait wipe (wipe opens smoothly 0 -> 1)
+    st = advanceExecution(parsed, st, maleCtx).state;
+    tl.syncState(st, false);
+    expect(tl.getFrame().wipeOverlay?.direction).toBe('in');
+    expect(tl.getFrame().wipeOverlay?.progress).toBe(0);
+    tl.tick(350);
+    expect(tl.getFrame().wipeOverlay?.progress).toBeCloseTo(0.5, 2);
+    tl.tick(350);
+    expect(tl.getFrame().wipeOverlay).toBeNull();
+  });
+
+  it('preserves speaker lineNumber on DIALOGUE when dialogue text starts with a bracket tag', () => {
+    const script = `
+＠ネモ
+[line 3]そうだね。[r]その通りだ。
+[k]
+＠マシュ
+[#先輩:マスター]！
+[k]
+[end]
+`;
+    const parsed = parseScript('JP', 'speaker_line_test', script);
+    const dialogues = parsed.commands.filter((c) => c.type === 'DIALOGUE');
+    expect(dialogues).toHaveLength(2);
+    expect(dialogues[0].lineNumber).toBe(2);
+    expect(dialogues[0].endLineNumber).toBe(4);
+    expect(dialogues[1].lineNumber).toBe(5);
+    expect(dialogues[1].endLineNumber).toBe(7);
+  });
+
+  it('parses cameraMove, cameraMoveEase, cameraRoll, charaRollMoveEx, and subCamera accurately', () => {
     const script = `
 [cameraMove 0.4 150,10 1.25]
 [wt 0.4]
 [cameraMoveEase -100,-30 1.5 easeOutQuad 1.4]
+[cameraRollMove 0.5 15]
+[charaSet A 98001000 1 マシュ]
+[charaRollMoveEx A 0.4 -40]
+[subCameraOn 1]
+[subCameraFilter #A maskEdge cut359_mask10 5 255,255,255,255]
+[subRenderFadeinFSSideL #A 0.4 -375,-275]
 [end]
 `;
     const parsed = parseScript('JP', 'cam_test', script);
     const t1 = advanceExecution(parsed, createInitialStageState(), maleCtx);
-    expect(t1.state.camera).toEqual({ x: 150, y: 10, scale: 1.25, durationSec: 0.4 });
+    expect(t1.state.camera).toEqual({
+      x: 150,
+      y: 10,
+      scale: 1.25,
+      rotation: 0,
+      durationSec: 0.4,
+      easing: undefined,
+    });
     expect(t1.waitMs).toBe(400);
 
     const t2 = advanceExecution(parsed, t1.state, maleCtx);
-    expect(t2.state.camera).toEqual({ x: -100, y: -30, scale: 1.4, durationSec: 1.5 });
+    expect(t2.state.camera).toEqual({
+      x: -100,
+      y: -30,
+      scale: 1.4,
+      rotation: 15,
+      durationSec: 0.5,
+      easing: 'easeOutQuad',
+    });
+    expect(t2.state.characters.A.rotation).toBe(-40);
+    expect(t2.state.characters.A.transitionSec).toBe(0.4);
+    expect(t2.state.subCameras['#A'].visible).toBe(true);
+    expect(t2.state.subCameras['#A'].maskUrl).toContain('cut359_mask10.png');
+    expect(t2.state.subCameras['#A'].edgeWidth).toBe(5);
   });
 
   it('isolates charaLayer sub-camera slots and clears subCameraLayer on normal', () => {
@@ -146,6 +328,52 @@ back on main camera
     expect(s2.state.characters.A.subCameraLayer).toBeUndefined();
   });
 
+  it('re-applies moveFrom cleanly after rollback or slot reuse', () => {
+    const script = `
+[charaSet D 98001000 1 マシュ]
+[charaFadein D 0.1 0,0]
+＠マシュ
+step 1
+[k]
+[charaFadeout D 0.1]
+[sceneSet D 212400 1]
+[charaScale D 1.3]
+[wt 0.2]
+[charaFadein D 0.7 120,-250]
+[charaMove D 150,-250 5.0]
+[wt 1.0]
+＠
+step 2
+[k]
+[end]
+`;
+    const parsed = parseScript('JP', 'rollback_movefrom', script);
+    const s1 = advanceExecution(parsed, createInitialStageState(), maleCtx, { skipWaits: true });
+    const s2 = advanceExecution(parsed, s1.state, maleCtx, { skipWaits: true });
+
+    const tl = new StageTimeline();
+    // Simulate landing directly on Step 2 (so D has moveFrom nonce=1 recorded)
+    tl.syncState(s2.state, true);
+    // Roll back to Step 1 (D is back to chara at (0,0) with moveFrom=undefined)
+    tl.syncState(s1.state, true);
+
+    // Replay Step 1 -> sceneSet D -> wt 0.2 -> charaFadein+charaMove D
+    const w1 = advanceExecution(parsed, s1.state, maleCtx);
+    tl.syncState(w1.state, false);
+    const w2 = advanceExecution(parsed, w1.state, maleCtx);
+    tl.syncState(w2.state, false);
+
+    // Frame 0 of D's move MUST start at (120, -250), NOT slide diagonally from (0, 0)
+    const f0 = tl.getFrame();
+    expect(f0.slots.D.x).toBeCloseTo(120, 3);
+    expect(f0.slots.D.y).toBeCloseTo(-250, 3);
+
+    const fMid = tl.tick(2500);
+    expect(fMid.slots.D.x).toBeGreaterThan(120);
+    expect(fMid.slots.D.x).toBeLessThan(150);
+    expect(fMid.slots.D.y).toBeCloseTo(-250, 3);
+  });
+
   it('annotates unparsed, unimplemented, and degraded commands with gap metadata directly in parser', () => {
     const script = `
 [scene 10310]
@@ -159,7 +387,7 @@ back on main camera
 [cameraRoll 15]
 [messageShake 0.3 5]
 [jingle BGM_EVENT_1]
-[wait charaMove]
+[wait effect]
 [ifClear 100]
 [endIf]
 [speed 50]
@@ -188,30 +416,53 @@ back on main camera
 
     expect(gaps).toEqual([
       ['degraded', 'bScene'],
-      ['degraded', 'verticalImageSet'],
-      ['degraded', 'charaCrossFade'],
-      ['degraded', 'charaFaceFade'],
-      ['degraded', 'charaFadeTimeLoop'],
-      ['degraded', 'charaAttack'],
-      ['unimplemented', 'cameraRoll'],
-      ['degraded', 'messageShake'],
       ['degraded', 'jingle'],
-      ['unimplemented', 'wait:charaMove'],
+      ['unimplemented', 'wait:effect'],
       ['degraded', 'ifClear'],
       ['unimplemented', 'speed'],
       ['unimplemented', 'input'],
-      ['unimplemented', 'subCameraOn'],
       ['unimplemented', 'fowardEffect'],
       ['unimplemented', 'charaEffect'],
       ['unimplemented', 'spriteMaskSet'],
-      ['degraded', 'wipeFilter'],
-      ['degraded', 'charaMoveReturn'],
-      ['degraded', 'charaRelativeLoopMove'],
       ['degraded', 'charaSpecialEffect'],
       ['degraded', 'cameraFilter:summon'],
       ['unparsed', 'unknownBrandNewCmd'],
       ['unimplemented', 'inline:twt'],
       ['unimplemented', 'inline:s'],
     ]);
+  });
+
+  it('honors RRGGBBAA alpha on flashin, smoothly fades out on flashout, and waits on [wait flash]', () => {
+    const script = `
+[flashin loop 1.0 1.0 FF000080 00000000]
+[wt 1.0]
+[flashout 0.7]
+[wait flash]
+＠玛修
+alarm done
+[k]
+[end]
+`;
+    const parsed = parseScript('CN', 'flash_test', script);
+    const tl = new StageTimeline();
+
+    const w1 = advanceExecution(parsed, createInitialStageState(), maleCtx);
+    expect(w1.waitMs).toBe(1000);
+    expect(w1.state.flash?.alpha).toBeCloseTo(128 / 255, 3);
+    tl.syncState(w1.state, false);
+    const atPeak = tl.tick(1000);
+    expect(atPeak.flash?.color).toBe('#ff0000');
+    expect(atPeak.flash?.alpha).toBeCloseTo(128 / 255, 2);
+
+    const w2 = advanceExecution(parsed, w1.state, maleCtx);
+    expect(w2.state.flash?.mode).toBe('out');
+    expect(w2.waitMs).toBe(700);
+    tl.syncState(w2.state, false);
+    const midFadeOut = tl.tick(350);
+    expect(midFadeOut.flash).not.toBeNull();
+    expect(midFadeOut.flash!.alpha).toBeCloseTo((128 / 255) * 0.5, 2);
+
+    const afterFadeOut = tl.tick(400);
+    expect(afterFadeOut.flash).toBeNull();
   });
 });

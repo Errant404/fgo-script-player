@@ -1,5 +1,6 @@
-import type { CSSProperties, ReactNode } from 'react';
-import type { ActiveDialogue, DialogueNode, ParsedChoiceOption } from '../engine/types';
+import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
+import { startShakeAnimation } from '../engine/constants';
+import type { ActiveDialogue, DialogueNode, ParsedChoiceOption, ShakeState } from '../engine/types';
 import type { ExecutionContext } from '../engine/runtime';
 import { useCachedAssetUrl } from '../hooks/useCachedAssetUrl';
 
@@ -15,6 +16,7 @@ interface DialogueBoxProps {
   ended: boolean;
   waitingTouch: boolean;
   messageVisible: boolean;
+  messageShake?: ShakeState | null;
   ctx: ExecutionContext;
   onAdvance: () => void;
   onSelectChoice: (option: ParsedChoiceOption) => void;
@@ -127,6 +129,7 @@ export function DialogueBox({
   ended,
   waitingTouch,
   messageVisible,
+  messageShake,
   ctx,
   onAdvance,
   onSelectChoice,
@@ -135,6 +138,19 @@ export function DialogueBox({
   onReplayScript,
   labels,
 }: DialogueBoxProps) {
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const shakeNonce = messageShake?.nonce ?? 0;
+  const shakeRef = useRef(messageShake);
+  shakeRef.current = messageShake;
+
+  useEffect(() => {
+    const spec = shakeRef.current;
+    const el = panelRef.current;
+    if (!shakeNonce || !spec || !el) return;
+    const anim = startShakeAnimation(el, spec);
+    return () => anim?.cancel();
+  }, [shakeNonce]);
+
   if (ended) {
     return (
       <div className="dialogue-panel dialogue-ended">
@@ -192,7 +208,7 @@ export function DialogueBox({
   const textAlign = alignNode?.align ?? 'left';
 
   return (
-    <div className="dialogue-panel" onClick={onAdvance}>
+    <div ref={panelRef} className="dialogue-panel" onClick={onAdvance}>
       <div className="dialogue-header">
         <div className="dialogue-speaker">
           {dialogue.speaker

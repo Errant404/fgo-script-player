@@ -39,126 +39,141 @@ export function DebugInspector({
   const [gapFilter, setGapFilter] = useState<GapFilter>('all');
   const [copied, setCopied] = useState(false);
   const activeLineRef = useRef<HTMLDivElement | null>(null);
+  const codeListRef = useRef<HTMLDivElement | null>(null);
 
-  // Map raw 1-based line numbers to command info & implementation gaps
-  const { activeLines, firstActiveLine, gapLines, lineToPc, gapGroups, gapCounts } =
-    useMemo(() => {
-      const active = new Set<number>();
-      let firstActive = -1;
-      const gapsByLine = new Map<number, CommandGap>();
-      const l2pc = new Map<number, number>();
-      const groups = new Map<
-        string,
-        {
-          level: CommandGapLevel;
-          name: string;
-          reason: string;
-          count: number;
-          items: Array<{ line: number; pc: number }>;
-        }
-      >();
-      const counts = { total: 0, unparsed: 0, unimplemented: 0, degraded: 0 };
-
-      if (!script) {
-        return {
-          activeLines: active,
-          firstActiveLine: firstActive,
-          gapLines: gapsByLine,
-          lineToPc: l2pc,
-          gapGroups: [],
-          gapCounts: counts,
-        };
+  // Static script metadata (only recomputed when script changes, not on every PC advance)
+  const { gapLines, lineToPc, gapGroups, gapCounts } = useMemo(() => {
+    const gapsByLine = new Map<number, CommandGap>();
+    const l2pc = new Map<number, number>();
+    const groups = new Map<
+      string,
+      {
+        level: CommandGapLevel;
+        name: string;
+        reason: string;
+        count: number;
+        items: Array<{ line: number; pc: number }>;
       }
+    >();
+    const counts = { total: 0, unparsed: 0, unimplemented: 0, degraded: 0 };
 
-      const startPc = Math.max(0, Math.min(state.lastStepStartPc, state.pc));
-      const endPc = Math.min(script.commands.length, state.pc);
-
-      const recordGap = (gap: CommandGap, lineNumber: number, pc: number) => {
-        counts.total++;
-        counts[gap.level]++;
-        const existingLineGap = gapsByLine.get(lineNumber);
-        if (!existingLineGap || LEVEL_PRIORITY[gap.level] < LEVEL_PRIORITY[existingLineGap.level]) {
-          gapsByLine.set(lineNumber, gap);
-        }
-        const key = `${gap.level}:${gap.name}`;
-        const g = groups.get(key) ?? {
-          level: gap.level,
-          name: gap.name,
-          reason: gap.reason,
-          count: 0,
-          items: [],
-        };
-        g.count++;
-        g.items.push({ line: lineNumber, pc });
-        groups.set(key, g);
-      };
-
-      for (let i = 0; i < script.commands.length; i++) {
-        const cmd = script.commands[i];
-        const cmdEndLine =
-          cmd.type === 'DIALOGUE' && cmd.endLineNumber ? cmd.endLineNumber : cmd.lineNumber;
-        for (let ln = cmd.lineNumber; ln <= cmdEndLine; ln++) {
-          if (!l2pc.has(ln)) l2pc.set(ln, i);
-        }
-        if (cmd.type === 'CHOICES' && cmd.optionLineNumbers) {
-          for (const optLn of cmd.optionLineNumbers) {
-            if (!l2pc.has(optLn)) l2pc.set(optLn, i);
-          }
-        }
-        if (i >= startPc && i < endPc) {
-          if (cmd.type === 'DIALOGUE') {
-            for (let ln = cmd.lineNumber; ln <= cmdEndLine; ln++) {
-              active.add(ln);
-              if (firstActive === -1) firstActive = ln;
-            }
-          } else if (cmd.type === 'CHOICES' && cmd.optionLineNumbers?.length) {
-            for (const optLn of cmd.optionLineNumbers) {
-              active.add(optLn);
-              if (firstActive === -1) firstActive = optLn;
-            }
-          } else {
-            active.add(cmd.lineNumber);
-            if (firstActive === -1) firstActive = cmd.lineNumber;
-          }
-        }
-
-        if (cmd.gap) {
-          recordGap(cmd.gap, cmd.lineNumber, i);
-        }
-        if (cmd.type === 'DIALOGUE' && cmd.inlineCommands.length > 0) {
-          for (const inlineCmd of cmd.inlineCommands) {
-            if (inlineCmd.gap) {
-              recordGap(inlineCmd.gap, inlineCmd.lineNumber, i);
-            }
-          }
-        }
-      }
-
-      if (state.dialogue) {
-        active.add(state.dialogue.lineNumber);
-        if (firstActive === -1) firstActive = state.dialogue.lineNumber;
-      }
-
-      const sortedGroups = Array.from(groups.values()).sort(
-        (a, b) => LEVEL_PRIORITY[a.level] - LEVEL_PRIORITY[b.level] || b.count - a.count
-      );
-
+    if (!script) {
       return {
-        activeLines: active,
-        firstActiveLine: firstActive,
         gapLines: gapsByLine,
         lineToPc: l2pc,
-        gapGroups: sortedGroups,
+        gapGroups: [],
         gapCounts: counts,
       };
-    }, [script, state.dialogue, state.lastStepStartPc, state.pc]);
-
-  // Auto-scroll to current executed line when step changes
-  useEffect(() => {
-    if (tab === 'source' && activeLineRef.current) {
-      activeLineRef.current.scrollIntoView({ block: 'center', behavior: 'smooth' });
     }
-  }, [tab, firstActiveLine, state.pc]);
+
+    const recordGap = (gap: CommandGap, lineNumber: number, pc: number) => {
+      counts.total++;
+      counts[gap.level]++;
+      const existingLineGap = gapsByLine.get(lineNumber);
+      if (!existingLineGap || LEVEL_PRIORITY[gap.level] < LEVEL_PRIORITY[existingLineGap.level]) {
+        gapsByLine.set(lineNumber, gap);
+      }
+      const key = `${gap.level}:${gap.name}`;
+      const g = groups.get(key) ?? {
+        level: gap.level,
+        name: gap.name,
+        reason: gap.reason,
+        count: 0,
+        items: [],
+      };
+      g.count++;
+      g.items.push({ line: lineNumber, pc });
+      groups.set(key, g);
+    };
+
+    for (let i = 0; i < script.commands.length; i++) {
+      const cmd = script.commands[i];
+      const cmdEndLine =
+        cmd.type === 'DIALOGUE' && cmd.endLineNumber ? cmd.endLineNumber : cmd.lineNumber;
+      for (let ln = cmd.lineNumber; ln <= cmdEndLine; ln++) {
+        if (!l2pc.has(ln)) l2pc.set(ln, i);
+      }
+      if (cmd.type === 'CHOICES' && cmd.optionLineNumbers) {
+        for (const optLn of cmd.optionLineNumbers) {
+          if (!l2pc.has(optLn)) l2pc.set(optLn, i);
+        }
+      }
+      if (cmd.gap) {
+        recordGap(cmd.gap, cmd.lineNumber, i);
+      }
+      if (cmd.type === 'DIALOGUE' && cmd.inlineCommands.length > 0) {
+        for (const inlineCmd of cmd.inlineCommands) {
+          if (inlineCmd.gap) {
+            recordGap(inlineCmd.gap, inlineCmd.lineNumber, i);
+          }
+        }
+      }
+    }
+
+    const sortedGroups = Array.from(groups.values()).sort(
+      (a, b) => LEVEL_PRIORITY[a.level] - LEVEL_PRIORITY[b.level] || b.count - a.count
+    );
+
+    return {
+      gapLines: gapsByLine,
+      lineToPc: l2pc,
+      gapGroups: sortedGroups,
+      gapCounts: counts,
+    };
+  }, [script]);
+
+  // Active executed lines for the current step (scans only startPc..endPc)
+  const { activeLines, focusActiveLine } = useMemo(() => {
+    const active = new Set<number>();
+    let focusActive = -1;
+    if (!script) return { activeLines: active, focusActiveLine: focusActive };
+
+    const startPc = Math.max(0, Math.min(state.lastStepStartPc, state.pc));
+    const endPc = Math.min(script.commands.length, state.pc);
+    for (let i = startPc; i < endPc; i++) {
+      const cmd = script.commands[i];
+      if (cmd.type === 'DIALOGUE') {
+        const cmdEndLine = cmd.endLineNumber ?? cmd.lineNumber;
+        for (let ln = cmd.lineNumber; ln <= cmdEndLine; ln++) {
+          active.add(ln);
+          focusActive = ln;
+        }
+      } else if (cmd.type === 'CHOICES' && cmd.optionLineNumbers?.length) {
+        for (const optLn of cmd.optionLineNumbers) {
+          active.add(optLn);
+          focusActive = optLn;
+        }
+      } else {
+        active.add(cmd.lineNumber);
+        focusActive = cmd.lineNumber;
+      }
+    }
+
+    if (state.dialogue && active.size === 0) {
+      active.add(state.dialogue.lineNumber);
+      focusActive = state.dialogue.lineNumber;
+    }
+
+    return { activeLines: active, focusActiveLine: focusActive };
+  }, [script, state.dialogue, state.lastStepStartPc, state.pc]);
+
+  // Auto-scroll to the latest executed line inside the code list (instant on large jumps, smooth nearby)
+  useEffect(() => {
+    const container = codeListRef.current;
+    const el = activeLineRef.current;
+    if (tab !== 'source' || !container || !el) return;
+    const cRect = container.getBoundingClientRect();
+    const eRect = el.getBoundingClientRect();
+    const targetTop = Math.max(
+      0,
+      container.scrollTop + (eRect.top - cRect.top) - container.clientHeight / 2 + eRect.height / 2
+    );
+    const delta = Math.abs(container.scrollTop - targetTop);
+    container.scrollTo({
+      top: targetTop,
+      behavior: delta > container.clientHeight * 1.5 ? 'instant' : 'smooth',
+    });
+  }, [tab, focusActiveLine, state.pc]);
 
   const handleLineClick = (lineNumber: number) => {
     if (!script) return;
@@ -262,18 +277,18 @@ export function DebugInspector({
               Only gaps ({gapLines.size})
             </label>
           </div>
-          <div className="inspector-code-list">
+          <div ref={codeListRef} className="inspector-code-list">
             {script.rawLines.map((line, idx) => {
               const lineNumber = idx + 1;
               const gap = gapLines.get(lineNumber);
               if (onlyGaps && !gap) return null;
               const isActive = activeLines.has(lineNumber);
-              const isFirst = lineNumber === firstActiveLine;
+              const isFocus = lineNumber === focusActiveLine;
               const gapClass = gap ? `is-gap-${gap.level}` : '';
               return (
                 <div
                   key={lineNumber}
-                  ref={isFirst ? activeLineRef : undefined}
+                  ref={isFocus ? activeLineRef : undefined}
                   className={`inspector-line ${isActive ? 'is-active' : ''} ${gapClass}`}
                   onClick={() => handleLineClick(lineNumber)}
                   title={

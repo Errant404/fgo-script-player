@@ -94,126 +94,14 @@
   transform-origin: center center;
 }
 
-.stage-camera {
+.stage-pixi-host {
   position: absolute;
   inset: 0;
-  transform-origin: center center;
+  pointer-events: none;
 }
 
-.stage-background {
-  position: absolute;
-  left: 0;
-  top: -25px;
-  width: 100%;
-  height: 626px;
-  object-fit: cover;
-  object-position: center;
+.stage-pixi-host canvas {
   display: block;
-  pointer-events: none;
-}
-
-.stage-slot {
-  position: absolute;
-  pointer-events: none;
-}
-
-.stage-slot-chara {
-  overflow: hidden;
-}
-
-.chara-body-layer {
-  position: absolute;
-  left: 0;
-  top: 0;
-  background-repeat: no-repeat;
-}
-
-.chara-face-layer {
-  position: absolute;
-  background-repeat: no-repeat;
-}
-
-.stage-slot-equip img {
-  display: block;
-  width: 100%;
-  height: auto;
-  border-radius: 6px;
-}
-
-.stage-slot-image img {
-  display: block;
-  max-width: none;
-  max-height: none;
-}
-
-.stage-picture-frame {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: -25px;
-  height: 626px;
-  background-repeat: no-repeat;
-  background-size: 100% auto;
-  background-position: top center;
-  pointer-events: none;
-  z-index: 60;
-}
-
-.stage-sepia-overlay {
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(ellipse at center, #c1701f 0%, #512f0d 80%);
-  opacity: 0.45;
-  pointer-events: none;
-  z-index: 65;
-}
-
-.stage-overlay {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  z-index: 70;
-}
-
-.stage-flash {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  z-index: 75;
-  animation: fgo-flash 0.35s ease-out forwards;
-}
-
-@keyframes fgo-flash {
-  0% {
-    opacity: 0.9;
-  }
-  100% {
-    opacity: 0;
-  }
-}
-
-@keyframes fgo-shake {
-  0%,
-  100% {
-    translate: 0 0;
-  }
-  20% {
-    translate: -6px 3px;
-  }
-  40% {
-    translate: 6px -3px;
-  }
-  60% {
-    translate: -4px -2px;
-  }
-  80% {
-    translate: 4px 2px;
-  }
-}
-
-.anim-shake,
-.anim-stage-shake {
-  animation: fgo-shake 0.3s ease-in-out;
 }
 
 .stage-movie-overlay {
@@ -712,6 +600,25 @@ rt {
   z-index: 45;
 }
 
+.buffering-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.35);
+  z-index: 44;
+}
+
+.buffering-overlay > span {
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(15, 20, 30, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.9);
+}
+
 /* Modals (Chapter Selector, History, Settings) — absolute inside app-shell so forced landscape rotates them too */
 .modal-backdrop {
   position: absolute;
@@ -834,10 +741,18 @@ rt {
   padding-left: 6px;
 }
 
+.quest-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
 .quest-title {
   font-size: 13px;
-  margin-bottom: 4px;
-  color: #bbb;
+  font-weight: 600;
+  color: #ddd;
 }
 
 .script-chips {
