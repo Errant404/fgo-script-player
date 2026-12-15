@@ -193,6 +193,59 @@ after fadeout
     expect(f2.slots.C.brightness).toBeLessThan(1);
   });
 
+  it('keeps fadeOverlay and wipeOverlay independent during fadeout -> wipeout -> fadein -> wipein', () => {
+    const script = `
+[fadeout black 1.0]
+[wait fade]
+[wipeout rectangleStripRightToLeft 0.1 1]
+[wait wipe]
+[scene 51601]
+[fadein black 0.1]
+[wait fade]
+[wipein rectangleStripLeftToRight 0.7 1]
+[wait wipe]
+＠ゴルドルフ
+done
+[k]
+[end]
+`;
+    const parsed = parseScript('JP', 'wipe_fade_test', script);
+    const tl = new StageTimeline();
+    let st = createInitialStageState();
+
+    // Substep 1: fadeout black 1.0 + wait fade
+    st = advanceExecution(parsed, st, maleCtx).state;
+    tl.syncState(st, false);
+    tl.tick(1000);
+    expect(tl.getFrame().fadeOverlay.alpha).toBe(1);
+
+    // Substep 2: wipeout 0.1 + wait wipe (fadeOverlay MUST stay 1, wipe closes to progress 1)
+    st = advanceExecution(parsed, st, maleCtx).state;
+    tl.syncState(st, false);
+    tl.tick(100);
+    expect(tl.getFrame().fadeOverlay.alpha).toBe(1);
+    expect(tl.getFrame().wipeOverlay?.direction).toBe('out');
+    expect(tl.getFrame().wipeOverlay?.progress).toBe(1);
+
+    // Substep 3: scene 51601 + fadein black 0.1 + wait fade (wipeout MUST stay closed at progress 1!)
+    st = advanceExecution(parsed, st, maleCtx).state;
+    tl.syncState(st, false);
+    tl.tick(100);
+    expect(tl.getFrame().fadeOverlay.alpha).toBe(0);
+    expect(tl.getFrame().wipeOverlay?.direction).toBe('out');
+    expect(tl.getFrame().wipeOverlay?.progress).toBe(1);
+
+    // Substep 4: wipein 0.7 + wait wipe (wipe opens smoothly 0 -> 1)
+    st = advanceExecution(parsed, st, maleCtx).state;
+    tl.syncState(st, false);
+    expect(tl.getFrame().wipeOverlay?.direction).toBe('in');
+    expect(tl.getFrame().wipeOverlay?.progress).toBe(0);
+    tl.tick(350);
+    expect(tl.getFrame().wipeOverlay?.progress).toBeCloseTo(0.5, 2);
+    tl.tick(350);
+    expect(tl.getFrame().wipeOverlay).toBeNull();
+  });
+
   it('parses cameraMove, cameraMoveEase, cameraRoll, charaRollMoveEx, and subCamera accurately', () => {
     const script = `
 [cameraMove 0.4 150,10 1.25]

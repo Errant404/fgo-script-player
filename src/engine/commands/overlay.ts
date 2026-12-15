@@ -214,7 +214,9 @@ export const overlayCommandGroups: CommandGroup[] = [
 export function executeOverlayCommand(cmd: ScriptCommand, state: StageState): boolean {
   switch (cmd.type) {
     case 'FADE':
-      state.wipeOverlay = null;
+      // fadeOverlay and wipeOverlay are independent curtains in FGO Unity:
+      // scripts routinely do fadeout -> wipeout -> scene -> fadein -> wipein,
+      // expecting the closed wipeout curtain to keep the stage hidden while fadein opens.
       state.fadeOverlay = {
         color: cmd.color,
         alpha: cmd.direction === 'out' ? 1 : 0,
@@ -222,11 +224,6 @@ export function executeOverlayCommand(cmd: ScriptCommand, state: StageState): bo
       };
       return true;
     case 'WIPE':
-      state.fadeOverlay = {
-        color: cmd.color ?? '#000000',
-        alpha: 0,
-        durationSec: cmd.durationSec,
-      };
       state.wipeOverlay = {
         direction: cmd.direction,
         style: cmd.style,
