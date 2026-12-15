@@ -1,4 +1,4 @@
-import type { Region, SvtScript, WarBasic, WarNice } from '../types/atlas';
+import type { QuestNice, Region, SvtScript, WarBasic, WarNice } from '../types/atlas';
 import { resourceCache } from './cache';
 
 export const API_HOST = 'https://api.atlasacademy.io';
@@ -101,6 +101,7 @@ export async function fetchWarDetail(region: Region, warId: number): Promise<War
 export interface ScriptMetaQuest {
   id: number;
   name: string;
+  type?: string;
   spotId: number;
   warId: number;
   warLongName?: string;
@@ -125,28 +126,114 @@ export async function fetchScriptMeta(
   }
 }
 
+export type QuestGroup = 'main' | 'friendship' | 'other';
+
+export function normalizeQuestGroup(questType?: string): QuestGroup {
+  if (questType === 'main') return 'main';
+  if (questType === 'friendship') return 'friendship';
+  return 'other';
+}
+
+export interface WarQuestItem {
+  quest: QuestNice;
+  spotId: number;
+  spotName: string;
+  group: QuestGroup;
+}
+
+/**
+ * Extracts all quests containing story scripts from a war, grouped by quest category
+ * (`main` / `friendship` interludes / `other` side quests) and sorted chronologically by `quest.id`.
+ */
+export function extractWarQuestsByGroup(war: WarNice): Record<QuestGroup, WarQuestItem[]> {
+  const groups: Record<QuestGroup, WarQuestItem[]> = {
+    main: [],
+    friendship: [],
+    other: [],
+  };
+  const seenQuestIds = new Set<number>();
+
+  for (const spot of war.spots ?? []) {
+    for (const quest of spot.quests ?? []) {
+      if (!quest.phaseScripts || quest.phaseScripts.length === 0) continue;
+      if (seenQuestIds.has(quest.id)) continue;
+      seenQuestIds.add(quest.id);
+      const group = normalizeQuestGroup(quest.type);
+      groups[group].push({
+        quest,
+        spotId: spot.id,
+        spotName: spot.name || `Spot #${spot.id}`,
+        group,
+      });
+    }
+  }
+
+  for (const key of ['main', 'friendship', 'other'] as const) {
+    groups[key].sort((a, b) => a.quest.id - b.quest.id);
+  }
+
+  return groups;
+}
+
 export interface PlaylistItem {
   scriptId: string;
   scriptUrl: string;
   questId: number;
   questName: string;
+  questType?: string;
   spotId: number;
 }
 
-export function buildWarPlaylist(war: WarNice): PlaylistItem[] {
+/**
+ * Builds a chronological (`quest.id` + `phase`) script playlist scoped to the same quest group
+ * (`main`, `friendship`, or `other`) as the current script, deduplicating repeated `scriptId`s.
+ */
+export function buildWarPlaylist(
+  war: WarNice,
+  currentScriptId?: string,
+  questType?: string
+): PlaylistItem[] {
+  const grouped = extractWarQuestsByGroup(war);
+
+  let targetGroup: QuestGroup | null = questType ? normalizeQuestGroup(questType) : null;
+  if (!targetGroup && currentScriptId) {
+    for (const group of ['main', 'friendship', 'other'] as const) {
+      const match = grouped[group].find((item) =>
+        item.quest.phaseScripts?.some((p) =>
+          p.scripts.some((sc) => sc.scriptId === currentScriptId)
+        )
+      );
+      if (match) {
+        targetGroup = group;
+        break;
+      }
+    }
+  }
+  if (!targetGroup) {
+    targetGroup =
+      grouped.main.length > 0
+        ? 'main'
+        : grouped.friendship.length > 0
+          ? 'friendship'
+          : 'other';
+  }
+
   const list: PlaylistItem[] = [];
-  for (const spot of war.spots ?? []) {
-    for (const quest of spot.quests ?? []) {
-      for (const phase of quest.phaseScripts ?? []) {
-        for (const sc of phase.scripts ?? []) {
-          list.push({
-            scriptId: sc.scriptId,
-            scriptUrl: sc.script,
-            questId: quest.id,
-            questName: quest.name,
-            spotId: spot.id,
-          });
-        }
+  const seenScripts = new Set<string>();
+  for (const item of grouped[targetGroup]) {
+    const phases = [...(item.quest.phaseScripts ?? [])].sort((a, b) => a.phase - b.phase);
+    for (const phase of phases) {
+      for (const sc of phase.scripts ?? []) {
+        if (seenScripts.has(sc.scriptId)) continue;
+        seenScripts.add(sc.scriptId);
+        list.push({
+          scriptId: sc.scriptId,
+          scriptUrl: sc.script,
+          questId: item.quest.id,
+          questName: item.quest.name,
+          questType: item.quest.type,
+          spotId: item.spotId,
+        });
       }
     }
   }

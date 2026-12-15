@@ -92,6 +92,9 @@ const MESSAGES = {
     movieNote: '剧情影片',
     skipMovie: '跳过影片',
     showDebug: '调试信息',
+    questGroupMain: '主线',
+    questGroupFriendship: '幕间物语',
+    questGroupOther: '支线 / 其他',
   },
   'zh-TW': {
     appTitle: 'FGO 劇情播放器',
@@ -137,6 +140,9 @@ const MESSAGES = {
     movieNote: '劇情影片',
     skipMovie: '略過影片',
     showDebug: '除錯資訊',
+    questGroupMain: '主線',
+    questGroupFriendship: '幕間物語',
+    questGroupOther: '支線 / 其他',
   },
   ja: {
     appTitle: 'FGO シナリオプレイヤー',
@@ -182,6 +188,9 @@ const MESSAGES = {
     movieNote: 'ムービー',
     skipMovie: 'スキップ',
     showDebug: 'デバッグ',
+    questGroupMain: 'メイン',
+    questGroupFriendship: '幕間の物語',
+    questGroupOther: 'サブ / その他',
   },
   ko: {
     appTitle: 'FGO 스토리 플레이어',
@@ -227,6 +236,9 @@ const MESSAGES = {
     movieNote: '무비',
     skipMovie: '건너뛰기',
     showDebug: '디버그',
+    questGroupMain: '메인',
+    questGroupFriendship: '막간의 이야기',
+    questGroupOther: '서브 / 기타',
   },
   en: {
     appTitle: 'FGO Script Player',
@@ -272,6 +284,9 @@ const MESSAGES = {
     movieNote: 'Movie',
     skipMovie: 'Skip Movie',
     showDebug: 'Debug',
+    questGroupMain: 'Main',
+    questGroupFriendship: 'Interludes',
+    questGroupOther: 'Side / Other',
   },
 } as const;
 

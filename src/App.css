@@ -741,10 +741,18 @@ rt {
   padding-left: 6px;
 }
 
+.quest-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
 .quest-title {
   font-size: 13px;
-  margin-bottom: 4px;
-  color: #bbb;
+  font-weight: 600;
+  color: #ddd;
 }
 
 .script-chips {

@@ -310,6 +310,7 @@ export function App() {
             let warName = sel.warName;
             let questName = sel.questName;
             let questId = sel.questId;
+            let questType: string | undefined;
             let spotId = sel.spotId;
             if (!warId) {
               const meta = await fetchScriptMeta(sel.region, sel.scriptId);
@@ -319,12 +320,13 @@ export function App() {
                 warName = warName ?? q.warLongName?.split('\n')[0];
                 questId = questId ?? q.id;
                 questName = questName ?? q.name;
+                questType = q.type;
                 spotId = spotId ?? q.spotId;
               }
             }
             if (warId) {
               const war = await fetchWarDetail(sel.region, warId);
-              const playlist = buildWarPlaylist(war);
+              const playlist = buildWarPlaylist(war, sel.scriptId, questType);
               if (playlist.length > 0) {
                 setSelection((prev) =>
                   prev && prev.scriptId === sel.scriptId && prev.region === sel.region
