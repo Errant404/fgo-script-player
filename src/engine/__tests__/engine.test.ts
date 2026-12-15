@@ -221,6 +221,52 @@ back on main camera
     expect(s2.state.characters.A.subCameraLayer).toBeUndefined();
   });
 
+  it('re-applies moveFrom cleanly after rollback or slot reuse', () => {
+    const script = `
+[charaSet D 98001000 1 マシュ]
+[charaFadein D 0.1 0,0]
+＠マシュ
+step 1
+[k]
+[charaFadeout D 0.1]
+[sceneSet D 212400 1]
+[charaScale D 1.3]
+[wt 0.2]
+[charaFadein D 0.7 120,-250]
+[charaMove D 150,-250 5.0]
+[wt 1.0]
+＠
+step 2
+[k]
+[end]
+`;
+    const parsed = parseScript('JP', 'rollback_movefrom', script);
+    const s1 = advanceExecution(parsed, createInitialStageState(), maleCtx, { skipWaits: true });
+    const s2 = advanceExecution(parsed, s1.state, maleCtx, { skipWaits: true });
+
+    const tl = new StageTimeline();
+    // Simulate landing directly on Step 2 (so D has moveFrom nonce=1 recorded)
+    tl.syncState(s2.state, true);
+    // Roll back to Step 1 (D is back to chara at (0,0) with moveFrom=undefined)
+    tl.syncState(s1.state, true);
+
+    // Replay Step 1 -> sceneSet D -> wt 0.2 -> charaFadein+charaMove D
+    const w1 = advanceExecution(parsed, s1.state, maleCtx);
+    tl.syncState(w1.state, false);
+    const w2 = advanceExecution(parsed, w1.state, maleCtx);
+    tl.syncState(w2.state, false);
+
+    // Frame 0 of D's move MUST start at (120, -250), NOT slide diagonally from (0, 0)
+    const f0 = tl.getFrame();
+    expect(f0.slots.D.x).toBeCloseTo(120, 3);
+    expect(f0.slots.D.y).toBeCloseTo(-250, 3);
+
+    const fMid = tl.tick(2500);
+    expect(fMid.slots.D.x).toBeGreaterThan(120);
+    expect(fMid.slots.D.x).toBeLessThan(150);
+    expect(fMid.slots.D.y).toBeCloseTo(-250, 3);
+  });
+
   it('annotates unparsed, unimplemented, and degraded commands with gap metadata directly in parser', () => {
     const script = `
 [scene 10310]

@@ -474,7 +474,8 @@ export class StageTimeline {
     // Wipe overlay
     if (!state.wipeOverlay) {
       this.wipe = null;
-    } else if (state.wipeOverlay.nonce !== this.lastWipeNonce) {
+      this.lastWipeNonce = 0;
+    } else if (instant || state.wipeOverlay.nonce !== this.lastWipeNonce) {
       this.lastWipeNonce = state.wipeOverlay.nonce;
       const durMs = Math.max(0, Math.round(state.wipeOverlay.durationSec * 1000));
       if (instant || durMs === 0) {
@@ -506,7 +507,8 @@ export class StageTimeline {
     // Flash
     if (!state.flash) {
       this.flash = null;
-    } else if (state.flash.nonce !== this.lastFlashNonce) {
+      this.lastFlashNonce = 0;
+    } else if (instant || state.flash.nonce !== this.lastFlashNonce) {
       this.lastFlashNonce = state.flash.nonce;
       if (instant && state.flash.mode === 'once') {
         this.flash = null;
@@ -526,14 +528,16 @@ export class StageTimeline {
     // Stage & message shake
     if (!state.stageShake) {
       this.stageShake = null;
-    } else if (state.stageShake.nonce !== this.lastStageShakeNonce) {
+      this.lastStageShakeNonce = 0;
+    } else if (instant || state.stageShake.nonce !== this.lastStageShakeNonce) {
       this.lastStageShakeNonce = state.stageShake.nonce;
       this.stageShake = instant && state.stageShake.durationSec > 0 ? null : startShake(state.stageShake);
     }
 
     if (!state.messageShake) {
       this.messageShake = null;
-    } else if (state.messageShake.nonce !== this.lastMessageShakeNonce) {
+      this.lastMessageShakeNonce = 0;
+    } else if (instant || state.messageShake.nonce !== this.lastMessageShakeNonce) {
       this.lastMessageShakeNonce = state.messageShake.nonce;
       this.messageShake =
         instant && state.messageShake.durationSec > 0 ? null : startShake(state.messageShake);
@@ -645,6 +649,13 @@ export class StageTimeline {
         track.prevFaceOnly = undefined;
         track.faceFade = createTween(1);
         track.face = slot.face;
+        // Slot code was reassigned (e.g. charaSet -> sceneSet): clear stale effect nonces
+        track.lastMoveFromNonce = 0;
+        track.lastMoveReturnNonce = 0;
+        track.lastLoopMoveNonce = 0;
+        track.lastFadeLoopNonce = 0;
+        track.lastShakeNonce = 0;
+        track.lastCutinNonce = 0;
       } else if (slot.face !== track.face) {
         if (!instant && slot.faceTransitionSec > 0) {
           track.prevFaceOnly = track.face;
@@ -667,6 +678,9 @@ export class StageTimeline {
       track.activeEffects = [...slot.activeEffects];
 
       // Position tweens (honor moveFrom if placed + moved in same tick)
+      if (!slot.moveFrom) {
+        track.lastMoveFromNonce = 0;
+      }
       const hasNewMoveFrom =
         !instant && slot.moveFrom && slot.moveFrom.nonce !== track.lastMoveFromNonce;
       if (hasNewMoveFrom && slot.moveFrom) {
@@ -674,6 +688,9 @@ export class StageTimeline {
         setTweenTarget(track.x, slot.x, slot.transitionSec, slot.moveEasing, false, slot.moveFrom.x);
         setTweenTarget(track.y, slot.y, slot.transitionSec, slot.moveEasing, false, slot.moveFrom.y);
       } else {
+        if (instant) {
+          track.lastMoveFromNonce = slot.moveFrom?.nonce ?? 0;
+        }
         setTweenTarget(track.x, slot.x, slot.transitionSec, slot.moveEasing, instant);
         setTweenTarget(track.y, slot.y, slot.transitionSec, slot.moveEasing, instant);
       }
@@ -688,7 +705,8 @@ export class StageTimeline {
     // moveReturn
     if (!slot.moveReturn) {
       track.moveReturn = null;
-    } else if (slot.moveReturn.nonce !== track.lastMoveReturnNonce) {
+      track.lastMoveReturnNonce = 0;
+    } else if (instant || slot.moveReturn.nonce !== track.lastMoveReturnNonce) {
       track.lastMoveReturnNonce = slot.moveReturn.nonce;
       track.moveReturn =
         instant || slot.moveReturn.durationSec <= 0
@@ -708,7 +726,8 @@ export class StageTimeline {
     // loopMove
     if (!slot.loopMove) {
       track.loopMove = null;
-    } else if (slot.loopMove.nonce !== track.lastLoopMoveNonce) {
+      track.lastLoopMoveNonce = 0;
+    } else if (instant || slot.loopMove.nonce !== track.lastLoopMoveNonce) {
       track.lastLoopMoveNonce = slot.loopMove.nonce;
       track.loopMove =
         instant && slot.loopMove.loops > 0
@@ -732,7 +751,8 @@ export class StageTimeline {
     // fadeLoop
     if (!slot.fadeLoop) {
       track.fadeLoop = null;
-    } else if (slot.fadeLoop.nonce !== track.lastFadeLoopNonce) {
+      track.lastFadeLoopNonce = 0;
+    } else if (instant || slot.fadeLoop.nonce !== track.lastFadeLoopNonce) {
       track.lastFadeLoopNonce = slot.fadeLoop.nonce;
       track.fadeLoop =
         instant && slot.fadeLoop.loops > 0
@@ -752,7 +772,8 @@ export class StageTimeline {
     // shake
     if (!slot.shake) {
       track.shake = null;
-    } else if (slot.shake.nonce !== track.lastShakeNonce) {
+      track.lastShakeNonce = 0;
+    } else if (instant || slot.shake.nonce !== track.lastShakeNonce) {
       track.lastShakeNonce = slot.shake.nonce;
       track.shake = instant && slot.shake.durationSec > 0 ? null : startShake(slot.shake);
     }
@@ -760,7 +781,8 @@ export class StageTimeline {
     // cutin / cutout
     if (!slot.cutin) {
       track.cutin = null;
-    } else if (slot.cutin.nonce !== track.lastCutinNonce) {
+      track.lastCutinNonce = 0;
+    } else if (instant || slot.cutin.nonce !== track.lastCutinNonce) {
       track.lastCutinNonce = slot.cutin.nonce;
       const durMs = Math.max(0, Math.round(slot.cutin.durationSec * 1000));
       if (instant || durMs === 0) {
@@ -825,7 +847,8 @@ export class StageTimeline {
 
     if (!sub.shake) {
       track.shake = null;
-    } else if (sub.shake.nonce !== track.lastShakeNonce) {
+      track.lastShakeNonce = 0;
+    } else if (instant || sub.shake.nonce !== track.lastShakeNonce) {
       track.lastShakeNonce = sub.shake.nonce;
       track.shake = instant && sub.shake.durationSec > 0 ? null : startShake(sub.shake);
     }
