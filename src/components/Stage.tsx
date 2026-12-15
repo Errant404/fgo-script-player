@@ -207,6 +207,35 @@ export function Stage({
           transform: `scale(${scale})`,
         }}
       >
+        {/* SVG RGB chromatic aberration filter for [cameraFilter aberration] */}
+        <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden="true">
+          <defs>
+            <filter id="fgo-aberration" colorInterpolationFilters="sRGB">
+              <feColorMatrix
+                in="SourceGraphic"
+                type="matrix"
+                values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0"
+                result="red"
+              />
+              <feOffset in="red" dx="5" dy="0" result="redShift" />
+              <feColorMatrix
+                in="SourceGraphic"
+                type="matrix"
+                values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0"
+                result="green"
+              />
+              <feColorMatrix
+                in="SourceGraphic"
+                type="matrix"
+                values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0"
+                result="blue"
+              />
+              <feOffset in="blue" dx="-5" dy="0" result="blueShift" />
+              <feBlend in="redShift" in2="green" mode="screen" result="rg" />
+              <feBlend in="rg" in2="blueShift" mode="screen" />
+            </filter>
+          </defs>
+        </svg>
         {/* Camera transform wrapper */}
         <div
           className="stage-camera"

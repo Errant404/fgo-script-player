@@ -52,7 +52,7 @@ export function resolveCameraFilterCss(filter: string): string | null {
     case 'darkred':
       return 'sepia(1) saturate(4) hue-rotate(-50deg) brightness(0.6)';
     case 'aberration':
-      return 'drop-shadow(3px 0 0 rgba(255, 0, 0, 0.45)) drop-shadow(-3px 0 0 rgba(0, 255, 255, 0.45))';
+      return 'url(#fgo-aberration)';
     case 'sepia':
       return 'sepia(0.85)';
     default:
@@ -148,12 +148,16 @@ export function getWipeClipPaths(
     return ['circle(75% at 50% 50%)', 'circle(0% at 50% 50%)'];
   }
 
-  // Eyelid open/close
+  // Eyelid open/close (top & bottom black eyelids closing to center / opening from center)
   if (s.includes('eye')) {
+    const openFrame =
+      'polygon(evenodd, 0% 0%, 100% 0%, 100% 100%, 0% 100%, 0% 0%, 0% 0%, 100% 0%, 100% 100%, 0% 100%, 0% 0%)';
+    const closedFrame =
+      'polygon(evenodd, 0% 0%, 100% 0%, 100% 100%, 0% 100%, 0% 0%, 0% 50%, 100% 50%, 100% 50%, 0% 50%, 0% 50%)';
     if (mode === 'cover' || mode === 'hide') {
-      return ['inset(50% 0% 50% 0%)', 'inset(0% 0% 0% 0%)'];
+      return [openFrame, closedFrame];
     }
-    return ['inset(0% 0% 0% 0%)', 'inset(50% 0% 50% 0%)'];
+    return [closedFrame, openFrame];
   }
 
   // Diagonal wipes
