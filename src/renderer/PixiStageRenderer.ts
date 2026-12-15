@@ -62,6 +62,7 @@ interface SlotDisplayNode {
 interface SubCameraDisplayNode {
   id: string;
   rtWidth: number;
+  rtResolution: number;
   renderTexture: RenderTexture;
   sceneRoot: Container;
   cameraPivot: Container;
@@ -69,6 +70,8 @@ interface SubCameraDisplayNode {
   slots: Map<string, SlotDisplayNode>;
   outputSprite: Sprite;
   maskFilterHandle: SubCameraMaskFilterHandle | null;
+  colorFilterName: string;
+  colorFilter: Filter | null;
   blurFilter: BlurFilter;
 }
 
@@ -194,6 +197,7 @@ export class PixiStageRenderer {
   private initialized = false;
   private destroyed = false;
   private logicalWidth = STAGE_WIDTH_STANDARD;
+  private displayResolution = 1;
   private region: Region = 'JP';
 
   // Scene graph containers
@@ -248,13 +252,14 @@ export class PixiStageRenderer {
 
   async init(hostEl: HTMLElement): Promise<void> {
     if (this.initialized || this.destroyed) return;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const dpr = Math.min(3, Math.max(1, window.devicePixelRatio || 1));
+    this.displayResolution = Math.max(this.displayResolution, dpr);
     await this.app.init({
       width: this.logicalWidth,
       height: STAGE_HEIGHT,
       backgroundColor: 0x000000,
       antialias: true,
-      resolution: dpr,
+      resolution: this.displayResolution,
       autoDensity: false,
       preserveDrawingBuffer: false,
       preference: 'webgl',
@@ -281,12 +286,29 @@ export class PixiStageRenderer {
     this.region = region;
   }
 
+  /**
+   * Adjusts backing WebGL resolution to match CSS stage scale * devicePixelRatio (up to 3x for 4K displays).
+   */
+  setDisplayScale(cssScale: number): void {
+    const dpr = window.devicePixelRatio || 1;
+    const raw = Math.min(3, Math.max(1, cssScale * dpr));
+    const snapped = Math.round(raw * 4) / 4;
+    if (Math.abs(snapped - this.displayResolution) < 0.01) return;
+    this.displayResolution = snapped;
+    if (this.initialized && !this.destroyed) {
+      this.app.renderer.resize(this.logicalWidth, STAGE_HEIGHT, snapped);
+      const canvas = this.app.canvas as HTMLCanvasElement;
+      canvas.style.width = `${this.logicalWidth}px`;
+      canvas.style.height = `${STAGE_HEIGHT}px`;
+    }
+  }
+
   private ensureSize(fullScreen: boolean): void {
     const nextWidth = fullScreen ? STAGE_WIDTH_FULLSCREEN : STAGE_WIDTH_STANDARD;
     if (nextWidth === this.logicalWidth) return;
     this.logicalWidth = nextWidth;
     if (this.initialized) {
-      this.app.renderer.resize(nextWidth, STAGE_HEIGHT);
+      this.app.renderer.resize(nextWidth, STAGE_HEIGHT, this.displayResolution);
       const canvas = this.app.canvas as HTMLCanvasElement;
       canvas.style.width = `${nextWidth}px`;
       canvas.style.height = `${STAGE_HEIGHT}px`;
@@ -870,9 +892,13 @@ export class PixiStageRenderer {
         node = this.createSubCameraNode(sub.id, desiredRtWidth);
         this.subCameras.set(sub.id, node);
         this.subCamerasContainer.addChild(node.outputSprite);
-      } else if (node.rtWidth !== desiredRtWidth) {
+      } else if (
+        node.rtWidth !== desiredRtWidth ||
+        node.rtResolution !== this.app.renderer.resolution
+      ) {
         node.rtWidth = desiredRtWidth;
-        node.renderTexture.resize(desiredRtWidth, SUB_CAMERA_RT_HEIGHT, this.app.renderer.resolution);
+        node.rtResolution = this.app.renderer.resolution;
+        node.renderTexture.resize(desiredRtWidth, SUB_CAMERA_RT_HEIGHT, node.rtResolution);
       }
 
       if (sub.alpha <= 0.001 || slots.length === 0) {
@@ -903,6 +929,7 @@ export class PixiStageRenderer {
     return {
       id,
       rtWidth,
+      rtResolution: this.app.renderer.resolution,
       renderTexture,
       sceneRoot,
       cameraPivot,
@@ -910,6 +937,8 @@ export class PixiStageRenderer {
       slots: new Map(),
       outputSprite,
       maskFilterHandle: null,
+      colorFilterName: 'normal',
+      colorFilter: null,
       blurFilter: createManagedBlurFilter(),
     };
   }
@@ -920,6 +949,7 @@ export class PixiStageRenderer {
     }
     node.slots.clear();
     node.maskFilterHandle?.filter.destroy();
+    node.colorFilter?.destroy();
     node.blurFilter.destroy();
     node.sceneRoot.destroy({ children: true });
     node.outputSprite.destroy();
@@ -977,8 +1007,21 @@ export class PixiStageRenderer {
     node.outputSprite.alpha = Math.max(0, Math.min(1, sub.alpha));
     node.outputSprite.zIndex = SLOT_Z_INDEX_BASE + Math.round(sub.depth * SLOT_Z_INDEX_DEPTH_STEP);
 
-    // Sub-camera mask + edge border + blur filters
+    // Sub-camera color filter (e.g. maskEdge&gray) runs BEFORE maskEdge so the border keeps its pure color
+    const subFilterNorm = (sub.filter || 'normal').toLowerCase();
+    if (subFilterNorm !== node.colorFilterName) {
+      node.colorFilterName = subFilterNorm;
+      node.colorFilter?.destroy();
+      node.colorFilter =
+        subFilterNorm === 'aberration'
+          ? createAberrationFilter(5)
+          : buildNamedColorFilter(subFilterNorm);
+    }
+
     const filters: Filter[] = [];
+    if (node.colorFilter) {
+      filters.push(node.colorFilter);
+    }
     if (sub.maskUrl) {
       const maskTex: Texture | null = this.textureStore.getTexture(sub.maskUrl);
       if (maskTex) {

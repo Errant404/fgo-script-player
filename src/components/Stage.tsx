@@ -80,10 +80,14 @@ export function Stage({
     rendererRef.current?.render(timeline.getFrame());
   }, [scriptKey, state, snapNonce]);
 
-  // Keep renderer region in sync
+  // Keep renderer region & 4K display scale in sync
   useEffect(() => {
     rendererRef.current?.setRegion(region);
   }, [region]);
+
+  useEffect(() => {
+    rendererRef.current?.setDisplayScale(scale);
+  }, [scale]);
 
   // Mount PixiStageRenderer once and drive 60fps requestAnimationFrame loop
   useEffect(() => {
@@ -96,6 +100,7 @@ export function Stage({
 
     const renderer = new PixiStageRenderer();
     renderer.setRegion(region);
+    renderer.setDisplayScale(scale);
     rendererRef.current = renderer;
 
     const tickLoop = (now: number) => {

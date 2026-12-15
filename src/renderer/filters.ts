@@ -174,35 +174,41 @@ void main(void) {
   }
 
   float maskVal = texture(uMaskTexture, normUv).r;
-  vec4 src = texture(uTexture, vTextureCoord);
-
-  if (maskVal < 0.5) {
+  float maskAlpha = smoothstep(0.35, 0.65, maskVal);
+  if (maskAlpha <= 0.001) {
     finalColor = vec4(0.0);
     return;
   }
 
-  // Draw crisp edge border inside mask boundary when edgeWidth > 0
+  vec4 src = texture(uTexture, vTextureCoord);
+
+  // Draw crisp, gap-free edge border inside mask boundary (2 concentric rings handle wide edgeWidth cleanly)
   if (uEdgeWidth > 0.5 && uEdgeColor.a > 0.01) {
     vec2 stepUv = vec2(uEdgeWidth) / max(uSpriteRect.zw, vec2(1.0));
     float minNeighbor = 1.0;
-    minNeighbor = min(minNeighbor, texture(uMaskTexture, clamp(normUv + vec2(stepUv.x, 0.0), 0.0, 1.0)).r);
-    minNeighbor = min(minNeighbor, texture(uMaskTexture, clamp(normUv - vec2(stepUv.x, 0.0), 0.0, 1.0)).r);
-    minNeighbor = min(minNeighbor, texture(uMaskTexture, clamp(normUv + vec2(0.0, stepUv.y), 0.0, 1.0)).r);
-    minNeighbor = min(minNeighbor, texture(uMaskTexture, clamp(normUv - vec2(0.0, stepUv.y), 0.0, 1.0)).r);
-    minNeighbor = min(minNeighbor, texture(uMaskTexture, clamp(normUv + vec2(stepUv.x, stepUv.y) * 0.707, 0.0, 1.0)).r);
-    minNeighbor = min(minNeighbor, texture(uMaskTexture, clamp(normUv + vec2(-stepUv.x, stepUv.y) * 0.707, 0.0, 1.0)).r);
-    minNeighbor = min(minNeighbor, texture(uMaskTexture, clamp(normUv + vec2(stepUv.x, -stepUv.y) * 0.707, 0.0, 1.0)).r);
-    minNeighbor = min(minNeighbor, texture(uMaskTexture, clamp(normUv + vec2(-stepUv.x, -stepUv.y) * 0.707, 0.0, 1.0)).r);
-    if (minNeighbor < 0.5) {
-      float ea = uEdgeColor.a;
-      vec3 blended = mix(src.rgb, uEdgeColor.rgb, ea);
-      float outA = max(src.a, ea);
+    for (int ring = 1; ring <= 2; ring++) {
+      vec2 rStep = stepUv * (float(ring) * 0.5);
+      minNeighbor = min(minNeighbor, texture(uMaskTexture, clamp(normUv + vec2(rStep.x, 0.0), 0.0, 1.0)).r);
+      minNeighbor = min(minNeighbor, texture(uMaskTexture, clamp(normUv - vec2(rStep.x, 0.0), 0.0, 1.0)).r);
+      minNeighbor = min(minNeighbor, texture(uMaskTexture, clamp(normUv + vec2(0.0, rStep.y), 0.0, 1.0)).r);
+      minNeighbor = min(minNeighbor, texture(uMaskTexture, clamp(normUv - vec2(0.0, rStep.y), 0.0, 1.0)).r);
+      minNeighbor = min(minNeighbor, texture(uMaskTexture, clamp(normUv + vec2(rStep.x, rStep.y) * 0.7071, 0.0, 1.0)).r);
+      minNeighbor = min(minNeighbor, texture(uMaskTexture, clamp(normUv + vec2(-rStep.x, rStep.y) * 0.7071, 0.0, 1.0)).r);
+      minNeighbor = min(minNeighbor, texture(uMaskTexture, clamp(normUv + vec2(rStep.x, -rStep.y) * 0.7071, 0.0, 1.0)).r);
+      minNeighbor = min(minNeighbor, texture(uMaskTexture, clamp(normUv + vec2(-rStep.x, -rStep.y) * 0.7071, 0.0, 1.0)).r);
+    }
+    float edgeFactor = 1.0 - smoothstep(0.35, 0.65, minNeighbor);
+    if (edgeFactor > 0.001) {
+      float ea = uEdgeColor.a * edgeFactor;
+      vec3 srcStraight = src.a > 0.001 ? (src.rgb / src.a) : vec3(0.0);
+      vec3 blended = mix(srcStraight, uEdgeColor.rgb, ea);
+      float outA = max(src.a, ea) * maskAlpha;
       finalColor = vec4(blended * outA, outA);
       return;
     }
   }
 
-  finalColor = src * maskVal;
+  finalColor = src * maskAlpha;
 }
 `;
 

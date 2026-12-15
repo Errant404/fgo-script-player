@@ -137,6 +137,7 @@ export function getOrCreateSubCamera(
       blurTransitionSec: 0,
       edgeWidth: 0,
       edgeColor: 'rgba(255,255,255,0)',
+      filter: 'normal',
       shake: null,
     };
   }

@@ -252,6 +252,7 @@ interface SubCameraTrack {
   maskUrl?: string;
   edgeWidth: number;
   edgeColor: string;
+  filter: string;
   alpha: NumericTween;
   x: NumericTween;
   y: NumericTween;
@@ -314,6 +315,7 @@ export interface AnimatedSubCameraFrame {
   maskUrl?: string;
   edgeWidth: number;
   edgeColor: string;
+  filter: string;
 }
 
 export interface AnimatedStageFrame {
@@ -787,6 +789,7 @@ export class StageTimeline {
         maskUrl: sub.maskUrl,
         edgeWidth: sub.edgeWidth,
         edgeColor: sub.edgeColor,
+        filter: sub.filter,
         alpha: createTween(startAlpha),
         x: createTween(sub.x),
         y: createTween(sub.y),
@@ -808,6 +811,7 @@ export class StageTimeline {
       track.maskUrl = sub.maskUrl;
       track.edgeWidth = sub.edgeWidth;
       track.edgeColor = sub.edgeColor;
+      track.filter = sub.filter;
       setTweenTarget(track.alpha, targetAlpha, sub.opacityTransitionSec, 'linear', instant);
       setTweenTarget(track.x, sub.x, sub.transitionSec, sub.moveEasing, instant);
       setTweenTarget(track.y, sub.y, sub.transitionSec, sub.moveEasing, instant);
@@ -1180,6 +1184,7 @@ export class StageTimeline {
         maskUrl: s.maskUrl,
         edgeWidth: s.edgeWidth,
         edgeColor: s.edgeColor,
+        filter: s.filter,
       };
     }
 

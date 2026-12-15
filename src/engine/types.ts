@@ -251,6 +251,7 @@ export type ScriptCommandPayload =
       maskUrl?: string;
       edgeWidth?: number;
       edgeColor?: string;
+      filter?: string;
       position?: ScriptPosition;
       fsOffset?: 'left' | 'right';
       durationSec?: number;
@@ -428,6 +429,7 @@ export interface SubCameraState {
   maskUrl?: string;
   edgeWidth: number;
   edgeColor: string;
+  filter: string;
   shake: ShakeState | null;
 }
 

@@ -1,4 +1,4 @@
-import { ImageSource, Rectangle, Texture } from 'pixi.js';
+import { ImageSource, Texture } from 'pixi.js';
 import type { Region, SvtScript } from '../types/atlas';
 import {
   fetchSvtScripts,
@@ -86,7 +86,7 @@ export class PixiTextureStore {
       el.onerror = () => reject(new Error(`Failed to decode image ${url}`));
       el.src = blobUrl;
     });
-    const source = new ImageSource({ resource: img });
+    const source = new ImageSource({ resource: img, addressMode: 'clamp-to-edge' });
     return new Texture({ source });
   }
 
@@ -100,10 +100,10 @@ export class PixiTextureStore {
       if (!oldestUrl) break;
       const oldTex = this.textures.get(oldestUrl);
       this.textures.delete(oldestUrl);
-      // Clean derived sub-frame textures referencing this URL
+      // Clean derived isolated sub-frame textures referencing this URL
       for (const [fKey, fTex] of this.frameCache.entries()) {
         if (fKey.startsWith(`${oldestUrl}|`)) {
-          fTex.destroy(false);
+          fTex.destroy(true);
           this.frameCache.delete(fKey);
         }
       }
@@ -112,21 +112,37 @@ export class PixiTextureStore {
   }
 
   /**
-   * Returns a cached cropped sub-texture (body or face frame) sharing the parent ImageSource.
+   * Returns a cached cropped sub-texture (body or face frame) isolated on its own
+   * `clamp-to-edge` ImageSource so WebGL bilinear filtering NEVER bleeds adjacent
+   * sprite-sheet tiles into hairline seams at fractional zoom or 4K resolution.
    */
   getSubTexture(url: string, parentTex: Texture, x: number, y: number, w: number, h: number): Texture {
-    const maxW = Math.max(1, Math.min(w, parentTex.source.width - x));
-    const maxH = Math.max(1, Math.min(h, parentTex.source.height - y));
-    const clampedX = Math.max(0, Math.min(x, Math.max(0, parentTex.source.width - 1)));
-    const clampedY = Math.max(0, Math.min(y, Math.max(0, parentTex.source.height - 1)));
+    const srcW = parentTex.source.width;
+    const srcH = parentTex.source.height;
+    const clampedX = Math.max(0, Math.min(x, Math.max(0, srcW - 1)));
+    const clampedY = Math.max(0, Math.min(y, Math.max(0, srcH - 1)));
+    const maxW = Math.max(1, Math.min(w, srcW - clampedX));
+    const maxH = Math.max(1, Math.min(h, srcH - clampedY));
+    if (clampedX === 0 && clampedY === 0 && maxW === srcW && maxH === srcH) {
+      return parentTex;
+    }
+
     const key = `${url}|${clampedX},${clampedY},${maxW},${maxH}`;
     let sub = this.frameCache.get(key);
-    if (!sub || sub.source !== parentTex.source) {
-      sub?.destroy(false);
-      sub = new Texture({
-        source: parentTex.source,
-        frame: new Rectangle(clampedX, clampedY, maxW, maxH),
+    if (!sub) {
+      const resource = parentTex.source.resource as CanvasImageSource;
+      const canvas = document.createElement('canvas');
+      canvas.width = maxW;
+      canvas.height = maxH;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.drawImage(resource, clampedX, clampedY, maxW, maxH, 0, 0, maxW, maxH);
+      }
+      const isoSource = new ImageSource({
+        resource: canvas,
+        addressMode: 'clamp-to-edge',
       });
+      sub = new Texture({ source: isoSource });
       this.frameCache.set(key, sub);
     }
     return sub;
@@ -166,7 +182,7 @@ export class PixiTextureStore {
 
   destroy(): void {
     for (const fTex of this.frameCache.values()) {
-      fTex.destroy(false);
+      fTex.destroy(true);
     }
     this.frameCache.clear();
     for (const tex of this.textures.values()) {

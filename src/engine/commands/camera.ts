@@ -178,15 +178,28 @@ export const cameraCommandGroups: CommandGroup[] = [
       };
 
       if (cmd === 'subCameraFilter') {
-        // [subCameraFilter #A maskEdge cut359_mask10 5 255,255,255,255] or [subCameraFilter #A through]
+        // [subCameraFilter #A maskEdge(&gray) cut359_mask10 5 255,255,255,255] or [subCameraFilter #A gray/inversion/through/normal]
         const mode = p(1) ?? '';
-        const maskName = mode.startsWith('mask') ? p(2) : undefined;
-        const isMaskEdge = mode.startsWith('maskEdge');
+        const tokens = mode.toLowerCase().split('&');
+        const hasMask = tokens.includes('mask') || tokens.includes('maskedge');
+        const isMaskEdge = tokens.includes('maskedge');
+        const maskName = hasMask ? p(2) : undefined;
+        const colorFilter =
+          tokens.find(
+            (t) =>
+              t === 'gray' ||
+              t === 'inversion' ||
+              t === 'invert' ||
+              t === 'darkred' ||
+              t === 'sepia' ||
+              t === 'aberration'
+          ) ?? 'normal';
         return {
           ...base,
           maskUrl: maskName ? getImageAssetUrl(ctx.region, maskName) : undefined,
           edgeWidth: isMaskEdge ? parseNum(p(3)) : 0,
           edgeColor: isMaskEdge ? parseRgbaCsv(p(4)) : 'rgba(255,255,255,0)',
+          filter: colorFilter,
         };
       }
       if (cmd.startsWith('subRenderFadein')) {
@@ -330,6 +343,7 @@ export function executeCameraCommand(cmd: ScriptCommand, state: StageState): boo
         sub.maskUrl = cmd.maskUrl;
         sub.edgeWidth = cmd.edgeWidth ?? 0;
         sub.edgeColor = cmd.edgeColor ?? 'rgba(255,255,255,0)';
+        sub.filter = cmd.filter ?? 'normal';
       } else if (cmd.action.startsWith('subRenderFadein')) {
         sub.visible = true;
         sub.alpha = 1;
