@@ -149,7 +149,7 @@ export function ChapterSelector({
     e.preventDefault();
     const id = directScriptId.trim();
     if (!id) return;
-    onSelectScript({ region, scriptId: id });
+    onSelectScript({ region, scriptId: id, resumeStep: 0 });
   };
 
   return (
@@ -333,6 +333,7 @@ export function ChapterSelector({
                                         questId: quest.id,
                                         questName: quest.name,
                                         playlist: warPlaylist,
+                                        resumeStep: 0,
                                       })
                                     }
                                   >
