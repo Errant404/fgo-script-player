@@ -333,8 +333,11 @@ export function App() {
             execCtx,
             bookmark.choiceSelections
           );
-          // Wait until current frame assets are fully ready before lifting black screen
-          await resourceCache.preloadAndWait(collectActiveStateAssets(parsed, restored));
+          // Wait until current frame assets and streaming BGM buffer are ready before lifting black screen
+          await Promise.all([
+            resourceCache.preloadAndWait(collectActiveStateAssets(parsed, restored)),
+            audioManager.prepareBgmStream(restored.bgm?.assetUrl),
+          ]);
           historyIdRef.current = restoredHistory.length + 1;
           setSnapNonce((n) => n + 1);
           setStageState(restored);
@@ -354,7 +357,13 @@ export function App() {
           );
           const openingWindow =
             firstStopIdx !== -1 ? Math.min(firstStopIdx + 3, 60) : Math.min(parsed.commands.length, 40);
-          await resourceCache.preloadAndWait(collectLookaheadAssets(parsed, 0, openingWindow));
+          const firstBgm = parsed.commands
+            .slice(0, openingWindow)
+            .find((c) => c.type === 'BGM');
+          await Promise.all([
+            resourceCache.preloadAndWait(collectLookaheadAssets(parsed, 0, openingWindow)),
+            audioManager.prepareBgmStream(firstBgm && firstBgm.type === 'BGM' ? firstBgm.assetUrl : null),
+          ]);
           resourceCache.enqueuePreload(collectLookaheadAssets(parsed, openingWindow, 35));
           const initial = createInitialStageState();
           runNextStep(parsed, initial, sel, false);
@@ -466,7 +475,10 @@ export function App() {
           execCtx
         );
         resourceCache.resetPreloadQueue();
-        await resourceCache.preloadAndWait(collectActiveStateAssets(parsedScript, restored));
+        await Promise.all([
+          resourceCache.preloadAndWait(collectActiveStateAssets(parsedScript, restored)),
+          audioManager.prepareBgmStream(restored.bgm?.assetUrl),
+        ]);
         historyIdRef.current = restoredHistory.length + 1;
         setSnapNonce((n) => n + 1);
         setStageState(restored);

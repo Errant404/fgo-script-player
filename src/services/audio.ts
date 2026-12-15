@@ -4,6 +4,7 @@ import { resourceCache } from './cache';
 class AudioManager {
   private bgmAudio: HTMLAudioElement | null = null;
   private currentBgmUrl: string | null = null;
+  private preparedBgm: { url: string; audio: HTMLAudioElement; promise: Promise<void> } | null = null;
   private bgmToken = 0;
   private voiceAudio: HTMLAudioElement | null = null;
   private voiceToken = 0;
@@ -94,14 +95,75 @@ class AudioManager {
     }
   }
 
-  private startBgmElement(src: string, token: number) {
-    if (token !== this.bgmToken) return;
+  /**
+   * Pre-buffers a streaming BGM track until the browser has enough media buffered
+   * (`canplay` / `HAVE_FUTURE_DATA`) to begin playback immediately without downloading
+   * the entire MP3 file up front. Reused seamlessly when `playBgm(url)` is called.
+   */
+  prepareBgmStream(url: string | null | undefined): Promise<void> {
+    if (!url || typeof Audio === 'undefined') return Promise.resolve();
+    if (this.currentBgmUrl === url && this.bgmAudio && this.bgmAudio.readyState >= 3) {
+      return Promise.resolve();
+    }
+    if (this.preparedBgm && this.preparedBgm.url === url) {
+      return this.preparedBgm.promise;
+    }
+
+    this.clearPreparedBgm();
+
     const audio = new Audio();
     audio.preload = 'auto';
     audio.loop = true;
+
+    const promise = new Promise<void>((resolve) => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        audio.removeEventListener('canplay', done);
+        audio.removeEventListener('canplaythrough', done);
+        audio.removeEventListener('error', done);
+        audio.removeEventListener('abort', done);
+        resolve();
+      };
+      audio.addEventListener('canplay', done, { once: true });
+      audio.addEventListener('canplaythrough', done, { once: true });
+      audio.addEventListener('error', done, { once: true });
+      audio.addEventListener('abort', done, { once: true });
+      audio.src = url;
+      audio.load();
+      if (audio.readyState >= 3) {
+        done();
+      }
+    });
+
+    this.preparedBgm = { url, audio, promise };
+    return promise;
+  }
+
+  private clearPreparedBgm() {
+    if (!this.preparedBgm) return;
+    const { audio } = this.preparedBgm;
+    this.preparedBgm = null;
+    audio.pause();
+    audio.removeAttribute('src');
+    audio.load();
+  }
+
+  private startBgmElement(src: string, token: number) {
+    if (token !== this.bgmToken) return;
+    let audio: HTMLAudioElement;
+    if (this.preparedBgm && this.preparedBgm.url === src) {
+      audio = this.preparedBgm.audio;
+      this.preparedBgm = null;
+    } else {
+      audio = new Audio();
+      audio.preload = 'auto';
+      audio.loop = true;
+      audio.src = src;
+    }
     audio.muted = this.muted;
     audio.volume = Math.max(0, Math.min(1, this.bgmVolume * this.bgmScale));
-    audio.src = src;
     audio.play().catch(() => {
       // Autoplay may be blocked until first user gesture
     });
@@ -228,6 +290,7 @@ class AudioManager {
   }
 
   stopAll() {
+    this.clearPreparedBgm();
     this.stopBgm();
     this.stopVoice();
     this.stopSe();
