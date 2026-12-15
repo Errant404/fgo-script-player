@@ -1,0 +1,333 @@
+import { getMovieAssetUrl } from '../../services/atlasApi';
+import type { ParsedScript, ScriptCommand, StageState } from '../types';
+import { parseNum, type CommandGroup } from './helpers';
+
+function noopGroup(names: readonly string[], reason?: string): CommandGroup {
+  return {
+    names,
+    parse: (cmd, params, _raw, lineNumber) => ({
+      type: 'NOOP',
+      lineNumber,
+      name: cmd,
+      args: params.slice(1),
+      gap: reason ? { level: 'unimplemented', name: cmd, reason } : undefined,
+    }),
+  };
+}
+
+export const flowCommandGroups: CommandGroup[] = [
+  {
+    names: ['messageOff'],
+    parse: (_cmd, _params, _raw, lineNumber) => ({
+      type: 'MESSAGE_VISIBLE',
+      lineNumber,
+      visible: false,
+    }),
+  },
+  {
+    names: ['messageOn'],
+    parse: (_cmd, _params, _raw, lineNumber) => ({
+      type: 'MESSAGE_VISIBLE',
+      lineNumber,
+      visible: true,
+    }),
+  },
+  {
+    names: ['wt'],
+    parse: (_cmd, params, _raw, lineNumber) => ({
+      type: 'WAIT',
+      lineNumber,
+      kind: 'time',
+      durationSec: parseNum(params[1]),
+    }),
+  },
+  {
+    names: ['wait'],
+    parse: (_cmd, params, _raw, lineNumber) => {
+      const waitKind = params[1] ?? 'other';
+      if (waitKind === 'touch') {
+        return { type: 'WAIT', lineNumber, kind: 'touch', durationSec: 0 };
+      }
+      if (waitKind === 'time') {
+        return { type: 'WAIT', lineNumber, kind: 'time', durationSec: parseNum(params[2]) };
+      }
+      if (waitKind === 'fade' || waitKind === 'wipe') {
+        return { type: 'WAIT', lineNumber, kind: 'fade', durationSec: 0 };
+      }
+      return {
+        type: 'WAIT',
+        lineNumber,
+        kind: 'other',
+        durationSec: 0,
+        gap: {
+          level: 'unimplemented',
+          name: `wait:${waitKind}`,
+          reason: 'Animation/channel completion wait not implemented (skipped)',
+        },
+      };
+    },
+  },
+  {
+    names: ['criMovie', 'movie'],
+    parse: (_cmd, params, _raw, lineNumber, ctx) => ({
+      type: 'CRI_MOVIE',
+      lineNumber,
+      movieName: params[1] ?? '',
+      movieUrl: getMovieAssetUrl(ctx.region, params[1] ?? ''),
+    }),
+  },
+  {
+    names: ['label'],
+    parse: (_cmd, params, _raw, lineNumber) => ({
+      type: 'LABEL',
+      lineNumber,
+      name: params[1] ?? '',
+    }),
+  },
+  {
+    names: ['flag'],
+    parse: (_cmd, params, _raw, lineNumber) => ({
+      type: 'FLAG',
+      lineNumber,
+      name: params[1] ?? '',
+      value: params[2] ?? '',
+    }),
+  },
+  {
+    names: ['branch'],
+    parse: (_cmd, params, _raw, lineNumber) => ({
+      type: 'BRANCH',
+      lineNumber,
+      labelName: params[1] ?? '',
+      flagName: params[2],
+      flagValue: params[3],
+    }),
+  },
+  {
+    names: ['masterBranch'],
+    parse: (_cmd, params, _raw, lineNumber) => ({
+      type: 'BRANCH_MASTER_GENDER',
+      lineNumber,
+      maleLabel: params[1] ?? '',
+      femaleLabel: params[2] ?? '',
+    }),
+  },
+  {
+    names: ['branchQuestNotClear'],
+    parse: (cmd, params, _raw, lineNumber) => ({
+      type: 'BRANCH_QUEST_NOT_CLEAR',
+      lineNumber,
+      labelName: params[1] ?? '',
+      questId: parseInt(params[2] ?? '0', 10) || 0,
+      gap: {
+        level: 'degraded',
+        name: cmd,
+        reason: 'Archive mode default branch (no player save state)',
+      },
+    }),
+  },
+  {
+    names: [
+      'branchQuestClear',
+      'branchMaterial',
+      'branchRouteSelect',
+      'branchNotRouteSelect',
+      'branchRouteSelectCount',
+      'revivalBranch',
+      'branchNotHaveSvtEquip',
+      'branchSetGrandSvtCount',
+      'masterNameWidth',
+    ],
+    parse: (cmd, params, _raw, lineNumber) => ({
+      type: 'BRANCH_CONDITIONAL',
+      lineNumber,
+      kind: cmd,
+      labelName: cmd === 'masterNameWidth' ? params[3] : params[1],
+      args: params.slice(1),
+      gap: {
+        level: 'degraded',
+        name: cmd,
+        reason: 'Archive mode default branch (no player save state)',
+      },
+    }),
+  },
+  {
+    names: ['ifClear'],
+    parse: (cmd, params, _raw, lineNumber) => ({
+      type: 'IF_CLEAR',
+      lineNumber,
+      questId: params[1] ?? '',
+      gap: {
+        level: 'degraded',
+        name: cmd,
+        reason: 'Archive mode always assumes quest is cleared',
+      },
+    }),
+  },
+  {
+    names: ['else'],
+    parse: (_cmd, _params, _raw, lineNumber) => ({ type: 'ELSE', lineNumber }),
+  },
+  {
+    names: ['endIf'],
+    parse: (_cmd, _params, _raw, lineNumber) => ({ type: 'END_IF', lineNumber }),
+  },
+  {
+    names: ['end'],
+    parse: (_cmd, _params, _raw, lineNumber) => ({ type: 'END', lineNumber }),
+  },
+
+  // Harmless client metadata / engine hints (no visual gap)
+  noopGroup([
+    'skip',
+    'clear',
+    'enableWaitLoadAssetWhenResume',
+    'tapSkip',
+    'backlogStart',
+    'backlogEnd',
+    'autoAndBackLog',
+    'selectionUse',
+    'useSimpleMeshFigure',
+    'questMessageOverwrite',
+  ]),
+
+  // Unimplemented client text / UI / visual / animation systems
+  noopGroup(['s', 'speed', 'messageSpeedForcedNormal'], 'Typewriter text speed control not implemented'),
+  noopGroup(['input'], 'Interactive player name input not implemented'),
+  noopGroup(['turnPageOn', 'turnPageOff'], 'Page-turn animation not implemented'),
+  noopGroup(['selectionCentering', 'talkNameBack'], 'Dialogue/choice UI style override not implemented'),
+  noopGroup(['interruption'], 'Script interruption hook not implemented'),
+  noopGroup(['backCameraColor'], 'Background camera clear color not implemented'),
+  noopGroup(['messageChange', 'messageAlign'], 'Message box style override not implemented'),
+  noopGroup(['capture', 'captureRelease'], 'Screen capture buffer not implemented'),
+  noopGroup(['spriteMaskSet', 'spriteMaskOff'], 'Sprite mask not implemented'),
+  noopGroup(
+    [
+      'warEffectOff',
+      'warEffectPiece',
+      'warCharaFadein',
+      'warBoardTalkScreen',
+      'warMoveCameraPiece',
+      'warMoveCameraPos',
+      'warEventScript',
+    ],
+    'Grail Front / war board UI not implemented'
+  ),
+  noopGroup(
+    [
+      'fsmObjSet',
+      'fsmObjSetState',
+      'fsmObjLayer',
+      'fsmObjDestroy',
+      'fsmObjSetFloat',
+      'fsmObjSetString',
+      'fsmObjSendEvent',
+    ],
+    'Unity FSM scene object not implemented'
+  ),
+  noopGroup(
+    [
+      'insertionAnimationSet',
+      'insertionAnimationSetFSSideL',
+      'insertionAnimationSetFSSideR',
+      'insertionAnimationStart',
+      'insertionAnimationEnd',
+    ],
+    'Insertion animation overlay not implemented'
+  ),
+  noopGroup(
+    [
+      'advSet',
+      'advSoundSet',
+      'advPrepare',
+      'advPlayAnimator',
+      'advActorShow',
+      'advActorHide',
+      'advRelease',
+    ],
+    '3D / ADV actor animation not implemented'
+  ),
+];
+
+export function executeFlowCommand(
+  cmd: ScriptCommand,
+  state: StageState,
+  script: ParsedScript,
+  masterGender: 'male' | 'female'
+): { handled: boolean; jumpPc?: number; waitMs?: number; stop?: boolean } {
+  switch (cmd.type) {
+    case 'MESSAGE_VISIBLE':
+      state.messageVisible = cmd.visible;
+      if (!cmd.visible) state.dialogue = null;
+      return { handled: true };
+    case 'WAIT':
+      if (cmd.kind === 'touch') {
+        state.waitingTouch = true;
+        return { handled: true, stop: true };
+      }
+      if (cmd.kind === 'fade') {
+        const sec = state.fadeOverlay.durationSec > 0 ? state.fadeOverlay.durationSec : cmd.durationSec;
+        const ms = Math.max(0, Math.round(sec * 1000));
+        if (ms > 0) return { handled: true, waitMs: ms };
+      }
+      if (cmd.kind === 'time') {
+        const ms = Math.max(0, Math.round(cmd.durationSec * 1000));
+        if (ms > 0) return { handled: true, waitMs: ms };
+      }
+      return { handled: true };
+    case 'CRI_MOVIE':
+      state.movie = { movieName: cmd.movieName, movieUrl: cmd.movieUrl };
+      state.dialogue = null;
+      return { handled: true, stop: true };
+    case 'LABEL':
+    case 'IF_CLEAR':
+    case 'END_IF':
+    case 'BRANCH_QUEST_NOT_CLEAR':
+    case 'NOOP':
+    case 'UNPARSED':
+      return { handled: true };
+    case 'FLAG':
+      state.flags[cmd.name] = cmd.value;
+      return { handled: true };
+    case 'BRANCH': {
+      const target = script.labels[cmd.labelName];
+      if (target === undefined) return { handled: true };
+      if (cmd.flagName === undefined || state.flags[cmd.flagName] === cmd.flagValue) {
+        return { handled: true, jumpPc: target };
+      }
+      return { handled: true };
+    }
+    case 'BRANCH_MASTER_GENDER': {
+      const label = masterGender === 'male' ? cmd.maleLabel : cmd.femaleLabel;
+      const target = script.labels[label];
+      return target !== undefined ? { handled: true, jumpPc: target } : { handled: true };
+    }
+    case 'BRANCH_CONDITIONAL': {
+      if (
+        (cmd.kind === 'revivalBranch' || cmd.kind === 'masterNameWidth') &&
+        cmd.labelName &&
+        script.labels[cmd.labelName] !== undefined
+      ) {
+        return { handled: true, jumpPc: script.labels[cmd.labelName] };
+      }
+      return { handled: true };
+    }
+    case 'ELSE':
+      return cmd.endIfPc !== undefined ? { handled: true, jumpPc: cmd.endIfPc } : { handled: true };
+    case 'JUMP':
+      return { handled: true, jumpPc: cmd.targetPc };
+    case 'CHOICES':
+      state.choices = cmd.options;
+      state.waitingTouch = false;
+      state.movie = null;
+      return { handled: true, stop: true };
+    case 'END':
+      state.ended = true;
+      state.dialogue = null;
+      state.choices = null;
+      state.movie = null;
+      return { handled: true, stop: true };
+    default:
+      return { handled: false };
+  }
+}

@@ -1,17 +1,7 @@
 import { getCharaFigureBaseUrl } from '../services/atlasApi';
-import {
-  COMM_CHARA_ALPHA,
-  COMM_CHARA_DEPTH,
-  COMM_CHARA_TRANSITION_SEC,
-  COMM_CHARA_VERTICAL_OFFSET,
-  COMMIT_FRAME_WAIT_MS,
-  EQUIP_DEFAULT_DEPTH,
-  FS_SIDE_OFFSET_X,
-  MAX_EXECUTION_STEPS,
-  SCENE_SET_DEFAULT_DEPTH,
-} from './constants';
+import { executeRegisteredCommand } from './commands';
+import { COMMIT_FRAME_WAIT_MS, MAX_EXECUTION_STEPS } from './constants';
 import type {
-  CharacterSlotState,
   DialogueNode,
   HistoryEntry,
   ParsedScript,
@@ -71,10 +61,11 @@ export function createInitialStageState(): StageState {
     flash: null,
     stageShake: null,
     messageShake: null,
-    camera: { x: 0, y: 0, scale: 1, durationSec: 0 },
+    camera: { x: 0, y: 0, scale: 1, rotation: 0, durationSec: 0 },
     cameraFilter: 'normal',
     blurAmount: 0,
     blurTransitionSec: 0,
+    subCameras: {},
     pictureFrameUrl: null,
     activeEffects: [],
     messageVisible: true,
@@ -91,44 +82,6 @@ export function cloneStageState(state: StageState): StageState {
   return structuredClone(state);
 }
 
-function getOrCreateSlot(
-  characters: Record<string, CharacterSlotState>,
-  code: string
-): CharacterSlotState {
-  if (!characters[code]) {
-    characters[code] = {
-      code,
-      assetType: 'chara',
-      assetUrl: '',
-      baseName: '',
-      face: 0,
-      faceTransitionSec: 0,
-      crossFadeSec: 0,
-      visible: false,
-      alpha: 1,
-      x: 0,
-      y: 0,
-      scale: 1,
-      depth: 0,
-      filter: 'normal',
-      flipX: false,
-      rotation: 0,
-      rotationX: 0,
-      transitionSec: 0,
-      opacityTransitionSec: 0,
-      shake: null,
-      activeEffects: [],
-    };
-  }
-  return characters[code];
-}
-
-function applyFsOffset(x: number, fsOffset?: 'left' | 'right'): number {
-  if (fsOffset === 'left') return x - FS_SIDE_OFFSET_X;
-  if (fsOffset === 'right') return x + FS_SIDE_OFFSET_X;
-  return x;
-}
-
 function applySingleCommand(
   cmd: ScriptCommand,
   state: StageState,
@@ -136,757 +89,50 @@ function applySingleCommand(
   ctx: ExecutionContext,
   audioEffects: AudioSideEffect[]
 ): { jumpPc?: number; waitMs?: number; stop?: boolean } {
-  switch (cmd.type) {
-    case 'ENABLE_FULL_SCREEN':
-      state.fullScreen = true;
-      return {};
+  if (cmd.type === 'DIALOGUE') {
+    state.messageVisible = true;
+    state.waitingTouch = false;
+    state.movie = null;
+    state.choices = null;
 
-    case 'SCENE':
-      state.backgroundUrl =
-        ctx.masterGender === 'female' && cmd.femaleAssetUrl
-          ? cmd.femaleAssetUrl
-          : cmd.assetUrl;
-      state.backgroundCrossFadeSec = cmd.crossFadeSec ?? 0;
-      return {};
-
-    case 'CHARA_SET': {
-      const prev = state.characters[cmd.code];
-      const useFemale = ctx.masterGender === 'female' && cmd.femaleCharaGraphId !== undefined;
-      state.characters[cmd.code] = {
-        code: cmd.code,
-        assetType: 'chara',
-        charaGraphId: useFemale ? cmd.femaleCharaGraphId : cmd.charaGraphId,
-        assetUrl: useFemale && cmd.femaleAssetUrl ? cmd.femaleAssetUrl : cmd.assetUrl,
-        baseName: cmd.baseName,
-        face: cmd.baseFace,
-        faceTransitionSec: 0,
-        crossFadeSec: 0,
-        visible: false,
-        alpha: 1,
-        x: prev?.x ?? 0,
-        y: prev?.y ?? 0,
-        scale: 1,
-        depth: prev?.depth ?? 0,
-        filter: 'normal',
-        flipX: false,
-        rotation: 0,
-        rotationX: 0,
-        transitionSec: 0,
-        opacityTransitionSec: 0,
-        shake: null,
-        activeEffects: [],
-      };
-      return {};
+    if (cmd.speaker?.speakerCode) {
+      state.talkingCode = cmd.speaker.speakerCode;
+    } else if (cmd.speaker?.rawName) {
+      const matched = Object.values(state.characters).find(
+        (c) => c.visible && !c.subCameraLayer && c.baseName && c.baseName === cmd.speaker!.rawName
+      );
+      if (matched) {
+        state.talkingCode = matched.code;
+      }
     }
 
-    case 'IMAGE_CHANGE': {
-      const slot = getOrCreateSlot(state.characters, cmd.code);
-      slot.assetType = 'image';
-      slot.assetUrl = cmd.assetUrl;
-      slot.baseName = cmd.imageName;
-      slot.transitionSec = cmd.durationSec;
-      return {};
+    for (const inlineCmd of cmd.inlineCommands) {
+      applySingleCommand(inlineCmd, state, script, ctx, audioEffects);
     }
 
-    case 'IMAGE_SET': {
-      const resolvedUrl =
-        ctx.masterGender === 'female' && cmd.femaleAssetUrl
-          ? cmd.femaleAssetUrl
-          : cmd.assetUrl;
-      state.characters[cmd.code] = {
-        code: cmd.code,
-        assetType: 'image',
-        imageVariant: cmd.variant,
-        assetUrl: resolvedUrl,
-        baseName: cmd.imageName,
-        face: 0,
-        faceTransitionSec: 0,
-        crossFadeSec: 0,
-        visible: false,
-        alpha: 1,
-        x: 0,
-        y: 0,
-        scale: 1,
-        depth: 0,
-        filter: 'normal',
-        flipX: false,
-        rotation: 0,
-        rotationX: 0,
-        transitionSec: 0,
-        opacityTransitionSec: 0,
-        shake: null,
-        activeEffects: [],
-      };
-      return {};
+    const voiceUrl =
+      cmd.voiceUrl ??
+      (ctx.masterGender === 'male' ? cmd.maleVoiceUrl : cmd.femaleVoiceUrl);
+
+    if (voiceUrl) {
+      audioEffects.push({ type: 'voice', assetUrl: voiceUrl });
     }
 
-    case 'EQUIP_SET':
-      state.characters[cmd.code] = {
-        code: cmd.code,
-        assetType: 'equip',
-        assetUrl: cmd.assetUrl,
-        baseName: cmd.baseName,
-        face: cmd.baseFace,
-        faceTransitionSec: 0,
-        crossFadeSec: 0,
-        visible: false,
-        alpha: 1,
-        x: 0,
-        y: 0,
-        scale: 1,
-        depth: EQUIP_DEFAULT_DEPTH,
-        filter: 'normal',
-        flipX: false,
-        rotation: 0,
-        rotationX: 0,
-        transitionSec: 0,
-        opacityTransitionSec: 0,
-        shake: null,
-        activeEffects: [],
-      };
-      return {};
-
-    case 'SCENE_SET':
-      state.characters[cmd.code] = {
-        code: cmd.code,
-        assetType: 'scene',
-        assetUrl: cmd.assetUrl,
-        baseName: cmd.bgId,
-        face: cmd.baseFace,
-        faceTransitionSec: 0,
-        crossFadeSec: 0,
-        visible: false,
-        alpha: 1,
-        x: 0,
-        y: 0,
-        scale: 1,
-        depth: SCENE_SET_DEFAULT_DEPTH,
-        filter: 'normal',
-        flipX: false,
-        rotation: 0,
-        rotationX: 0,
-        transitionSec: 0,
-        opacityTransitionSec: 0,
-        shake: null,
-        activeEffects: [],
-      };
-      return {};
-
-    case 'CHARA_CHANGE':
-    case 'CHARA_CROSS_FADE': {
-      const slot = getOrCreateSlot(state.characters, cmd.code);
-      slot.assetType = 'chara';
-      slot.charaGraphId = cmd.charaGraphId;
-      slot.assetUrl = cmd.assetUrl;
-      slot.face = cmd.baseFace;
-      slot.crossFadeSec = cmd.durationSec;
-      return {};
-    }
-
-    case 'CHARA_TALK':
-      state.talkingCode = cmd.code;
-      return {};
-
-    case 'CHARA_TALK_TOGGLE':
-      if (cmd.toggle === 'on') state.charaTalkOn = true;
-      else if (cmd.toggle === 'off') {
-        state.charaTalkOn = false;
-        state.talkingCode = null;
-      } else if (cmd.toggle === 'depthOn') state.charaTalkDepthOn = true;
-      else if (cmd.toggle === 'depthOff') state.charaTalkDepthOn = false;
-      return {};
-
-    case 'CHARA_FACE': {
-      const slot = getOrCreateSlot(state.characters, cmd.code);
-      slot.face = cmd.face;
-      slot.faceTransitionSec = cmd.durationSec ?? 0;
-      return {};
-    }
-
-    case 'CHARA_FILTER': {
-      const slot = getOrCreateSlot(state.characters, cmd.code);
-      slot.filter = cmd.filter;
-      slot.filterColor = cmd.colorHex;
-      return {};
-    }
-
-    case 'CHARA_FADE_IN': {
-      const slot = getOrCreateSlot(state.characters, cmd.code);
-      slot.visible = true;
-      slot.alpha = 1;
-      slot.opacityTransitionSec = cmd.durationSec;
-      if (cmd.position) {
-        slot.x = applyFsOffset(cmd.position.x, cmd.fsOffset);
-        slot.y = cmd.position.y;
-        slot.transitionSec = 0;
-      }
-      return {};
-    }
-
-    case 'CHARA_FADE_OUT': {
-      const slot = getOrCreateSlot(state.characters, cmd.code);
-      slot.visible = false;
-      slot.alpha = 0;
-      slot.opacityTransitionSec = cmd.durationSec;
-      if (cmd.cutStyle) {
-        slot.cutin = {
-          direction: 'out',
-          style: cmd.cutStyle,
-          durationSec: cmd.durationSec,
-          nonce: (slot.cutin?.nonce ?? 0) + 1,
-        };
-      }
-      if (state.talkingCode === cmd.code) {
-        state.talkingCode = null;
-      }
-      return {};
-    }
-
-    case 'CHARA_FADE_TIME': {
-      const slot = getOrCreateSlot(state.characters, cmd.code);
-      slot.alpha = cmd.alpha;
-      if (cmd.alpha > 0) slot.visible = true;
-      slot.opacityTransitionSec = cmd.durationSec;
-      return {};
-    }
-
-    case 'CHARA_MOVE': {
-      const slot = getOrCreateSlot(state.characters, cmd.code);
-      const targetX = applyFsOffset(cmd.position.x, cmd.fsOffset);
-      const targetY = cmd.position.y;
-      if (cmd.isReturn) {
-        slot.moveReturn = {
-          dx: targetX - slot.x,
-          dy: targetY - slot.y,
-          durationSec: cmd.durationSec,
-          easing: cmd.easing,
-          nonce: (slot.moveReturn?.nonce ?? 0) + 1,
-        };
-      } else {
-        slot.x = targetX;
-        slot.y = targetY;
-        slot.transitionSec = cmd.durationSec;
-        slot.moveEasing = cmd.easing;
-      }
-      return {};
-    }
-
-    case 'CHARA_LOOP_MOVE': {
-      const slot = getOrCreateSlot(state.characters, cmd.code);
-      if (cmd.stop) {
-        slot.loopMove = undefined;
-      } else {
-        slot.loopMove = {
-          dx1: cmd.dx1,
-          dy1: cmd.dy1,
-          dx2: cmd.dx2,
-          dy2: cmd.dy2,
-          dur1Sec: cmd.dur1Sec,
-          dur2Sec: cmd.dur2Sec,
-          loops: cmd.loops,
-          easing: cmd.easing,
-          nonce: (slot.loopMove?.nonce ?? 0) + 1,
-        };
-      }
-      return {};
-    }
-
-    case 'CHARA_FADE_LOOP': {
-      const slot = getOrCreateSlot(state.characters, cmd.code);
-      if (cmd.stop) {
-        slot.fadeLoop = undefined;
-      } else {
-        slot.visible = true;
-        slot.fadeLoop = {
-          alpha1: cmd.alpha1,
-          alpha2: cmd.alpha2,
-          dur1Sec: cmd.dur1Sec,
-          dur2Sec: cmd.dur2Sec,
-          loops: cmd.loops,
-          nonce: (slot.fadeLoop?.nonce ?? 0) + 1,
-        };
-      }
-      return {};
-    }
-
-    case 'CHARA_PUT': {
-      const slot = getOrCreateSlot(state.characters, cmd.code);
-      slot.x = applyFsOffset(cmd.position.x, cmd.fsOffset);
-      slot.y = cmd.position.y;
-      slot.transitionSec = 0;
-      return {};
-    }
-
-    case 'CHARA_SCALE': {
-      const slot = getOrCreateSlot(state.characters, cmd.code);
-      slot.scale = cmd.scale;
-      if (cmd.durationSec !== undefined) slot.transitionSec = cmd.durationSec;
-      slot.moveEasing = cmd.easing;
-      return {};
-    }
-
-    case 'CHARA_DEPTH': {
-      const slot = getOrCreateSlot(state.characters, cmd.code);
-      slot.depth = cmd.depth;
-      return {};
-    }
-
-    case 'CHARA_FLIP': {
-      const slot = getOrCreateSlot(state.characters, cmd.code);
-      slot.flipX = cmd.flipX;
-      return {};
-    }
-
-    case 'CHARA_ROLL': {
-      const slot = getOrCreateSlot(state.characters, cmd.code);
-      if (cmd.resetAll) {
-        slot.rotation = 0;
-        slot.rotationX = 0;
-      } else if (cmd.axis === 'x') {
-        slot.rotationX = cmd.angle;
-      } else {
-        slot.rotation = cmd.angle;
-      }
-      slot.transitionSec = cmd.durationSec;
-      return {};
-    }
-
-    case 'CHARA_SHAKE': {
-      const slot = getOrCreateSlot(state.characters, cmd.code);
-      if (cmd.stop) {
-        slot.shake = null;
-      } else {
-        slot.shake = {
-          intervalSec: cmd.intervalSec,
-          powerX: cmd.powerX,
-          powerY: cmd.powerY,
-          durationSec: cmd.durationSec,
-          nonce: (slot.shake?.nonce ?? 0) + 1,
-        };
-      }
-      return {};
-    }
-
-    case 'CHARA_CLEAR': {
-      const slot = state.characters[cmd.code];
-      if (slot) {
-        slot.visible = false;
-        slot.alpha = 0;
-      }
-      if (state.talkingCode === cmd.code) {
-        state.talkingCode = null;
-      }
-      return {};
-    }
-
-    case 'COMM_CHARA': {
-      const commCode = '_COMM';
-      if (cmd.action === 'clear') {
-        const slot = state.characters[commCode];
-        if (slot) {
-          slot.visible = false;
-          slot.alpha = 0;
-        }
-      } else if (cmd.action === 'face') {
-        const slot = getOrCreateSlot(state.characters, commCode);
-        slot.face = cmd.face ?? 0;
-      } else if (cmd.action === 'show') {
-        state.characters[commCode] = {
-          code: commCode,
-          assetType: 'chara',
-          charaGraphId: cmd.charaGraphId,
-          assetUrl: cmd.assetUrl ?? '',
-          baseName: 'Communication',
-          face: cmd.face ?? 0,
-          faceTransitionSec: 0,
-          crossFadeSec: 0,
-          visible: true,
-          alpha: COMM_CHARA_ALPHA,
-          x: cmd.position?.x ?? 0,
-          y: (cmd.position?.y ?? 0) + COMM_CHARA_VERTICAL_OFFSET,
-          scale: 1,
-          depth: COMM_CHARA_DEPTH,
-          filter: 'normal',
-          flipX: false,
-          rotation: 0,
-          rotationX: 0,
-          transitionSec: COMM_CHARA_TRANSITION_SEC,
-          opacityTransitionSec: COMM_CHARA_TRANSITION_SEC,
-          shake: null,
-          activeEffects: ['communication'],
-        };
-      }
-      return {};
-    }
-
-    case 'CHARA_LAYER': {
-      const slot = getOrCreateSlot(state.characters, cmd.childCode);
-      if (cmd.subCameraLayer !== undefined) {
-        slot.subCameraLayer = cmd.subCameraLayer || undefined;
-      } else {
-        slot.layerParent = cmd.parentCode;
-      }
-      return {};
-    }
-
-    case 'CHARA_SPECIAL_EFFECT': {
-      const slot = getOrCreateSlot(state.characters, cmd.code);
-      const eff = cmd.effect.toLowerCase();
-      if (eff.includes('disappear') || eff.includes('erasure')) {
-        if (!eff.includes('reverse')) {
-          slot.visible = false;
-          slot.alpha = 0;
-        } else {
-          slot.visible = true;
-          slot.alpha = 1;
-        }
-      } else if (eff.includes('appear')) {
-        slot.visible = true;
-        slot.alpha = 1;
-      }
-      slot.specialEffect = {
-        name: cmd.effect,
-        durationSec: cmd.durationSec,
-        nonce: (slot.specialEffect?.nonce ?? 0) + 1,
-      };
-      return {};
-    }
-
-    case 'CHARA_CUT_IN': {
-      const slot = getOrCreateSlot(state.characters, cmd.code);
-      slot.visible = true;
-      slot.alpha = 1;
-      slot.opacityTransitionSec = 0;
-      slot.cutin = {
-        direction: 'in',
-        style: cmd.effect,
-        durationSec: cmd.durationSec,
-        nonce: (slot.cutin?.nonce ?? 0) + 1,
-      };
-      return {};
-    }
-
-    case 'CHARA_EFFECT': {
-      const slot = getOrCreateSlot(state.characters, cmd.code);
-      if (cmd.stop) {
-        slot.activeEffects = slot.activeEffects.filter((e) => e !== cmd.effect);
-      } else if (cmd.effect && !slot.activeEffects.includes(cmd.effect)) {
-        slot.activeEffects.push(cmd.effect);
-      }
-      return {};
-    }
-
-    case 'FADE':
-      state.wipeOverlay = null;
-      state.fadeOverlay = {
-        color: cmd.color,
-        alpha: cmd.direction === 'out' ? 1 : 0,
-        durationSec: cmd.durationSec,
-      };
-      return {};
-
-    case 'WIPE':
-      state.fadeOverlay = {
-        color: cmd.color ?? '#000000',
-        alpha: 0,
-        durationSec: cmd.durationSec,
-      };
-      state.wipeOverlay = {
-        direction: cmd.direction,
-        style: cmd.style,
-        color: cmd.color ?? '#000000',
-        durationSec: cmd.durationSec,
-        nonce: (state.wipeOverlay?.nonce ?? 0) + 1,
-      };
-      return {};
-
-    case 'FLASH':
-      if (cmd.mode === 'off') {
-        state.flash = null;
-      } else {
-        state.flash = {
-          mode: cmd.mode,
-          color: cmd.color,
-          inSec: cmd.inSec,
-          outSec: cmd.outSec,
-          nonce: (state.flash?.nonce ?? 0) + 1,
-        };
-      }
-      return {};
-
-    case 'OVERLAY':
-      state.tintOverlay = {
-        color: cmd.color,
-        alpha: cmd.alpha,
-        durationSec: cmd.durationSec,
-      };
-      return {};
-
-    case 'SHAKE':
-      if (cmd.target === 'message') {
-        state.messageShake = cmd.stop
-          ? null
-          : {
-              intervalSec: cmd.intervalSec,
-              powerX: cmd.powerX,
-              powerY: cmd.powerY,
-              durationSec: cmd.durationSec,
-              nonce: (state.messageShake?.nonce ?? 0) + 1,
-            };
-      } else {
-        state.stageShake = cmd.stop
-          ? null
-          : {
-              intervalSec: cmd.intervalSec,
-              powerX: cmd.powerX,
-              powerY: cmd.powerY,
-              durationSec: cmd.durationSec,
-              nonce: (state.stageShake?.nonce ?? 0) + 1,
-            };
-      }
-      return {};
-
-    case 'CAMERA_MOVE':
-      state.camera = {
-        x: cmd.x,
-        y: cmd.y,
-        scale: cmd.scale || 1,
-        durationSec: cmd.durationSec,
-        easing: cmd.easing,
-      };
-      return {};
-
-    case 'CAMERA_HOME':
-      state.camera = { x: 0, y: 0, scale: 1, durationSec: cmd.durationSec, easing: undefined };
-      return {};
-
-    case 'CAMERA_FILTER':
-      state.cameraFilter = cmd.filter;
-      return {};
-
-    case 'BLUR':
-      state.blurAmount = cmd.amount;
-      state.blurTransitionSec = cmd.durationSec;
-      return {};
-
-    case 'SUB_CAMERA':
-      return {};
-
-    case 'PICTURE_FRAME':
-      state.pictureFrameUrl = cmd.assetUrl ?? null;
-      return {};
-
-    case 'EFFECT':
-      if (cmd.stop || cmd.destroy) {
-        if (!cmd.effect) state.activeEffects = [];
-        else state.activeEffects = state.activeEffects.filter((e) => e !== cmd.effect);
-      } else if (cmd.effect && !state.activeEffects.includes(cmd.effect)) {
-        state.activeEffects.push(cmd.effect);
-      }
-      return {};
-
-    case 'BGM':
-      state.bgm = {
-        fileName: cmd.fileName,
-        assetUrl: cmd.assetUrl,
-        volume: cmd.volume ?? 1,
-      };
-      audioEffects.push({
-        type: 'bgm',
-        fileName: cmd.fileName,
-        assetUrl: cmd.assetUrl,
-        volume: cmd.volume,
-        fadeSec: cmd.fadeinSec,
-      });
-      return {};
-
-    case 'BGM_STOP':
-      state.bgm = null;
-      audioEffects.push({ type: 'bgmStop', fadeSec: cmd.fadeoutSec });
-      return {};
-
-    case 'BGM_VOLUME':
-      if (state.bgm) state.bgm.volume = cmd.volume;
-      audioEffects.push({ type: 'bgmVolume', volume: cmd.volume, fadeSec: cmd.durationSec });
-      return {};
-
-    case 'SE':
-      audioEffects.push({
-        type: 'se',
-        fileName: cmd.fileName,
-        assetUrl: cmd.assetUrl,
-        loop: cmd.loop,
-      });
-      return {};
-
-    case 'SE_STOP':
-      audioEffects.push({ type: 'seStop', fileName: cmd.fileName, fadeSec: cmd.fadeoutSec });
-      return {};
-
-    case 'SE_VOLUME':
-      audioEffects.push({
-        type: 'seVolume',
-        fileName: cmd.fileName,
-        volume: cmd.volume,
-        fadeSec: cmd.durationSec,
-      });
-      return {};
-
-    case 'VOICE':
-      audioEffects.push({ type: 'voice', fileName: cmd.fileName, assetUrl: cmd.assetUrl });
-      return {};
-
-    case 'VOICE_STOP':
-      audioEffects.push({ type: 'voiceStop', fileName: cmd.fileName });
-      return {};
-
-    case 'SOUND_STOP_ALL':
-      state.bgm = null;
-      audioEffects.push({ type: 'soundStopAll' });
-      return {};
-
-    case 'MESSAGE_VISIBLE':
-      state.messageVisible = cmd.visible;
-      if (!cmd.visible) {
-        state.dialogue = null;
-      }
-      return {};
-
-    case 'WAIT':
-      if (cmd.kind === 'touch') {
-        state.waitingTouch = true;
-        return { stop: true };
-      }
-      if (cmd.kind === 'fade') {
-        const sec =
-          state.fadeOverlay.durationSec > 0 ? state.fadeOverlay.durationSec : cmd.durationSec;
-        const ms = Math.max(0, Math.round(sec * 1000));
-        if (ms > 0) return { waitMs: ms };
-      }
-      if (cmd.kind === 'time') {
-        const ms = Math.max(0, Math.round(cmd.durationSec * 1000));
-        if (ms > 0) return { waitMs: ms };
-      }
-      return {};
-
-    case 'CRI_MOVIE':
-      state.movie = { movieName: cmd.movieName, movieUrl: cmd.movieUrl };
-      state.dialogue = null;
-      return { stop: true };
-
-    case 'LABEL':
-      return {};
-
-    case 'FLAG':
-      state.flags[cmd.name] = cmd.value;
-      return {};
-
-    case 'BRANCH': {
-      const target = script.labels[cmd.labelName];
-      if (target === undefined) return {};
-      if (cmd.flagName === undefined) {
-        return { jumpPc: target };
-      }
-      const actual = state.flags[cmd.flagName];
-      if (actual === cmd.flagValue) {
-        return { jumpPc: target };
-      }
-      return {};
-    }
-
-    case 'BRANCH_MASTER_GENDER': {
-      const label = ctx.masterGender === 'male' ? cmd.maleLabel : cmd.femaleLabel;
-      const target = script.labels[label];
-      if (target !== undefined) return { jumpPc: target };
-      return {};
-    }
-
-    case 'BRANCH_QUEST_NOT_CLEAR':
-      // Assume player has cleared prerequisites when reading story archive
-      return {};
-
-    case 'BRANCH_CONDITIONAL': {
-      // For revivalBranch or masterNameWidth, jump to primary label if defined
-      if (
-        (cmd.kind === 'revivalBranch' || cmd.kind === 'masterNameWidth') &&
-        cmd.labelName &&
-        script.labels[cmd.labelName] !== undefined
-      ) {
-        return { jumpPc: script.labels[cmd.labelName] };
-      }
-      return {};
-    }
-
-    case 'IF_CLEAR':
-    case 'END_IF':
-      return {};
-
-    case 'ELSE':
-      if (cmd.endIfPc !== undefined) {
-        return { jumpPc: cmd.endIfPc };
-      }
-      return {};
-
-    case 'JUMP':
-      return { jumpPc: cmd.targetPc };
-
-    case 'DIALOGUE': {
-      state.messageVisible = true;
-      state.waitingTouch = false;
-      state.movie = null;
-      state.choices = null;
-
-      if (cmd.speaker?.speakerCode) {
-        state.talkingCode = cmd.speaker.speakerCode;
-      } else if (cmd.speaker?.rawName) {
-        const matched = Object.values(state.characters).find(
-          (c) => c.visible && !c.subCameraLayer && c.baseName && c.baseName === cmd.speaker!.rawName
-        );
-        if (matched) {
-          state.talkingCode = matched.code;
-        }
-      }
-
-      // Execute inline side-effect commands embedded in the dialogue line
-      for (const inlineCmd of cmd.inlineCommands) {
-        applySingleCommand(inlineCmd, state, script, ctx, audioEffects);
-      }
-
-      const voiceUrl =
-        cmd.voiceUrl ??
-        (ctx.masterGender === 'male' ? cmd.maleVoiceUrl : cmd.femaleVoiceUrl);
-
-      if (voiceUrl) {
-        audioEffects.push({ type: 'voice', assetUrl: voiceUrl });
-      }
-
-      state.dialogue = {
-        speaker: cmd.speaker,
-        nodes: cmd.nodes,
-        voiceUrl,
-        lineNumber: cmd.lineNumber,
-      };
-      return { stop: true };
-    }
-
-    case 'CHOICES':
-      state.choices = cmd.options;
-      state.waitingTouch = false;
-      state.movie = null;
-      return { stop: true };
-
-    case 'END':
-      state.ended = true;
-      state.dialogue = null;
-      state.choices = null;
-      state.movie = null;
-      return { stop: true };
-
-    case 'NOOP':
-    case 'UNPARSED':
-    default:
-      return {};
+    state.dialogue = {
+      speaker: cmd.speaker,
+      nodes: cmd.nodes,
+      voiceUrl,
+      lineNumber: cmd.lineNumber,
+    };
+    return { stop: true };
   }
+
+  const outcome = executeRegisteredCommand(cmd, state, script, ctx.masterGender, audioEffects);
+  return {
+    jumpPc: outcome.jumpPc,
+    waitMs: outcome.waitMs,
+    stop: outcome.stop,
+  };
 }
 
 /**
@@ -900,7 +146,13 @@ export function advanceExecution(
   options?: { skipWaits?: boolean }
 ): StepResult {
   const state = cloneStageState(prevState);
-  if (prevState.dialogue || prevState.choices || prevState.waitingTouch || prevState.movie || prevState.pc === 0) {
+  if (
+    prevState.dialogue ||
+    prevState.choices ||
+    prevState.waitingTouch ||
+    prevState.movie ||
+    prevState.pc === 0
+  ) {
     state.lastStepStartPc = prevState.pc;
   }
   state.waitingTouch = false;
@@ -914,8 +166,6 @@ export function advanceExecution(
     guard++;
     const cmd = script.commands[state.pc];
 
-    // If a slot was just placed at a starting position in this same tick, pause 1 frame
-    // before executing CHARA_MOVE so CSS transitions animate from the starting position.
     if (
       !options?.skipWaits &&
       cmd.type === 'CHARA_MOVE' &&
@@ -932,10 +182,7 @@ export function advanceExecution(
 
     const outcome = applySingleCommand(cmd, state, script, ctx, audioEffects);
 
-    if (
-      (cmd.type === 'CHARA_FADE_IN' && cmd.position) ||
-      cmd.type === 'CHARA_PUT'
-    ) {
+    if ((cmd.type === 'CHARA_FADE_IN' && cmd.position) || cmd.type === 'CHARA_PUT') {
       positionedInBatch.add(cmd.code);
     }
 
@@ -1013,10 +260,6 @@ function recordHistoryEntry(
   }
 }
 
-/**
- * Fast-forward from start of script up to a saved target `stepIndex` without playing audio or waits,
- * collecting full history snapshots along the way so rollback remains available.
- */
 export function fastForwardToStep(
   script: ParsedScript,
   targetStepIndex: number,
@@ -1057,10 +300,6 @@ export function fastForwardToStep(
   return { state, history };
 }
 
-/**
- * Fast-forward from start of script until `state.pc` reaches or passes `targetPc`,
- * collecting full history snapshots along the way.
- */
 export function fastForwardToPc(
   script: ParsedScript,
   targetPc: number,
@@ -1099,9 +338,6 @@ export function fastForwardToPc(
   return { state, history };
 }
 
-/**
- * Collect immediate assets needed to render the current StageState frame cleanly.
- */
 export function collectActiveStateAssets(
   script: ParsedScript,
   state: StageState
@@ -1112,6 +348,11 @@ export function collectActiveStateAssets(
   }
   if (state.pictureFrameUrl) {
     items.push({ url: state.pictureFrameUrl, kind: 'image' });
+  }
+  for (const sub of Object.values(state.subCameras)) {
+    if (sub.visible && sub.maskUrl) {
+      items.push({ url: sub.maskUrl, kind: 'image' });
+    }
   }
   for (const c of Object.values(state.characters)) {
     if (!c.visible || !c.assetUrl) continue;
@@ -1129,9 +370,6 @@ export function collectActiveStateAssets(
   return items;
 }
 
-/**
- * Collect upcoming asset URLs (lookahead window) for background preloading/buffering.
- */
 export function collectLookaheadAssets(
   script: ParsedScript,
   fromPc: number,
@@ -1159,6 +397,9 @@ export function collectLookaheadAssets(
             kind: 'image',
           });
         }
+        break;
+      case 'SUB_CAMERA':
+        if (cmd.maskUrl) items.push({ url: cmd.maskUrl, kind: 'image' });
         break;
       case 'PICTURE_FRAME':
         if (cmd.assetUrl) items.push({ url: cmd.assetUrl, kind: 'image' });

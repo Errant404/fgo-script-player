@@ -108,20 +108,45 @@ describe('FGO Script Engine Regression Tests', () => {
     expect(res.state.charaTalkOn).toBe(true);
   });
 
-  it('parses cameraMove (<dur> <x,y> <scale>) and cameraMoveEase (<x,y> <dur> <easing> <scale>) accurately', () => {
+  it('parses cameraMove, cameraMoveEase, cameraRoll, charaRollMoveEx, and subCamera accurately', () => {
     const script = `
 [cameraMove 0.4 150,10 1.25]
 [wt 0.4]
 [cameraMoveEase -100,-30 1.5 easeOutQuad 1.4]
+[cameraRollMove 0.5 15]
+[charaSet A 98001000 1 マシュ]
+[charaRollMoveEx A 0.4 -40]
+[subCameraOn 1]
+[subCameraFilter #A maskEdge cut359_mask10 5 255,255,255,255]
+[subRenderFadeinFSSideL #A 0.4 -375,-275]
 [end]
 `;
     const parsed = parseScript('JP', 'cam_test', script);
     const t1 = advanceExecution(parsed, createInitialStageState(), maleCtx);
-    expect(t1.state.camera).toEqual({ x: 150, y: 10, scale: 1.25, durationSec: 0.4 });
+    expect(t1.state.camera).toEqual({
+      x: 150,
+      y: 10,
+      scale: 1.25,
+      rotation: 0,
+      durationSec: 0.4,
+      easing: undefined,
+    });
     expect(t1.waitMs).toBe(400);
 
     const t2 = advanceExecution(parsed, t1.state, maleCtx);
-    expect(t2.state.camera).toEqual({ x: -100, y: -30, scale: 1.4, durationSec: 1.5, easing: 'easeOutQuad' });
+    expect(t2.state.camera).toEqual({
+      x: -100,
+      y: -30,
+      scale: 1.4,
+      rotation: 15,
+      durationSec: 0.5,
+      easing: 'easeOutQuad',
+    });
+    expect(t2.state.characters.A.rotation).toBe(-40);
+    expect(t2.state.characters.A.transitionSec).toBe(0.4);
+    expect(t2.state.subCameras['#A'].visible).toBe(true);
+    expect(t2.state.subCameras['#A'].maskUrl).toContain('cut359_mask10.png');
+    expect(t2.state.subCameras['#A'].edgeWidth).toBe(5);
   });
 
   it('isolates charaLayer sub-camera slots and clears subCameraLayer on normal', () => {
@@ -188,13 +213,11 @@ back on main camera
 
     expect(gaps).toEqual([
       ['degraded', 'bScene'],
-      ['unimplemented', 'cameraRoll'],
       ['degraded', 'jingle'],
       ['unimplemented', 'wait:charaMove'],
       ['degraded', 'ifClear'],
       ['unimplemented', 'speed'],
       ['unimplemented', 'input'],
-      ['unimplemented', 'subCameraOn'],
       ['unimplemented', 'fowardEffect'],
       ['unimplemented', 'charaEffect'],
       ['unimplemented', 'spriteMaskSet'],

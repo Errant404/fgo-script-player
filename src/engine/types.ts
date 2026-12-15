@@ -239,6 +239,7 @@ export type ScriptCommandPayload =
     }
   | { type: 'CAMERA_MOVE'; lineNumber: number; scale: number; x: number; y: number; durationSec: number; easing?: string }
   | { type: 'CAMERA_HOME'; lineNumber: number; durationSec: number }
+  | { type: 'CAMERA_ROLL'; lineNumber: number; angle: number; durationSec: number }
   | { type: 'CAMERA_FILTER'; lineNumber: number; filter: 'normal' | 'gray' | 'summon' | string }
   | { type: 'BLUR'; lineNumber: number; amount: number; durationSec: number }
   | {
@@ -247,6 +248,16 @@ export type ScriptCommandPayload =
       action: string;
       target?: string;
       args: string[];
+      maskUrl?: string;
+      edgeWidth?: number;
+      edgeColor?: string;
+      position?: ScriptPosition;
+      fsOffset?: 'left' | 'right';
+      durationSec?: number;
+      scale?: number;
+      depth?: number;
+      blurAmount?: number;
+      easing?: string;
     }
   | { type: 'PICTURE_FRAME'; lineNumber: number; assetUrl?: string }
   | { type: 'EFFECT'; lineNumber: number; effect: string; stop?: boolean; destroy?: boolean }
@@ -386,6 +397,31 @@ export interface ActiveDialogue {
   lineNumber: number;
 }
 
+export interface SubCameraState {
+  id: string;
+  visible: boolean;
+  alpha: number;
+  opacityTransitionSec: number;
+  x: number;
+  y: number;
+  scale: number;
+  depth: number;
+  transitionSec: number;
+  moveEasing?: string;
+  cameraX: number;
+  cameraY: number;
+  cameraScale: number;
+  cameraDurationSec: number;
+  cameraEasing?: string;
+  cameraRotation: number;
+  blurAmount: number;
+  blurTransitionSec: number;
+  maskUrl?: string;
+  edgeWidth: number;
+  edgeColor: string;
+  shake: ShakeState | null;
+}
+
 export interface StageState {
   pc: number;
   lastStepStartPc: number;
@@ -405,7 +441,8 @@ export interface StageState {
   flash: FlashState | null;
   stageShake: ShakeState | null;
   messageShake: ShakeState | null;
-  camera: { x: number; y: number; scale: number; durationSec: number; easing?: string };
+  camera: { x: number; y: number; scale: number; rotation: number; durationSec: number; easing?: string };
+  subCameras: Record<string, SubCameraState>;
   cameraFilter: string;
   blurAmount: number;
   blurTransitionSec: number;
