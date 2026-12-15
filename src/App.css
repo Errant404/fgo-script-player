@@ -600,6 +600,25 @@ rt {
   z-index: 45;
 }
 
+.buffering-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.35);
+  z-index: 44;
+}
+
+.buffering-overlay > span {
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(15, 20, 30, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.9);
+}
+
 /* Modals (Chapter Selector, History, Settings) — absolute inside app-shell so forced landscape rotates them too */
 .modal-backdrop {
   position: absolute;

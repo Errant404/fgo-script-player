@@ -73,6 +73,7 @@ export function App() {
   const [history, setHistory] = useState<HistoryEntry[]>([]);
 
   const [loadingScript, setLoadingScript] = useState(false);
+  const [bufferingStep, setBufferingStep] = useState(false);
   const [scriptError, setScriptError] = useState<string | null>(null);
 
   const [showSelector, setShowSelector] = useState(true);
@@ -112,6 +113,7 @@ export function App() {
 
   const waitTimerRef = useRef<number | null>(null);
   const autoTimerRef = useRef<number | null>(null);
+  const stepGateIdRef = useRef(0);
   const historyIdRef = useRef(1);
   const stageStateRef = useRef(stageState);
   stageStateRef.current = stageState;
@@ -143,6 +145,8 @@ export function App() {
   }, []);
 
   const clearTimers = useCallback(() => {
+    stepGateIdRef.current++;
+    setBufferingStep(false);
     if (waitTimerRef.current !== null) {
       window.clearTimeout(waitTimerRef.current);
       waitTimerRef.current = null;
@@ -220,25 +224,50 @@ export function App() {
       skipWaits = false
     ) => {
       clearTimers();
+      const gateId = stepGateIdRef.current;
       const res = advanceExecution(script, fromState, execCtx, { skipWaits });
-      if (skipWaits) {
-        setSnapNonce((n) => n + 1);
-      }
-      setStageState(res.state);
-      audioManager.applyEffects(res.audioEffects);
+      const stepAssets = collectActiveStateAssets(script, res.state, res.audioEffects);
+      const nextBgmUrl = res.state.bgm?.assetUrl;
 
-      // Enqueue lookahead assets
-      const lookahead = collectLookaheadAssets(script, res.state.pc, 35);
-      resourceCache.enqueuePreload(lookahead);
+      const commitStep = () => {
+        if (gateId !== stepGateIdRef.current) return;
+        if (skipWaits) {
+          setSnapNonce((n) => n + 1);
+        }
+        setStageState(res.state);
+        audioManager.applyEffects(res.audioEffects);
 
-      if (res.interactiveStop) {
-        pushHistoryForState(res.state);
-        persistProgress(sel, res.state);
-      } else if (res.waitMs > 0) {
-        waitTimerRef.current = window.setTimeout(() => {
-          runNextStep(script, stageStateRef.current, sel, false);
-        }, res.waitMs);
+        // Enqueue lookahead assets
+        const lookahead = collectLookaheadAssets(script, res.state.pc, 35);
+        resourceCache.enqueuePreload(lookahead);
+
+        if (res.interactiveStop) {
+          pushHistoryForState(res.state);
+          persistProgress(sel, res.state);
+        } else if (res.waitMs > 0) {
+          waitTimerRef.current = window.setTimeout(() => {
+            runNextStep(script, stageStateRef.current, sel, false);
+          }, res.waitMs);
+        }
+      };
+
+      if (
+        resourceCache.isAllReady(stepAssets) &&
+        audioManager.isBgmStreamReady(nextBgmUrl)
+      ) {
+        commitStep();
+        return;
       }
+
+      setBufferingStep(true);
+      Promise.all([
+        resourceCache.preloadAndWait(stepAssets),
+        audioManager.prepareBgmStream(nextBgmUrl),
+      ]).finally(() => {
+        if (gateId !== stepGateIdRef.current) return;
+        setBufferingStep(false);
+        commitStep();
+      });
     },
     [clearTimers, execCtx, persistProgress, pushHistoryForState]
   );
@@ -349,7 +378,11 @@ export function App() {
           // Dry-run to the first interactive stop and wait only for assets actually rendered on Step 1
           const initial = createInitialStageState();
           const firstStopPreview = advanceExecution(parsed, initial, execCtx, { skipWaits: true });
-          const openingAssets = collectActiveStateAssets(parsed, firstStopPreview.state);
+          const openingAssets = collectActiveStateAssets(
+            parsed,
+            firstStopPreview.state,
+            firstStopPreview.audioEffects
+          );
           await Promise.all([
             resourceCache.preloadAndWait(openingAssets),
             audioManager.prepareBgmStream(firstStopPreview.state.bgm?.assetUrl),
@@ -375,7 +408,7 @@ export function App() {
 
   const handleAdvance = useCallback(() => {
     audioManager.ensureBgmPlaying();
-    if (!parsedScript || !selection || loadingScript) return;
+    if (!parsedScript || !selection || loadingScript || bufferingStep) return;
     if (uiHidden) {
       setUiHidden(false);
       return;
@@ -387,7 +420,7 @@ export function App() {
     // If currently in a timed wait, skip the wait and advance immediately
     const wasWaiting = waitTimerRef.current !== null;
     runNextStep(parsedScript, stageState, selection, wasWaiting);
-  }, [loadingScript, parsedScript, runNextStep, selection, stageState, uiHidden]);
+  }, [bufferingStep, loadingScript, parsedScript, runNextStep, selection, stageState, uiHidden]);
 
   const handleSelectChoice = useCallback(
     (opt: ParsedChoiceOption) => {
@@ -416,22 +449,48 @@ export function App() {
 
   const handleRollback = useCallback(
     (entry: HistoryEntry) => {
-      if (!selection) return;
+      if (!selection || !parsedScript) return;
       clearTimers();
+      const gateId = stepGateIdRef.current;
       const restored = cloneStageState(entry.snapshot);
-      setSnapNonce((n) => n + 1);
-      setStageState(restored);
-      setHistory((prev) => {
-        const idx = prev.findIndex((h) => h.id === entry.id);
-        return idx === -1 ? prev : prev.slice(0, idx + 1);
-      });
-      audioManager.stopVoice();
-      audioManager.stopSe();
-      audioManager.syncBgm(restored.bgm);
-      persistProgress(selection, restored);
+      const stepAssets = collectActiveStateAssets(parsedScript, restored);
+      const targetBgmUrl = restored.bgm?.assetUrl;
+
+      const commitRollback = () => {
+        if (gateId !== stepGateIdRef.current) return;
+        setSnapNonce((n) => n + 1);
+        setStageState(restored);
+        setHistory((prev) => {
+          const idx = prev.findIndex((h) => h.id === entry.id);
+          return idx === -1 ? prev : prev.slice(0, idx + 1);
+        });
+        audioManager.stopVoice();
+        audioManager.stopSe();
+        audioManager.syncBgm(restored.bgm);
+        resourceCache.enqueuePreload(collectLookaheadAssets(parsedScript, restored.pc, 35));
+        persistProgress(selection, restored);
+      };
+
       setShowHistory(false);
+      if (
+        resourceCache.isAllReady(stepAssets) &&
+        audioManager.isBgmStreamReady(targetBgmUrl)
+      ) {
+        commitRollback();
+        return;
+      }
+
+      setBufferingStep(true);
+      Promise.all([
+        resourceCache.preloadAndWait(stepAssets),
+        audioManager.prepareBgmStream(targetBgmUrl),
+      ]).finally(() => {
+        if (gateId !== stepGateIdRef.current) return;
+        setBufferingStep(false);
+        commitRollback();
+      });
     },
-    [clearTimers, persistProgress, selection]
+    [clearTimers, parsedScript, persistProgress, selection]
   );
 
   const handleReplayScript = useCallback(() => {
@@ -561,6 +620,8 @@ export function App() {
       !settings.autoPlay ||
       !parsedScript ||
       !selection ||
+      loadingScript ||
+      bufferingStep ||
       showSelector ||
       showHistory ||
       stageState.ended ||
@@ -580,7 +641,9 @@ export function App() {
       }
     };
   }, [
+    bufferingStep,
     handleAdvance,
+    loadingScript,
     parsedScript,
     selection,
     settings.autoDelayMs,
@@ -736,6 +799,11 @@ export function App() {
       <div className="workspace-body">
         <main className="player-main">
           {loadingScript && <div className="loading-overlay">{t.loading}</div>}
+          {bufferingStep && !loadingScript && (
+            <div className="buffering-overlay">
+              <span>{t.loading}</span>
+            </div>
+          )}
           {scriptError && (
             <div className="error-overlay">
               <div>

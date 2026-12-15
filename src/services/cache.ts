@@ -4,6 +4,7 @@ const CACHE_NAME = 'fgo-script-player-v1';
 const MAX_CONCURRENT_PRELOADS = 6;
 const MAX_CACHE_ENTRIES = 500;
 const MAX_BLOB_URLS = 200;
+const MAX_DECODED_IMAGES = 120;
 const PRUNE_EVERY_N_WRITES = 20;
 
 export interface ImageDimensions {
@@ -23,11 +24,13 @@ class ResourceCacheManager {
   private jsonMem = new Map<string, unknown>();
   private textMem = new Map<string, string>();
   private imageDimMem = new Map<string, ImageDimensions>();
+  private decodedImageMem = new Map<string, HTMLImageElement>();
   private blobUrlMem = new Map<string, string>();
   private preloadedUrls = new Set<string>();
   private failedUrls = new Set<string>();
   private inflightFetches = new Map<string, Promise<Response>>();
   private inflightBlobs = new Map<string, Promise<string>>();
+  private inflightPreloads = new Map<string, Promise<void>>();
   private preloadQueue: Array<{ url: string; kind: 'image' | 'audio' }> = [];
   private activePreloads = 0;
   private cacheWritesSincePrune = 0;
@@ -274,64 +277,139 @@ class ResourceCacheManager {
     }
   }
 
-  private async preloadSingle(item: { url: string; kind: 'image' | 'audio' }) {
-    try {
-      const blobUrl = await this.resolveAssetUrl(item.url);
-      if (item.kind === 'image') {
-        await new Promise<void>((resolve, reject) => {
-          const img = new Image();
-          img.decoding = 'async';
-          img.onload = () => {
-            if (!this.imageDimMem.has(item.url)) {
-              this.imageDimMem.set(item.url, {
-                width: img.naturalWidth || CHARA_FIGURE_DEFAULT_SIZE,
-                height: img.naturalHeight || CHARA_FIGURE_DEFAULT_SIZE,
-              });
-            }
-            if (typeof img.decode === 'function') {
-              img.decode().catch(() => {}).finally(resolve);
-            } else {
-              resolve();
-            }
-          };
-          img.onerror = () => reject(new Error('Image decode failed'));
-          img.src = blobUrl;
-        });
-      }
-      this.preloadedUrls.add(item.url);
-      this.stats.loaded++;
-    } catch {
-      this.failedUrls.add(item.url);
-      this.stats.failed++;
-    } finally {
-      this.stats.queued = Math.max(0, this.stats.queued - 1);
-      this.emitStats();
+  getDecodedImage(url: string): HTMLImageElement | undefined {
+    const img = this.decodedImageMem.get(url);
+    if (img) {
+      this.decodedImageMem.delete(url);
+      this.decodedImageMem.set(url, img);
     }
+    return img;
+  }
+
+  private putDecodedImage(url: string, img: HTMLImageElement) {
+    if (this.decodedImageMem.has(url)) {
+      this.decodedImageMem.delete(url);
+    }
+    this.decodedImageMem.set(url, img);
+    while (this.decodedImageMem.size > MAX_DECODED_IMAGES) {
+      const oldest = this.decodedImageMem.keys().next().value;
+      if (!oldest) break;
+      this.decodedImageMem.delete(oldest);
+    }
+  }
+
+  isAllReady(items: Array<{ url: string; kind: 'image' | 'audio' }>): boolean {
+    for (const item of items) {
+      if (!item.url) continue;
+      if (!this.preloadedUrls.has(item.url) && !this.failedUrls.has(item.url)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private async decodeImageFromUrl(url: string, cacheKey: string): Promise<HTMLImageElement> {
+    const blobUrl = await this.resolveAssetUrl(url);
+    return new Promise<HTMLImageElement>((resolve, reject) => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.decoding = 'async';
+      img.onload = () => {
+        if (!this.imageDimMem.has(cacheKey)) {
+          this.imageDimMem.set(cacheKey, {
+            width: img.naturalWidth || CHARA_FIGURE_DEFAULT_SIZE,
+            height: img.naturalHeight || CHARA_FIGURE_DEFAULT_SIZE,
+          });
+        }
+        const finish = () => {
+          this.putDecodedImage(cacheKey, img);
+          resolve(img);
+        };
+        if (typeof img.decode === 'function') {
+          img.decode().catch(() => {}).finally(finish);
+        } else {
+          finish();
+        }
+      };
+      img.onerror = () => reject(new Error('Image decode failed'));
+      img.src = blobUrl;
+    });
+  }
+
+  private preloadSingle(item: { url: string; kind: 'image' | 'audio' }): Promise<void> {
+    if (this.preloadedUrls.has(item.url) || this.failedUrls.has(item.url)) {
+      return Promise.resolve();
+    }
+    const existing = this.inflightPreloads.get(item.url);
+    if (existing) return existing;
+
+    const promise = (async () => {
+      try {
+        if (item.kind === 'image') {
+          try {
+            await this.decodeImageFromUrl(item.url, item.url);
+          } catch (err) {
+            if (item.url.includes('_1344_626.png')) {
+              const fallbackUrl = item.url.replace('_1344_626.png', '.png');
+              await this.decodeImageFromUrl(fallbackUrl, item.url);
+            } else {
+              throw err;
+            }
+          }
+        } else {
+          await this.resolveAssetUrl(item.url);
+        }
+        this.preloadedUrls.add(item.url);
+        this.stats.loaded++;
+      } catch {
+        this.failedUrls.add(item.url);
+        this.stats.failed++;
+      } finally {
+        this.inflightPreloads.delete(item.url);
+        this.stats.queued = Math.max(0, this.stats.queued - 1);
+        this.emitStats();
+      }
+    })();
+
+    this.inflightPreloads.set(item.url, promise);
+    return promise;
   }
 
   async preloadAndWait(
     items: Array<{ url: string; kind: 'image' | 'audio' }>
   ): Promise<void> {
-    const pending: Array<{ url: string; kind: 'image' | 'audio' }> = [];
+    const waits: Promise<void>[] = [];
+    const newItems: Array<{ url: string; kind: 'image' | 'audio' }> = [];
     const seen = new Set<string>();
     for (const item of items) {
       if (!item.url || seen.has(item.url)) continue;
       seen.add(item.url);
       if (this.preloadedUrls.has(item.url) || this.failedUrls.has(item.url)) continue;
-      pending.push(item);
+      const inflight = this.inflightPreloads.get(item.url);
+      if (inflight) {
+        waits.push(inflight);
+      } else {
+        newItems.push(item);
+      }
     }
-    if (pending.length === 0) return;
+    if (newItems.length > 0) {
+      this.stats.queued += newItems.length;
+      this.emitStats();
+      for (const item of newItems) {
+        waits.push(this.preloadSingle(item));
+      }
+    }
+    if (waits.length === 0) return;
 
-    this.stats.queued += pending.length;
-    this.emitStats();
-
-    await Promise.all(pending.map((item) => this.preloadSingle(item)));
+    await Promise.all(waits);
   }
 
   async clearAll() {
     this.jsonMem.clear();
     this.textMem.clear();
     this.imageDimMem.clear();
+    this.decodedImageMem.clear();
+    this.inflightPreloads.clear();
     if (typeof URL !== 'undefined' && URL.revokeObjectURL) {
       for (const blobUrl of this.blobUrlMem.values()) {
         URL.revokeObjectURL(blobUrl);

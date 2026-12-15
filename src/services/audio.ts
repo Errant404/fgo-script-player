@@ -111,6 +111,11 @@ class AudioManager {
     return audio;
   }
 
+  isBgmStreamReady(url: string | null | undefined): boolean {
+    if (!url || typeof Audio === 'undefined') return true;
+    return this.currentBgmUrl === url && !!this.bgmAudio && this.bgmAudio.readyState >= 3;
+  }
+
   /**
    * Pre-buffers the streaming BGM element until `canplay` (`readyState >= 3`).
    */

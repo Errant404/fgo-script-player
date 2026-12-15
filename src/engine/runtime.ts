@@ -341,31 +341,38 @@ export function fastForwardToPc(
 
 export function collectActiveStateAssets(
   script: ParsedScript,
-  state: StageState
+  state: StageState,
+  audioEffects?: AudioSideEffect[]
 ): Array<{ url: string; kind: 'image' | 'audio' }> {
   const items: Array<{ url: string; kind: 'image' | 'audio' }> = [];
-  if (state.backgroundUrl) {
-    items.push({ url: state.backgroundUrl, kind: 'image' });
-  }
-  if (state.pictureFrameUrl) {
-    items.push({ url: state.pictureFrameUrl, kind: 'image' });
-  }
+  const seen = new Set<string>();
+  const add = (url: string | null | undefined, kind: 'image' | 'audio') => {
+    if (!url || seen.has(url)) return;
+    seen.add(url);
+    items.push({ url, kind });
+  };
+
+  add(state.backgroundUrl, 'image');
+  add(state.pictureFrameUrl, 'image');
   for (const sub of Object.values(state.subCameras)) {
-    if (sub.maskUrl) {
-      items.push({ url: sub.maskUrl, kind: 'image' });
-    }
+    add(sub.maskUrl, 'image');
   }
   for (const c of Object.values(state.characters)) {
     if ((!c.visible && !c.subCameraLayer) || !c.assetUrl) continue;
-    items.push({ url: c.assetUrl, kind: 'image' });
+    add(c.assetUrl, 'image');
     if (c.assetType === 'chara' && c.charaGraphId && c.charaGraphId > 0) {
-      items.push({
-        url: getCharaFigureBaseUrl(script.region, c.charaGraphId),
-        kind: 'image',
-      });
+      add(getCharaFigureBaseUrl(script.region, c.charaGraphId), 'image');
     }
   }
-  // BGM is streamed progressively via HTMLAudioElement and intentionally excluded from blocking preloads
+  add(state.dialogue?.voiceUrl, 'audio');
+  if (audioEffects) {
+    for (const eff of audioEffects) {
+      if ((eff.type === 'se' || eff.type === 'voice') && eff.assetUrl) {
+        add(eff.assetUrl, 'audio');
+      }
+    }
+  }
+  // BGM is streamed progressively via HTMLAudioElement (awaited separately via prepareBgmStream)
   return items;
 }
 

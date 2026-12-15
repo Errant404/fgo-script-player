@@ -32,6 +32,16 @@ export class PixiTextureStore {
       this.textures.set(url, tex);
       return tex;
     }
+    // Fast synchronous path: if resourceCache already decoded this HTMLImageElement,
+    // bind it into Pixi immediately on Frame 0 with zero blank-frame flicker.
+    const decoded = resourceCache.getDecodedImage(url);
+    if (decoded && decoded.complete && decoded.naturalWidth > 0) {
+      const fresh = new Texture({
+        source: new ImageSource({ resource: decoded, addressMode: 'clamp-to-edge' }),
+      });
+      this.putTexture(url, fresh);
+      return fresh;
+    }
     if (!this.failed.has(url) && !this.loading.has(url)) {
       this.ensureTexture(url);
     }
