@@ -116,13 +116,18 @@ function drawWipeShape(
       }
       return;
     }
-    // Standard circleIn iris: black outside, circular window open in center
+    // Standard circleIn iris: black outside, circular window open in center.
+    // Rendered as an annulus stroke from openR to maxR+8 (avoiding Graphics.cut() Earcut
+    // failures whenever openR >= width/2 exceeds the viewport rectangle).
     const openR = mode === 'cover' ? maxR * (1 - p) : maxR * p;
-    if (openR < maxR - 0.5) {
+    const cx = width / 2;
+    const cy = height / 2;
+    if (openR <= 0.5) {
       g.rect(0, 0, width, height).fill(fillColor);
-      if (openR > 0.5) {
-        g.circle(width / 2, height / 2, openR).cut();
-      }
+    } else if (openR < maxR - 0.5) {
+      const outerR = maxR + 8;
+      const strokeW = outerR - openR;
+      g.circle(cx, cy, openR + strokeW / 2).stroke({ width: strokeW, color: fillColor });
     }
     return;
   }
@@ -248,11 +253,12 @@ export class PixiStageRenderer {
   private mainSlotsContainer = new Container();
   private subCamerasContainer = new Container();
   private pictureFrameSprite = new Sprite();
-  private sepiaOverlay = new Graphics();
-  private tintOverlay = new Graphics();
+  private sepiaOverlay = new Sprite(Texture.WHITE);
+  private tintOverlay = new Sprite(Texture.WHITE);
   private wipeOverlay = new Graphics();
-  private fadeOverlay = new Graphics();
-  private flashOverlay = new Graphics();
+  private wipeDrawKey = '';
+  private fadeOverlay = new Sprite(Texture.WHITE);
+  private flashOverlay = new Sprite(Texture.WHITE);
 
   // Camera filters
   private mainBlurFilter: BlurFilter = createManagedBlurFilter();
@@ -276,6 +282,12 @@ export class PixiStageRenderer {
     this.mainCameraContainer.addChild(this.bgContainer, this.mainSlotsContainer);
 
     this.pictureFrameSprite.anchor.set(0.5, 0);
+    this.sepiaOverlay.tint = 0x704214;
+    this.sepiaOverlay.alpha = 0.24;
+    this.sepiaOverlay.visible = false;
+    this.tintOverlay.visible = false;
+    this.fadeOverlay.visible = false;
+    this.flashOverlay.visible = false;
 
     this.rootContainer.addChild(
       this.mainCameraContainer,
@@ -419,57 +431,67 @@ export class PixiStageRenderer {
 
     // 9. Sepia effect overlay
     const hasSepia = frame.activeEffects.some((e) => e.toLowerCase().includes('sepia'));
-    this.sepiaOverlay.clear();
+    this.sepiaOverlay.visible = hasSepia;
     if (hasSepia) {
-      this.sepiaOverlay.rect(0, 0, stageW, STAGE_HEIGHT).fill({ color: 0x704214, alpha: 0.24 });
+      this.sepiaOverlay.width = stageW;
+      this.sepiaOverlay.height = STAGE_HEIGHT;
     }
 
     // 10. Tint overlay
-    this.tintOverlay.clear();
     if (frame.tintOverlay.alpha > 0.001) {
-      this.tintOverlay
-        .rect(0, 0, stageW, STAGE_HEIGHT)
-        .fill({
-          color: parseHexColorInt(frame.tintOverlay.color),
-          alpha: Math.min(1, frame.tintOverlay.alpha),
-        });
+      this.tintOverlay.visible = true;
+      this.tintOverlay.width = stageW;
+      this.tintOverlay.height = STAGE_HEIGHT;
+      this.tintOverlay.tint = parseHexColorInt(frame.tintOverlay.color);
+      this.tintOverlay.alpha = Math.min(1, frame.tintOverlay.alpha);
+    } else {
+      this.tintOverlay.visible = false;
     }
 
-    // 11. Wipe / mask overlay
+    // 11. Wipe / mask overlay (only redraw Graphics when wipe parameters change)
     if (frame.wipeOverlay) {
-      drawWipeShape(
-        this.wipeOverlay,
-        stageW,
-        STAGE_HEIGHT,
-        frame.wipeOverlay.style,
-        frame.wipeOverlay.progress,
-        frame.wipeOverlay.direction === 'out' ? 'cover' : 'uncover',
-        parseHexColorInt(frame.wipeOverlay.color)
-      );
+      const wipeKey = `${stageW}|${frame.wipeOverlay.style}|${frame.wipeOverlay.direction}|${frame.wipeOverlay.color}|${Math.round(frame.wipeOverlay.progress * 2000)}`;
+      if (wipeKey !== this.wipeDrawKey) {
+        this.wipeDrawKey = wipeKey;
+        drawWipeShape(
+          this.wipeOverlay,
+          stageW,
+          STAGE_HEIGHT,
+          frame.wipeOverlay.style,
+          frame.wipeOverlay.progress,
+          frame.wipeOverlay.direction === 'out' ? 'cover' : 'uncover',
+          parseHexColorInt(frame.wipeOverlay.color)
+        );
+      }
+      this.wipeOverlay.visible = true;
     } else {
-      this.wipeOverlay.clear();
+      if (this.wipeDrawKey !== '') {
+        this.wipeDrawKey = '';
+        this.wipeOverlay.clear();
+      }
+      this.wipeOverlay.visible = false;
     }
 
     // 12. Fade overlay
-    this.fadeOverlay.clear();
     if (frame.fadeOverlay.alpha > 0.001) {
-      this.fadeOverlay
-        .rect(0, 0, stageW, STAGE_HEIGHT)
-        .fill({
-          color: parseHexColorInt(frame.fadeOverlay.color),
-          alpha: Math.min(1, frame.fadeOverlay.alpha),
-        });
+      this.fadeOverlay.visible = true;
+      this.fadeOverlay.width = stageW;
+      this.fadeOverlay.height = STAGE_HEIGHT;
+      this.fadeOverlay.tint = parseHexColorInt(frame.fadeOverlay.color);
+      this.fadeOverlay.alpha = Math.min(1, frame.fadeOverlay.alpha);
+    } else {
+      this.fadeOverlay.visible = false;
     }
 
     // 13. Flash overlay
-    this.flashOverlay.clear();
     if (frame.flash && frame.flash.alpha > 0.001) {
-      this.flashOverlay
-        .rect(0, 0, stageW, STAGE_HEIGHT)
-        .fill({
-          color: parseHexColorInt(frame.flash.color),
-          alpha: Math.min(0.95, frame.flash.alpha),
-        });
+      this.flashOverlay.visible = true;
+      this.flashOverlay.width = stageW;
+      this.flashOverlay.height = STAGE_HEIGHT;
+      this.flashOverlay.tint = parseHexColorInt(frame.flash.color);
+      this.flashOverlay.alpha = Math.min(0.95, frame.flash.alpha);
+    } else {
+      this.flashOverlay.visible = false;
     }
 
     // 14. Present frame
