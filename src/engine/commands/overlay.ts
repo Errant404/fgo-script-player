@@ -1,5 +1,5 @@
 import type { ScriptCommand, StageState } from '../types';
-import { normalizeColor, parseNum, type CommandGroup } from './helpers';
+import { normalizeColor, parseColorWithAlpha, parseNum, type CommandGroup } from './helpers';
 
 export const overlayCommandGroups: CommandGroup[] = [
   {
@@ -63,6 +63,7 @@ export const overlayCommandGroups: CommandGroup[] = [
       style: params[1] ?? 'leftToRight',
       color: '#000000',
       durationSec: parseNum(params[2]),
+      feather: parseNum(params[3]),
     }),
   },
   {
@@ -75,6 +76,7 @@ export const overlayCommandGroups: CommandGroup[] = [
       color: '#000000',
       durationSec: 0,
       staticProgress: Math.max(0, Math.min(1, parseNum(params[2], 0.5))),
+      feather: parseNum(params[3]),
     }),
   },
   {
@@ -86,6 +88,7 @@ export const overlayCommandGroups: CommandGroup[] = [
       style: params[1] ?? 'leftToRight',
       color: '#000000',
       durationSec: parseNum(params[2]),
+      feather: parseNum(params[3]),
     }),
   },
   {
@@ -101,22 +104,42 @@ export const overlayCommandGroups: CommandGroup[] = [
   },
   {
     names: ['flashin'],
+    parse: (_cmd, params, _raw, lineNumber) => {
+      const c1 = parseColorWithAlpha(params[4] ?? 'white', 1);
+      const c2 = parseColorWithAlpha(params[5] ?? '00000000', 0);
+      return {
+        type: 'FLASH',
+        lineNumber,
+        mode: params[1] === 'loop' ? 'loop' : 'once',
+        inSec: parseNum(params[2]),
+        outSec: parseNum(params[3]),
+        color: c1.color,
+        alpha: c1.alpha,
+        color2: c2.color,
+        alpha2: c2.alpha,
+      };
+    },
+  },
+  {
+    names: ['flashout'],
     parse: (_cmd, params, _raw, lineNumber) => ({
       type: 'FLASH',
       lineNumber,
-      mode: params[1] === 'loop' ? 'loop' : 'once',
-      inSec: parseNum(params[2]),
-      outSec: parseNum(params[3]),
-      color: normalizeColor(params[4] ?? 'white'),
+      mode: 'out',
+      color: '#ffffff',
+      alpha: 0,
+      inSec: 0,
+      outSec: parseNum(params[1]),
     }),
   },
   {
-    names: ['flashout', 'flashOff'],
+    names: ['flashOff'],
     parse: (_cmd, params, _raw, lineNumber) => ({
       type: 'FLASH',
       lineNumber,
       mode: 'off',
       color: '#ffffff',
+      alpha: 0,
       inSec: 0,
       outSec: parseNum(params[1]),
     }),
@@ -256,21 +279,38 @@ export function executeOverlayCommand(cmd: ScriptCommand, state: StageState): bo
           color: cmd.color ?? '#000000',
           durationSec: cmd.durationSec,
           staticProgress: cmd.staticProgress,
+          feather: cmd.feather,
           nonce: (state.wipeOverlay?.nonce ?? 0) + 1,
         };
       }
       return true;
     case 'FLASH':
-      state.flash =
-        cmd.mode === 'off'
-          ? null
-          : {
-              mode: cmd.mode,
-              color: cmd.color,
-              inSec: cmd.inSec,
-              outSec: cmd.outSec,
-              nonce: (state.flash?.nonce ?? 0) + 1,
-            };
+      if (cmd.mode === 'off') {
+        state.flash = null;
+      } else if (cmd.mode === 'out') {
+        state.flash =
+          state.flash && cmd.outSec > 0
+            ? {
+                mode: 'out',
+                color: state.flash.color,
+                alpha: 0,
+                inSec: 0,
+                outSec: cmd.outSec,
+                nonce: state.flash.nonce + 1,
+              }
+            : null;
+      } else {
+        state.flash = {
+          mode: cmd.mode,
+          color: cmd.color,
+          alpha: cmd.alpha ?? 1,
+          color2: cmd.color2,
+          alpha2: cmd.alpha2 ?? 0,
+          inSec: cmd.inSec,
+          outSec: cmd.outSec,
+          nonce: (state.flash?.nonce ?? 0) + 1,
+        };
+      }
       return true;
     case 'OVERLAY':
       state.tintOverlay = {

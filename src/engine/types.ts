@@ -235,12 +235,16 @@ export type ScriptCommandPayload =
       color?: string;
       durationSec: number;
       staticProgress?: number;
+      feather?: number;
     }
   | {
       type: 'FLASH';
       lineNumber: number;
-      mode: 'once' | 'loop' | 'off';
+      mode: 'once' | 'loop' | 'out' | 'off';
       color: string;
+      alpha?: number;
+      color2?: string;
+      alpha2?: number;
       inSec: number;
       outSec: number;
     }
@@ -349,8 +353,11 @@ export interface ShakeState {
 }
 
 export interface FlashState {
-  mode: 'once' | 'loop';
+  mode: 'once' | 'loop' | 'out';
   color: string;
+  alpha: number;
+  color2?: string;
+  alpha2?: number;
   inSec: number;
   outSec: number;
   nonce: number;
@@ -362,6 +369,7 @@ export interface WipeState {
   color: string;
   durationSec: number;
   staticProgress?: number;
+  feather?: number;
   nonce: number;
 }
 

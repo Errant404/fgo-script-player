@@ -190,12 +190,16 @@ interface ActiveWipe {
   durationMs: number;
   elapsedMs: number;
   progress: number;
+  feather: number;
 }
 
 interface ActiveFlash {
   nonce: number;
-  mode: 'once' | 'loop';
+  mode: 'once' | 'loop' | 'out';
   color: string;
+  peakAlpha: number;
+  endAlpha: number;
+  startAlpha: number;
   inMs: number;
   outMs: number;
   elapsedMs: number;
@@ -345,6 +349,7 @@ export interface AnimatedStageFrame {
     style: string;
     color: string;
     progress: number;
+    feather: number;
   } | null;
   flash: { color: string; alpha: number } | null;
   talkingCode: string | null;
@@ -480,6 +485,7 @@ export class StageTimeline {
       this.lastWipeNonce = 0;
     } else if (instant || state.wipeOverlay.nonce !== this.lastWipeNonce) {
       this.lastWipeNonce = state.wipeOverlay.nonce;
+      const feather = state.wipeOverlay.feather ?? 0;
       if (state.wipeOverlay.staticProgress !== undefined) {
         this.wipe = {
           nonce: state.wipeOverlay.nonce,
@@ -489,6 +495,7 @@ export class StageTimeline {
           durationMs: 0,
           elapsedMs: 0,
           progress: state.wipeOverlay.staticProgress,
+          feather,
         };
       } else {
         const durMs = Math.max(0, Math.round(state.wipeOverlay.durationSec * 1000));
@@ -503,6 +510,7 @@ export class StageTimeline {
                   durationMs: 0,
                   elapsedMs: 0,
                   progress: 1,
+                  feather,
                 }
               : null;
         } else {
@@ -514,6 +522,7 @@ export class StageTimeline {
             durationMs: durMs,
             elapsedMs: 0,
             progress: 0,
+            feather,
           };
         }
       }
@@ -525,17 +534,54 @@ export class StageTimeline {
       this.lastFlashNonce = 0;
     } else if (instant || state.flash.nonce !== this.lastFlashNonce) {
       this.lastFlashNonce = state.flash.nonce;
-      if (instant && state.flash.mode === 'once') {
-        this.flash = null;
+      if (state.flash.mode === 'out') {
+        const outMs = Math.max(0, Math.round(state.flash.outSec * 1000));
+        if (instant || outMs === 0 || !this.flash || this.flash.alpha <= 0.001) {
+          this.flash = null;
+        } else {
+          this.flash = {
+            nonce: state.flash.nonce,
+            mode: 'out',
+            color: this.flash.color,
+            peakAlpha: this.flash.alpha,
+            endAlpha: 0,
+            startAlpha: this.flash.alpha,
+            inMs: 0,
+            outMs,
+            elapsedMs: 0,
+            alpha: this.flash.alpha,
+          };
+        }
+      } else if (instant && state.flash.mode === 'once') {
+        const endA = state.flash.alpha2 ?? 0;
+        this.flash =
+          endA > 0.001
+            ? {
+                nonce: state.flash.nonce,
+                mode: 'once',
+                color: state.flash.color2 ?? state.flash.color,
+                peakAlpha: state.flash.alpha,
+                endAlpha: endA,
+                startAlpha: endA,
+                inMs: 0,
+                outMs: 0,
+                elapsedMs: 0,
+                alpha: endA,
+              }
+            : null;
       } else {
+        const startA = this.flash ? this.flash.alpha : 0;
         this.flash = {
           nonce: state.flash.nonce,
           mode: state.flash.mode,
           color: state.flash.color,
+          peakAlpha: state.flash.alpha,
+          endAlpha: state.flash.alpha2 ?? 0,
+          startAlpha: startA,
           inMs: Math.max(16, Math.round((state.flash.inSec || 0.08) * 1000)),
           outMs: Math.max(16, Math.round((state.flash.outSec || 0.15) * 1000)),
           elapsedMs: 0,
-          alpha: 0,
+          alpha: startA,
         };
       }
     }
@@ -912,15 +958,35 @@ export class StageTimeline {
     // Flash
     if (this.flash) {
       this.flash.elapsedMs += dt;
-      const cycle = this.flash.inMs + this.flash.outMs;
-      if (this.flash.mode === 'once' && this.flash.elapsedMs >= cycle) {
-        this.flash = null;
-      } else {
-        const local = this.flash.mode === 'loop' ? this.flash.elapsedMs % cycle : this.flash.elapsedMs;
-        if (local <= this.flash.inMs) {
-          this.flash.alpha = local / this.flash.inMs;
+      if (this.flash.mode === 'out') {
+        if (this.flash.elapsedMs >= this.flash.outMs) {
+          this.flash = null;
         } else {
-          this.flash.alpha = Math.max(0, 1 - (local - this.flash.inMs) / this.flash.outMs);
+          const t = this.flash.elapsedMs / Math.max(1, this.flash.outMs);
+          this.flash.alpha = this.flash.startAlpha * (1 - t);
+        }
+      } else {
+        const cycle = this.flash.inMs + this.flash.outMs;
+        if (cycle <= 0) {
+          this.flash.alpha = this.flash.endAlpha;
+        } else if (this.flash.mode === 'once' && this.flash.elapsedMs >= cycle) {
+          if (this.flash.endAlpha <= 0.001) {
+            this.flash = null;
+          } else {
+            this.flash.alpha = this.flash.endAlpha;
+            this.flash.elapsedMs = cycle;
+          }
+        } else {
+          const isFirstCycle = this.flash.elapsedMs < cycle;
+          const local = this.flash.mode === 'loop' ? this.flash.elapsedMs % cycle : this.flash.elapsedMs;
+          const lowAlpha = isFirstCycle ? this.flash.startAlpha : this.flash.endAlpha;
+          if (local <= this.flash.inMs) {
+            const t = local / this.flash.inMs;
+            this.flash.alpha = lowAlpha + (this.flash.peakAlpha - lowAlpha) * t;
+          } else {
+            const t = (local - this.flash.inMs) / this.flash.outMs;
+            this.flash.alpha = this.flash.peakAlpha + (this.flash.endAlpha - this.flash.peakAlpha) * t;
+          }
         }
       }
     }
@@ -1055,7 +1121,7 @@ export class StageTimeline {
     snapTween(this.fadeAlpha);
     snapTween(this.tintAlpha);
 
-    if (this.wipe) {
+    if (this.wipe && this.wipe.durationMs > 0) {
       if (this.wipe.direction === 'in') {
         this.wipe = null;
       } else {
@@ -1063,8 +1129,11 @@ export class StageTimeline {
         this.wipe.durationMs = 0;
       }
     }
-    if (this.flash && this.flash.mode === 'once') {
-      this.flash = null;
+    if (this.flash && (this.flash.mode === 'once' || this.flash.mode === 'out')) {
+      this.flash =
+        this.flash.mode === 'once' && this.flash.endAlpha > 0.001
+          ? { ...this.flash, alpha: this.flash.endAlpha, inMs: 0, outMs: 0 }
+          : null;
     }
     if (this.stageShake && this.stageShake.durationMs > 0) {
       this.stageShake = null;
@@ -1138,9 +1207,14 @@ export class StageTimeline {
       case 'scene':
         return tweenRemainingMs(this.backgroundCrossFade);
       case 'flash':
-        return this.flash && this.flash.mode === 'once'
-          ? Math.max(0, this.flash.inMs + this.flash.outMs - this.flash.elapsedMs)
-          : 0;
+        if (!this.flash) return 0;
+        if (this.flash.mode === 'once') {
+          return Math.max(0, this.flash.inMs + this.flash.outMs - this.flash.elapsedMs);
+        }
+        if (this.flash.mode === 'out') {
+          return Math.max(0, this.flash.outMs - this.flash.elapsedMs);
+        }
+        return 0;
       case 'charaMove':
         return slotList.reduce((max, s) => {
           const mr = s.moveReturn ? Math.max(0, s.moveReturn.durationMs - s.moveReturn.elapsedMs) : 0;
@@ -1260,6 +1334,7 @@ export class StageTimeline {
             style: this.wipe.style,
             color: this.wipe.color,
             progress: this.wipe.progress,
+            feather: this.wipe.feather,
           }
         : null,
       flash: this.flash ? { color: this.flash.color, alpha: this.flash.alpha } : null,

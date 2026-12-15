@@ -47,9 +47,10 @@ function computeChannelWaitSec(state: StageState, channel: string, targetCode?: 
     case 'scene':
       return state.backgroundCrossFadeSec;
     case 'flash':
-      return state.flash && state.flash.mode === 'once'
-        ? state.flash.inSec + state.flash.outSec
-        : 0;
+      if (!state.flash) return 0;
+      if (state.flash.mode === 'once') return state.flash.inSec + state.flash.outSec;
+      if (state.flash.mode === 'out') return state.flash.outSec;
+      return 0;
     case 'charaMove':
       return slots.reduce((max, s) => {
         const d = s.moveReturn ? s.moveReturn.durationSec : s.transitionSec;

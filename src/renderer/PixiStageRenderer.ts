@@ -91,7 +91,8 @@ function drawWipeShape(
   style: string,
   progress: number,
   mode: 'cover' | 'uncover' | 'reveal' | 'hide',
-  fillColor: number
+  fillColor: number,
+  feather = 0
 ): void {
   g.clear();
   const p = Math.max(0, Math.min(1, progress));
@@ -118,16 +119,30 @@ function drawWipeShape(
     }
     // Standard circleIn iris: black outside, circular window open in center.
     // Rendered as an annulus stroke from openR to maxR+8 (avoiding Graphics.cut() Earcut
-    // failures whenever openR >= width/2 exceeds the viewport rectangle).
+    // failures whenever openR >= width/2 exceeds the viewport rectangle), with optional soft
+    // feathered inner rings when FGO wipe gradation (feather > 0) is specified.
     const openR = mode === 'cover' ? maxR * (1 - p) : maxR * p;
     const cx = width / 2;
     const cy = height / 2;
     if (openR <= 0.5) {
       g.rect(0, 0, width, height).fill(fillColor);
     } else if (openR < maxR - 0.5) {
+      const featherPx = feather > 0 ? Math.min(openR, 36 * Math.min(3, feather)) : 0;
       const outerR = maxR + 8;
       const strokeW = outerR - openR;
       g.circle(cx, cy, openR + strokeW / 2).stroke({ width: strokeW, color: fillColor });
+      if (featherPx > 2) {
+        const steps = 8;
+        const bandW = featherPx / steps;
+        for (let i = 0; i < steps; i++) {
+          const rInner = openR - featherPx + i * bandW;
+          const rMid = rInner + bandW / 2;
+          if (rMid <= 0.5) continue;
+          const t = (i + 0.5) / steps;
+          const alpha = t * t * (3 - 2 * t);
+          g.circle(cx, cy, rMid).stroke({ width: bandW + 0.75, color: fillColor, alpha });
+        }
+      }
     }
     return;
   }
@@ -295,9 +310,9 @@ export class PixiStageRenderer {
       this.pictureFrameSprite,
       this.sepiaOverlay,
       this.tintOverlay,
+      this.flashOverlay,
       this.wipeOverlay,
-      this.fadeOverlay,
-      this.flashOverlay
+      this.fadeOverlay
     );
   }
 
@@ -354,17 +369,18 @@ export class PixiStageRenderer {
     this.ensureSize(frame.fullScreen);
     const stageW = this.logicalWidth;
 
-    // 1. Stage shake
-    this.rootContainer.position.set(frame.stageShakeOffset.x, frame.stageShakeOffset.y);
-
-    // 2. Main camera transform (centered pivot so zoom & roll pivot cleanly around stage center)
+    // 1 & 2. Main camera transform + stage shake (keep full-screen overlays anchored to viewport
+    // so [shake] + [fadeout white] never shifts overlays off the stage edge to reveal black bars)
+    const shakeX = frame.stageShakeOffset.x;
+    const shakeY = frame.stageShakeOffset.y;
     this.mainCameraContainer.pivot.set(stageW / 2, STAGE_CENTER_Y);
     this.mainCameraContainer.position.set(
-      stageW / 2 - frame.camera.x,
-      STAGE_CENTER_Y + frame.camera.y
+      stageW / 2 - frame.camera.x + shakeX,
+      STAGE_CENTER_Y + frame.camera.y + shakeY
     );
     this.mainCameraContainer.scale.set(frame.camera.scale);
     this.mainCameraContainer.rotation = (frame.camera.rotation * Math.PI) / 180;
+    this.subCamerasContainer.position.set(shakeX, shakeY);
 
     // 3. Main camera filters (gray / inversion / darkred / aberration / sepia + blur)
     this.updateMainCameraFilters(frame.cameraFilter, frame.blurAmount);
@@ -424,7 +440,7 @@ export class PixiStageRenderer {
       this.pictureFrameSprite.texture = pfTex;
       const scale = stageW / pfTex.width;
       this.pictureFrameSprite.scale.set(scale);
-      this.pictureFrameSprite.position.set(stageW / 2, SCENE_VERTICAL_BLEED_OFFSET);
+      this.pictureFrameSprite.position.set(stageW / 2 + shakeX, SCENE_VERTICAL_BLEED_OFFSET + shakeY);
     } else {
       this.pictureFrameSprite.visible = false;
     }
@@ -450,7 +466,7 @@ export class PixiStageRenderer {
 
     // 11. Wipe / mask overlay (only redraw Graphics when wipe parameters change)
     if (frame.wipeOverlay) {
-      const wipeKey = `${stageW}|${frame.wipeOverlay.style}|${frame.wipeOverlay.direction}|${frame.wipeOverlay.color}|${Math.round(frame.wipeOverlay.progress * 2000)}`;
+      const wipeKey = `${stageW}|${frame.wipeOverlay.style}|${frame.wipeOverlay.direction}|${frame.wipeOverlay.color}|${frame.wipeOverlay.feather}|${Math.round(frame.wipeOverlay.progress * 2000)}`;
       if (wipeKey !== this.wipeDrawKey) {
         this.wipeDrawKey = wipeKey;
         drawWipeShape(
@@ -460,7 +476,8 @@ export class PixiStageRenderer {
           frame.wipeOverlay.style,
           frame.wipeOverlay.progress,
           frame.wipeOverlay.direction === 'out' ? 'cover' : 'uncover',
-          parseHexColorInt(frame.wipeOverlay.color)
+          parseHexColorInt(frame.wipeOverlay.color),
+          frame.wipeOverlay.feather
         );
       }
       this.wipeOverlay.visible = true;

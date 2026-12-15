@@ -69,6 +69,19 @@ export function normalizeColor(c: string | undefined): string {
   return '#000000';
 }
 
+export function parseColorWithAlpha(
+  c: string | undefined,
+  defaultAlpha = 1
+): { color: string; alpha: number } {
+  if (!c) return { color: '#000000', alpha: defaultAlpha };
+  const low = c.toLowerCase();
+  if (/^[0-9a-f]{8}$/i.test(low)) {
+    const a = parseInt(low.slice(6, 8), 16) / 255;
+    return { color: `#${low.slice(0, 6)}`, alpha: Math.max(0, Math.min(1, a)) };
+  }
+  return { color: normalizeColor(c), alpha: defaultAlpha };
+}
+
 export function parseFsOffset(cmd: string): 'left' | 'right' | undefined {
   if (cmd.includes('FSL') || cmd.includes('SideL')) return 'left';
   if (cmd.includes('FSR') || cmd.includes('SideR')) return 'right';

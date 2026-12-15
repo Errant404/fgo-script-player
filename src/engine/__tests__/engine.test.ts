@@ -431,4 +431,38 @@ step 2
       ['unimplemented', 'inline:s'],
     ]);
   });
+
+  it('honors RRGGBBAA alpha on flashin, smoothly fades out on flashout, and waits on [wait flash]', () => {
+    const script = `
+[flashin loop 1.0 1.0 FF000080 00000000]
+[wt 1.0]
+[flashout 0.7]
+[wait flash]
+＠玛修
+alarm done
+[k]
+[end]
+`;
+    const parsed = parseScript('CN', 'flash_test', script);
+    const tl = new StageTimeline();
+
+    const w1 = advanceExecution(parsed, createInitialStageState(), maleCtx);
+    expect(w1.waitMs).toBe(1000);
+    expect(w1.state.flash?.alpha).toBeCloseTo(128 / 255, 3);
+    tl.syncState(w1.state, false);
+    const atPeak = tl.tick(1000);
+    expect(atPeak.flash?.color).toBe('#ff0000');
+    expect(atPeak.flash?.alpha).toBeCloseTo(128 / 255, 2);
+
+    const w2 = advanceExecution(parsed, w1.state, maleCtx);
+    expect(w2.state.flash?.mode).toBe('out');
+    expect(w2.waitMs).toBe(700);
+    tl.syncState(w2.state, false);
+    const midFadeOut = tl.tick(350);
+    expect(midFadeOut.flash).not.toBeNull();
+    expect(midFadeOut.flash!.alpha).toBeCloseTo((128 / 255) * 0.5, 2);
+
+    const afterFadeOut = tl.tick(400);
+    expect(afterFadeOut.flash).toBeNull();
+  });
 });
