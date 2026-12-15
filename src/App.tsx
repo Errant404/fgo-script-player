@@ -238,7 +238,7 @@ export function App() {
         audioManager.applyEffects(res.audioEffects);
 
         // Enqueue lookahead assets
-        const lookahead = collectLookaheadAssets(script, res.state.pc, 35);
+        const lookahead = collectLookaheadAssets(script, res.state.pc, 35, res.state);
         resourceCache.enqueuePreload(lookahead);
 
         if (res.interactiveStop) {
@@ -372,7 +372,7 @@ export function App() {
           setStageState(restored);
           setHistory(restoredHistory);
           audioManager.syncBgm(restored.bgm);
-          resourceCache.enqueuePreload(collectLookaheadAssets(parsed, restored.pc, 35));
+          resourceCache.enqueuePreload(collectLookaheadAssets(parsed, restored.pc, 35, restored));
           persistProgress(sel, restored);
         } else {
           // Dry-run to the first interactive stop and wait only for assets actually rendered on Step 1
@@ -467,7 +467,7 @@ export function App() {
         audioManager.stopVoice();
         audioManager.stopSe();
         audioManager.syncBgm(restored.bgm);
-        resourceCache.enqueuePreload(collectLookaheadAssets(parsedScript, restored.pc, 35));
+        resourceCache.enqueuePreload(collectLookaheadAssets(parsedScript, restored.pc, 35, restored));
         persistProgress(selection, restored);
       };
 
@@ -532,7 +532,7 @@ export function App() {
         setStageState(restored);
         setHistory(restoredHistory);
         audioManager.syncBgm(restored.bgm);
-        resourceCache.enqueuePreload(collectLookaheadAssets(parsedScript, restored.pc, 35));
+        resourceCache.enqueuePreload(collectLookaheadAssets(parsedScript, restored.pc, 35, restored));
         persistProgress(selection, restored);
       } finally {
         setLoadingScript(false);

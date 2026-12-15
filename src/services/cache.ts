@@ -28,7 +28,7 @@ class ResourceCacheManager {
   private blobUrlMem = new Map<string, string>();
   private preloadedUrls = new Set<string>();
   private failedUrls = new Set<string>();
-  private inflightFetches = new Map<string, Promise<Response>>();
+  private inflightFetches = new Map<string, Promise<Blob>>();
   private inflightBlobs = new Map<string, Promise<string>>();
   private inflightPreloads = new Map<string, Promise<void>>();
   private preloadQueue: Array<{ url: string; kind: 'image' | 'audio' }> = [];
@@ -118,9 +118,7 @@ class ResourceCacheManager {
     if (inflight) return inflight;
 
     const promise = (async () => {
-      const res = await this.fetchCachedResponse(url);
-      if (!res.ok) throw new Error(`HTTP ${res.status} fetching ${url}`);
-      const blob = await res.blob();
+      const blob = await this.fetchCachedBlob(url);
       if (typeof URL !== 'undefined' && URL.createObjectURL) {
         const blobUrl = URL.createObjectURL(blob);
         this.putBlobUrl(url, blobUrl);
@@ -137,25 +135,28 @@ class ResourceCacheManager {
     }
   }
 
-  async fetchCachedResponse(url: string): Promise<Response> {
+  private async fetchCachedBlob(url: string): Promise<Blob> {
     const inflight = this.inflightFetches.get(url);
-    if (inflight) {
-      return inflight.then((r) => r.clone());
-    }
+    if (inflight) return inflight;
 
     const promise = (async () => {
       const cache = await this.openCache();
       if (cache) {
         const cached = await cache.match(url);
         if (cached && cached.ok) {
-          return cached;
+          return cached.blob();
         }
       }
 
       const response = await fetch(url);
-      if (response.ok && cache) {
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status} fetching ${url}`);
+      }
+      const contentType = response.headers.get('content-type') || 'application/octet-stream';
+      const blob = await response.blob();
+      if (cache) {
         cache
-          .put(url, response.clone())
+          .put(url, new Response(blob, { status: 200, headers: { 'Content-Type': contentType } }))
           .then(() => {
             this.cacheWritesSincePrune++;
             if (this.cacheWritesSincePrune >= PRUNE_EVERY_N_WRITES) {
@@ -165,13 +166,12 @@ class ResourceCacheManager {
           })
           .catch(() => {});
       }
-      return response;
+      return blob;
     })();
 
     this.inflightFetches.set(url, promise);
     try {
-      const res = await promise;
-      return res.clone();
+      return await promise;
     } finally {
       this.inflightFetches.delete(url);
     }
@@ -194,13 +194,14 @@ class ResourceCacheManager {
     if (this.textMem.has(url)) {
       return this.textMem.get(url)!;
     }
-    const res = await this.fetchCachedResponse(url);
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status} fetching ${url}`);
-    }
-    const text = await res.text();
+    const blob = await this.fetchCachedBlob(url);
+    const text = await blob.text();
     this.textMem.set(url, text);
     return text;
+  }
+
+  getCachedImageDimensions(url: string): ImageDimensions | undefined {
+    return this.imageDimMem.get(url);
   }
 
   async getImageDimensions(url: string): Promise<ImageDimensions> {

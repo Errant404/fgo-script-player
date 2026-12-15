@@ -175,9 +175,14 @@ export class PixiTextureStore {
     const key = `${region}:${charaGraphId}`;
     const existing = this.baseDims.get(key);
     if (existing) return existing;
+    const baseUrl = getCharaFigureBaseUrl(region, charaGraphId);
+    const cachedDims = resourceCache.getCachedImageDimensions(baseUrl);
+    if (cachedDims) {
+      this.baseDims.set(key, cachedDims);
+      return cachedDims;
+    }
     if (!this.loadingBaseDims.has(key)) {
       this.loadingBaseDims.add(key);
-      const baseUrl = getCharaFigureBaseUrl(region, charaGraphId);
       resourceCache
         .getImageDimensions(baseUrl)
         .then((dims) => {

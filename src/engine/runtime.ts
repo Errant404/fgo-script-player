@@ -379,7 +379,8 @@ export function collectActiveStateAssets(
 export function collectLookaheadAssets(
   script: ParsedScript,
   fromPc: number,
-  windowSize = 35
+  windowSize = 35,
+  currentState?: StageState
 ): Array<{ url: string; kind: 'image' | 'audio' }> {
   const items: Array<{ url: string; kind: 'image' | 'audio' }> = [];
   const end = Math.min(script.commands.length, fromPc + windowSize);
@@ -404,6 +405,21 @@ export function collectLookaheadAssets(
           });
         }
         break;
+      case 'CHARA_FADE_IN':
+      case 'CHARA_PUT':
+      case 'CHARA_FADE_TIME': {
+        const slot = currentState?.characters[cmd.code];
+        if (slot?.assetUrl) {
+          items.push({ url: slot.assetUrl, kind: 'image' });
+          if (slot.assetType === 'chara' && slot.charaGraphId && slot.charaGraphId > 0) {
+            items.push({
+              url: getCharaFigureBaseUrl(script.region, slot.charaGraphId),
+              kind: 'image',
+            });
+          }
+        }
+        break;
+      }
       case 'COMM_CHARA':
         if (cmd.assetUrl) items.push({ url: cmd.assetUrl, kind: 'image' });
         if (cmd.charaGraphId && cmd.charaGraphId > 0) {
