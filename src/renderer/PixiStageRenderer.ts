@@ -543,8 +543,12 @@ export class PixiStageRenderer {
     originOffsetY: number,
     frame: AnimatedStageFrame
   ): void {
+    if (slot.alpha <= 0.001 && !slot.cutin) {
+      node.container.visible = false;
+      return;
+    }
     const tex = this.textureStore.getTexture(slot.assetUrl);
-    if (!tex || (slot.alpha <= 0.001 && !slot.cutin)) {
+    if (!tex) {
       node.container.visible = false;
       return;
     }
