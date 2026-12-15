@@ -146,16 +146,6 @@
   max-height: none;
 }
 
-.stage-slot-image.is-vertical-strip img {
-  width: 100%;
-  height: auto;
-}
-
-.stage-slot-image.is-horizontal-strip img {
-  height: 100%;
-  width: auto;
-}
-
 .chara-comm-scanlines {
   position: absolute;
   inset: 0;

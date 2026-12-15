@@ -26,7 +26,7 @@ import {
   SLOT_Z_INDEX_IMAGE_OFFSET,
   SLOT_Z_INDEX_TALKING_BOOST,
   STAGE_CENTER_Y,
-  STAGE_HEIGHT,
+  STAGE_WIDTH_STANDARD,
   startShakeAnimation,
 } from '../engine/constants';
 import { resourceCache } from '../services/cache';
@@ -338,21 +338,44 @@ export function CharacterSprite({
   }
 
   // Handle ImageSet / VerticalImageSet / HorizontalImageSet
+  // Vertical/Horizontal strip images are packed at 1:1 logical pixels in the top-left of a 2048x2048 atlas.
   if (slot.assetType === 'image') {
-    const isVertical = slot.imageVariant === 'vertical';
-    const isHorizontal = slot.imageVariant === 'horizontal';
+    const isStrip = slot.imageVariant === 'vertical' || slot.imageVariant === 'horizontal';
+    if (isStrip) {
+      const stripLeft =
+        slot.imageVariant === 'vertical'
+          ? (stageWidth - STAGE_WIDTH_STANDARD) / 2 + slot.x
+          : slot.x;
+      const stripTop = SCENE_VERTICAL_BLEED_OFFSET - (slot.y - SCENE_SET_CENTER_Y);
+      return (
+        <div
+          ref={slotRootRef}
+          className={`stage-slot stage-slot-image ${slot.imageVariant === 'vertical' ? 'is-vertical-strip' : 'is-horizontal-strip'}`}
+          style={{
+            left: stripLeft,
+            top: stripTop,
+            opacity,
+            zIndex: zIndex + SLOT_Z_INDEX_IMAGE_OFFSET,
+            transformOrigin: 'top left',
+            transform: `scale(${slot.scale * (slot.flipX ? -1 : 1)}, ${slot.scale}) rotate(${slot.rotation}deg) rotateX(${slot.rotationX}deg)`,
+            transition: `opacity ${opacityDuration} ease, left ${moveDuration} ${moveEasing}, top ${moveDuration} ${moveEasing}, transform ${moveDuration} ${moveEasing}`,
+            filter: filterCss,
+          }}
+        >
+          <img src={cachedAssetUrl} alt={slot.baseName} draggable={false} />
+        </div>
+      );
+    }
     return (
       <div
         ref={slotRootRef}
-        className={`stage-slot stage-slot-image ${isVertical ? 'is-vertical-strip' : ''} ${isHorizontal ? 'is-horizontal-strip' : ''}`}
+        className="stage-slot stage-slot-image"
         style={{
           left: stageWidth / 2 + slot.x,
-          top: isVertical ? -slot.y : STAGE_CENTER_Y - slot.y,
-          width: isVertical ? stageWidth : undefined,
-          height: isHorizontal ? STAGE_HEIGHT : undefined,
+          top: STAGE_CENTER_Y - slot.y,
           opacity,
           zIndex: zIndex + SLOT_Z_INDEX_IMAGE_OFFSET,
-          transform: `${isVertical ? 'translateX(-50%)' : 'translate(-50%, -50%)'} scale(${slot.scale * (slot.flipX ? -1 : 1)}, ${slot.scale}) rotate(${slot.rotation}deg) rotateX(${slot.rotationX}deg)`,
+          transform: `translate(-50%, -50%) scale(${slot.scale * (slot.flipX ? -1 : 1)}, ${slot.scale}) rotate(${slot.rotation}deg) rotateX(${slot.rotationX}deg)`,
           transition: `opacity ${opacityDuration} ease, left ${moveDuration} ${moveEasing}, top ${moveDuration} ${moveEasing}, transform ${moveDuration} ${moveEasing}`,
           filter: filterCss,
         }}
