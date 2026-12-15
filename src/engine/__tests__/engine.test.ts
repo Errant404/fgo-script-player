@@ -246,6 +246,25 @@ done
     expect(tl.getFrame().wipeOverlay).toBeNull();
   });
 
+  it('preserves speaker lineNumber on DIALOGUE when dialogue text starts with a bracket tag', () => {
+    const script = `
+＠ネモ
+[line 3]そうだね。[r]その通りだ。
+[k]
+＠マシュ
+[#先輩:マスター]！
+[k]
+[end]
+`;
+    const parsed = parseScript('JP', 'speaker_line_test', script);
+    const dialogues = parsed.commands.filter((c) => c.type === 'DIALOGUE');
+    expect(dialogues).toHaveLength(2);
+    expect(dialogues[0].lineNumber).toBe(2);
+    expect(dialogues[0].endLineNumber).toBe(4);
+    expect(dialogues[1].lineNumber).toBe(5);
+    expect(dialogues[1].endLineNumber).toBe(7);
+  });
+
   it('parses cameraMove, cameraMoveEase, cameraRoll, charaRollMoveEx, and subCamera accurately', () => {
     const script = `
 [cameraMove 0.4 150,10 1.25]

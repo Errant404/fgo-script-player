@@ -135,9 +135,9 @@ export function DebugInspector({
         }
       }
 
-      if (state.dialogue) {
+      if (state.dialogue && active.size === 0) {
         active.add(state.dialogue.lineNumber);
-        if (focusActive === -1) focusActive = state.dialogue.lineNumber;
+        focusActive = state.dialogue.lineNumber;
       }
 
       const sortedGroups = Array.from(groups.values()).sort(

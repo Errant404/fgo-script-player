@@ -444,16 +444,19 @@ export function parseScript(region: Region, scriptId: string, rawScript: string)
 
     if (line.includes('wait voiceCancel')) {
       const inlineCommands: ScriptCommand[] = [];
+      const startLine = dialogueStartLine || i + 1;
       const nodes = parseDialogueContent(line, ctx, i + 1, inlineCommands);
       const voiceCmd = inlineCommands.find((c) => c.type === 'VOICE');
       emitCommand({
         type: 'DIALOGUE',
-        lineNumber: i + 1,
+        lineNumber: startLine,
+        endLineNumber: i + 1,
         speaker: currentSpeaker,
         nodes,
         inlineCommands,
         voiceUrl: voiceCmd && voiceCmd.type === 'VOICE' ? voiceCmd.assetUrl : undefined,
       });
+      dialogueStartLine = 0;
       continue;
     }
 
@@ -529,7 +532,7 @@ export function parseScript(region: Region, scriptId: string, rawScript: string)
         line.endsWith(']') && splitTokens(line).length === 1 && !/^[0-9a-fA-F]{6}$/.test(head);
 
       if (inDialogue && !isPureSingleBracket) {
-        if (dialogueLines.length === 0) dialogueStartLine = i + 1;
+        if (dialogueStartLine === 0) dialogueStartLine = i + 1;
         dialogueLines.push(line);
         if (line.endsWith('[k]') || line.endsWith('[q]') || line.endsWith('[page]')) {
           flushDialogue(i + 1);
