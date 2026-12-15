@@ -444,6 +444,7 @@ export function App() {
 
       const nextState = cloneStageState(stageState);
       nextState.choiceSelections[stageState.pc] = opt.targetPc;
+      nextState.lastStepStartPc = opt.targetPc;
       nextState.pc = opt.targetPc;
       nextState.choices = null;
       runNextStep(parsedScript, nextState, selection, false);

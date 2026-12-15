@@ -39,12 +39,13 @@ export function DebugInspector({
   const [gapFilter, setGapFilter] = useState<GapFilter>('all');
   const [copied, setCopied] = useState(false);
   const activeLineRef = useRef<HTMLDivElement | null>(null);
+  const codeListRef = useRef<HTMLDivElement | null>(null);
 
   // Map raw 1-based line numbers to command info & implementation gaps
-  const { activeLines, firstActiveLine, gapLines, lineToPc, gapGroups, gapCounts } =
+  const { activeLines, focusActiveLine, gapLines, lineToPc, gapGroups, gapCounts } =
     useMemo(() => {
       const active = new Set<number>();
-      let firstActive = -1;
+      let focusActive = -1;
       const gapsByLine = new Map<number, CommandGap>();
       const l2pc = new Map<number, number>();
       const groups = new Map<
@@ -62,7 +63,7 @@ export function DebugInspector({
       if (!script) {
         return {
           activeLines: active,
-          firstActiveLine: firstActive,
+          focusActiveLine: focusActive,
           gapLines: gapsByLine,
           lineToPc: l2pc,
           gapGroups: [],
@@ -109,16 +110,16 @@ export function DebugInspector({
           if (cmd.type === 'DIALOGUE') {
             for (let ln = cmd.lineNumber; ln <= cmdEndLine; ln++) {
               active.add(ln);
-              if (firstActive === -1) firstActive = ln;
+              focusActive = ln;
             }
           } else if (cmd.type === 'CHOICES' && cmd.optionLineNumbers?.length) {
             for (const optLn of cmd.optionLineNumbers) {
               active.add(optLn);
-              if (firstActive === -1) firstActive = optLn;
+              focusActive = optLn;
             }
           } else {
             active.add(cmd.lineNumber);
-            if (firstActive === -1) firstActive = cmd.lineNumber;
+            focusActive = cmd.lineNumber;
           }
         }
 
@@ -136,7 +137,7 @@ export function DebugInspector({
 
       if (state.dialogue) {
         active.add(state.dialogue.lineNumber);
-        if (firstActive === -1) firstActive = state.dialogue.lineNumber;
+        if (focusActive === -1) focusActive = state.dialogue.lineNumber;
       }
 
       const sortedGroups = Array.from(groups.values()).sort(
@@ -145,7 +146,7 @@ export function DebugInspector({
 
       return {
         activeLines: active,
-        firstActiveLine: firstActive,
+        focusActiveLine: focusActive,
         gapLines: gapsByLine,
         lineToPc: l2pc,
         gapGroups: sortedGroups,
@@ -153,12 +154,23 @@ export function DebugInspector({
       };
     }, [script, state.dialogue, state.lastStepStartPc, state.pc]);
 
-  // Auto-scroll to current executed line when step changes
+  // Auto-scroll to the latest executed line inside the code list (instant on large jumps, smooth nearby)
   useEffect(() => {
-    if (tab === 'source' && activeLineRef.current) {
-      activeLineRef.current.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    }
-  }, [tab, firstActiveLine, state.pc]);
+    const container = codeListRef.current;
+    const el = activeLineRef.current;
+    if (tab !== 'source' || !container || !el) return;
+    const cRect = container.getBoundingClientRect();
+    const eRect = el.getBoundingClientRect();
+    const targetTop = Math.max(
+      0,
+      container.scrollTop + (eRect.top - cRect.top) - container.clientHeight / 2 + eRect.height / 2
+    );
+    const delta = Math.abs(container.scrollTop - targetTop);
+    container.scrollTo({
+      top: targetTop,
+      behavior: delta > container.clientHeight * 1.5 ? 'instant' : 'smooth',
+    });
+  }, [tab, focusActiveLine, state.pc]);
 
   const handleLineClick = (lineNumber: number) => {
     if (!script) return;
@@ -262,18 +274,18 @@ export function DebugInspector({
               Only gaps ({gapLines.size})
             </label>
           </div>
-          <div className="inspector-code-list">
+          <div ref={codeListRef} className="inspector-code-list">
             {script.rawLines.map((line, idx) => {
               const lineNumber = idx + 1;
               const gap = gapLines.get(lineNumber);
               if (onlyGaps && !gap) return null;
               const isActive = activeLines.has(lineNumber);
-              const isFirst = lineNumber === firstActiveLine;
+              const isFocus = lineNumber === focusActiveLine;
               const gapClass = gap ? `is-gap-${gap.level}` : '';
               return (
                 <div
                   key={lineNumber}
-                  ref={isFirst ? activeLineRef : undefined}
+                  ref={isFocus ? activeLineRef : undefined}
                   className={`inspector-line ${isActive ? 'is-active' : ''} ${gapClass}`}
                   onClick={() => handleLineClick(lineNumber)}
                   title={
