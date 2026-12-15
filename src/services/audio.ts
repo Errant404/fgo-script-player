@@ -155,10 +155,18 @@ class AudioManager {
 
   isBgmStreamReady(url: string | null | undefined): boolean {
     if (!url || typeof Audio === 'undefined') return true;
-    if (this.currentBgmUrl === url && !!this.bgmAudio && this.bgmAudio.readyState >= 3) {
+    if (
+      this.currentBgmUrl === url &&
+      !!this.bgmAudio &&
+      (this.bgmAudio.readyState >= 3 || this.bgmAudio.error !== null)
+    ) {
       return true;
     }
-    return this.standbyBgmUrl === url && !!this.standbyBgmAudio && this.standbyBgmAudio.readyState >= 3;
+    return (
+      this.standbyBgmUrl === url &&
+      !!this.standbyBgmAudio &&
+      (this.standbyBgmAudio.readyState >= 3 || this.standbyBgmAudio.error !== null)
+    );
   }
 
   /**
@@ -167,7 +175,7 @@ class AudioManager {
   prepareBgmStream(url: string | null | undefined): Promise<void> {
     if (!url || typeof Audio === 'undefined') return Promise.resolve();
     const audio = this.getOrCreateBgm(url);
-    if (audio.readyState >= 3) return Promise.resolve();
+    if (audio.readyState >= 3 || audio.error !== null) return Promise.resolve();
 
     return new Promise<void>((resolve) => {
       const done = () => {
