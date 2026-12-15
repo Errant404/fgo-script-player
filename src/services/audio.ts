@@ -43,7 +43,7 @@ class AudioManager {
           if (eff.assetUrl) this.playBgm(eff.assetUrl, eff.volume ?? 1);
           break;
         case 'bgmStop':
-          this.stopBgm();
+          if (this.bgmPlaying) this.stopBgm();
           break;
         case 'bgmVolume':
           this.bgmScale = eff.volume ?? 1;
@@ -74,7 +74,9 @@ class AudioManager {
           this.stopVoice();
           break;
         case 'soundStopAll':
-          this.stopAll();
+          if (this.bgmPlaying) this.stopBgm();
+          this.stopVoice();
+          this.stopSe();
           break;
       }
     }
