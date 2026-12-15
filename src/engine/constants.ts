@@ -64,7 +64,6 @@ export const FILTER_TRANSITION_SEC = 0.15;
 // Runtime execution limits
 export const COMMIT_FRAME_WAIT_MS = 32;
 export const MAX_EXECUTION_STEPS = 4000;
-export const PRELOAD_WAIT_TIMEOUT_MS = 8000;
 
 // Unity Penner easing curves mapped to standard CSS cubic-bezier
 const UNITY_EASING_MAP: Record<string, string> = {

@@ -1,4 +1,4 @@
-import { CHARA_FIGURE_DEFAULT_SIZE, PRELOAD_WAIT_TIMEOUT_MS } from '../engine/constants';
+import { CHARA_FIGURE_DEFAULT_SIZE } from '../engine/constants';
 
 const CACHE_NAME = 'fgo-script-player-v1';
 const MAX_CONCURRENT_PRELOADS = 6;
@@ -310,8 +310,7 @@ class ResourceCacheManager {
   }
 
   async preloadAndWait(
-    items: Array<{ url: string; kind: 'image' | 'audio' }>,
-    timeoutMs = PRELOAD_WAIT_TIMEOUT_MS
+    items: Array<{ url: string; kind: 'image' | 'audio' }>
   ): Promise<void> {
     const pending: Array<{ url: string; kind: 'image' | 'audio' }> = [];
     const seen = new Set<string>();
@@ -326,14 +325,7 @@ class ResourceCacheManager {
     this.stats.queued += pending.length;
     this.emitStats();
 
-    const loadAll = Promise.all(pending.map((item) => this.preloadSingle(item))).then(
-      () => undefined
-    );
-    const timeout = new Promise<void>((resolve) => {
-      window.setTimeout(resolve, timeoutMs);
-    });
-
-    await Promise.race([loadAll, timeout]);
+    await Promise.all(pending.map((item) => this.preloadSingle(item)));
   }
 
   async clearAll() {
