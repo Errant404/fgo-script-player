@@ -499,25 +499,31 @@ export function App() {
     });
   }, [loadScript, settings.region]);
 
-  // Keep URL query params (?region=&script=&step=) synced with current playback progress
+  // Keep URL query params (?region=&script=&step=&debug=) synced with current playback & UI state
   useEffect(() => {
-    if (!selection || !parsedScript || loadingScript) return;
-    if (
-      parsedScript.region !== selection.region ||
-      parsedScript.scriptId !== selection.scriptId
-    ) {
-      return;
-    }
     const url = new URL(window.location.href);
-    url.searchParams.set('region', selection.region);
-    url.searchParams.set('script', selection.scriptId);
-    url.searchParams.set('step', String(stageState.stepIndex));
+    if (
+      selection &&
+      parsedScript &&
+      !loadingScript &&
+      parsedScript.region === selection.region &&
+      parsedScript.scriptId === selection.scriptId
+    ) {
+      url.searchParams.set('region', selection.region);
+      url.searchParams.set('script', selection.scriptId);
+      url.searchParams.set('step', String(stageState.stepIndex));
+    }
+    if (showDebug) {
+      url.searchParams.set('debug', '1');
+    } else {
+      url.searchParams.delete('debug');
+    }
     const nextUrl = `${url.pathname}${url.search}${url.hash}`;
     const currUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
     if (nextUrl !== currUrl) {
       window.history.replaceState(null, '', nextUrl);
     }
-  }, [selection, parsedScript, loadingScript, stageState.stepIndex]);
+  }, [selection, parsedScript, loadingScript, stageState.stepIndex, showDebug]);
 
   // Prev / Next script within current war playlist
   const playlistIndex = useMemo(() => {
