@@ -10,6 +10,7 @@ class AudioManager {
   private voiceAudio: HTMLAudioElement | null = null;
   private voiceToken = 0;
   private activeSe = new Map<string, Set<HTMLAudioElement>>();
+  private seScales = new Map<string, number>();
   private seGeneration = 0;
   private muted = false;
   private bgmVolume = 0.45;
@@ -30,10 +31,11 @@ class AudioManager {
       this.voiceAudio.muted = this.muted;
       this.voiceAudio.volume = this.voiceVolume;
     }
-    for (const set of this.activeSe.values()) {
+    for (const [key, set] of this.activeSe.entries()) {
+      const scale = this.seScales.get(key) ?? 1;
       for (const se of set) {
         se.muted = this.muted;
-        se.volume = this.seVolume;
+        se.volume = Math.max(0, Math.min(1, this.seVolume * scale));
       }
     }
   }
@@ -45,7 +47,7 @@ class AudioManager {
           if (eff.assetUrl) this.playBgm(eff.assetUrl, eff.volume ?? 1);
           break;
         case 'bgmStop':
-          if (this.bgmPlaying) this.stopBgm();
+          this.stopBgm();
           break;
         case 'bgmVolume':
           this.bgmScale = eff.volume ?? 1;
@@ -61,6 +63,7 @@ class AudioManager {
           break;
         case 'seVolume':
           if (eff.fileName && eff.volume !== undefined) {
+            this.seScales.set(eff.fileName, eff.volume);
             const set = this.activeSe.get(eff.fileName);
             if (set) {
               for (const se of set) {
@@ -76,7 +79,7 @@ class AudioManager {
           this.stopVoice();
           break;
         case 'soundStopAll':
-          if (this.bgmPlaying) this.stopBgm();
+          this.stopBgm();
           this.stopVoice();
           this.stopSe();
           break;
@@ -181,8 +184,8 @@ class AudioManager {
 
   playBgm(url: string, scale = 1) {
     this.bgmScale = scale;
-    this.bgmPlaying = true;
     const audio = this.getOrCreateBgm(url);
+    this.bgmPlaying = true;
     audio.muted = this.muted;
     audio.volume = Math.max(0, Math.min(1, this.bgmVolume * this.bgmScale));
     if (audio.paused) {
@@ -208,7 +211,8 @@ class AudioManager {
     const audio = new Audio(src);
     audio.loop = loop;
     audio.muted = this.muted;
-    audio.volume = this.seVolume;
+    const scale = this.seScales.get(key) ?? 1;
+    audio.volume = Math.max(0, Math.min(1, this.seVolume * scale));
     let set = this.activeSe.get(key);
     if (!set) {
       set = new Set();
@@ -248,8 +252,10 @@ class AudioManager {
         }
       }
       this.activeSe.clear();
+      this.seScales.clear();
       return;
     }
+    this.seScales.delete(key);
     const set = this.activeSe.get(key);
     if (set) {
       for (const se of set) {
