@@ -1,4 +1,4 @@
-import { ImageSource, Texture } from 'pixi.js';
+import { ImageSource, Rectangle, Texture } from 'pixi.js';
 import type { Region, SvtScript } from '../types/atlas';
 import {
   fetchSvtScripts,
@@ -110,10 +110,10 @@ export class PixiTextureStore {
       if (!oldestUrl) break;
       const oldTex = this.textures.get(oldestUrl);
       this.textures.delete(oldestUrl);
-      // Clean derived isolated sub-frame textures referencing this URL
+      // Clean derived sub-frame textures referencing this URL (destroy source only for isolated canvases)
       for (const [fKey, fTex] of this.frameCache.entries()) {
         if (fKey.startsWith(`${oldestUrl}|`)) {
-          fTex.destroy(true);
+          fTex.destroy(fTex.source !== oldTex?.source);
           this.frameCache.delete(fKey);
         }
       }
@@ -122,7 +122,33 @@ export class PixiTextureStore {
   }
 
   /**
-   * Returns a cached cropped sub-texture (body or face frame) isolated on its own
+   * Returns a zero-copy frame-cropped texture for the full body region `(0, 0, w, h)`
+   * without allocating a 2048x2048 CPU canvas on the animation frame. Trims 1px off the
+   * bottom edge when cropped from a taller merged sheet so bilinear filtering never samples
+   * the face tile row below.
+   */
+  getBodyTexture(url: string, parentTex: Texture, w: number, h: number): Texture {
+    const srcW = parentTex.source.width;
+    const srcH = parentTex.source.height;
+    const maxW = Math.max(1, Math.min(w, srcW));
+    const trimmedH = h < srcH ? Math.max(1, h - 1) : Math.max(1, Math.min(h, srcH));
+    if (maxW === srcW && trimmedH === srcH) {
+      return parentTex;
+    }
+    const key = `${url}|body:${maxW}x${trimmedH}`;
+    let sub = this.frameCache.get(key);
+    if (!sub) {
+      sub = new Texture({
+        source: parentTex.source,
+        frame: new Rectangle(0, 0, maxW, trimmedH),
+      });
+      this.frameCache.set(key, sub);
+    }
+    return sub;
+  }
+
+  /**
+   * Returns a cached cropped sub-texture (face frame) isolated on its own
    * `clamp-to-edge` ImageSource so WebGL bilinear filtering NEVER bleeds adjacent
    * sprite-sheet tiles into hairline seams at fractional zoom or 4K resolution.
    */
@@ -196,8 +222,12 @@ export class PixiTextureStore {
   }
 
   destroy(): void {
+    const parentSources = new Set<unknown>();
+    for (const tex of this.textures.values()) {
+      parentSources.add(tex.source);
+    }
     for (const fTex of this.frameCache.values()) {
-      fTex.destroy(true);
+      fTex.destroy(!parentSources.has(fTex.source));
     }
     this.frameCache.clear();
     for (const tex of this.textures.values()) {

@@ -1,4 +1,5 @@
 import {
+  AlphaFilter,
   Application,
   BlurFilter,
   Container,
@@ -57,6 +58,8 @@ interface SlotDisplayNode {
   cutinMask: Graphics;
   filterKey: string;
   cachedFilters: Filter[];
+  groupAlphaFilter: AlphaFilter;
+  groupAlphaActive: boolean;
 }
 
 interface SubCameraDisplayNode {
@@ -497,12 +500,15 @@ export class PixiStageRenderer {
       cutinMask,
       filterKey: '',
       cachedFilters: [],
+      groupAlphaFilter: new AlphaFilter({ alpha: 1 }),
+      groupAlphaActive: false,
     };
   }
 
   private destroySlotNode(node: SlotDisplayNode): void {
     for (const f of node.cachedFilters) f.destroy();
     node.cachedFilters = [];
+    node.groupAlphaFilter.destroy();
     node.container.destroy({ children: true });
   }
 
@@ -554,7 +560,15 @@ export class PixiStageRenderer {
     }
 
     node.container.visible = true;
-    node.container.alpha = slot.cutin && slot.cutin.direction === 'out' ? 1 : Math.max(0, Math.min(1, slot.alpha));
+    const effectiveAlpha =
+      slot.cutin && slot.cutin.direction === 'out' ? 1 : Math.max(0, Math.min(1, slot.alpha));
+    // Composite CharaFigure body + face at full opacity before applying group alpha so
+    // base-body expressions never bleed through semi-transparent face overlays during fades.
+    const useGroupAlpha = slot.assetType === 'chara' && effectiveAlpha < 0.999;
+    node.container.alpha = useGroupAlpha ? 1 : effectiveAlpha;
+    if (useGroupAlpha) {
+      node.groupAlphaFilter.alpha = effectiveAlpha;
+    }
 
     const isTalking =
       frame.charaTalkOn &&
@@ -585,8 +599,8 @@ export class PixiStageRenderer {
     node.faceSprite.tint = tint;
     node.prevFaceSprite.tint = tint;
 
-    // Slot GPU filters (silhouette / communication hologram / named color filters)
-    this.updateSlotFilters(node, slot);
+    // Slot GPU filters (silhouette / communication hologram / named color filters / group alpha)
+    this.updateSlotFilters(node, slot, useGroupAlpha);
 
     const rotZRad = -(slot.rotation * Math.PI) / 180;
     const cosX = Math.cos((slot.rotationX * Math.PI) / 180);
@@ -694,11 +708,9 @@ export class PixiStageRenderer {
       const srcBodyW = Math.round(figureWidth / texScale);
       const srcBodyH = Math.round(bodyClipHeight / texScale);
 
-      node.bodySprite.texture = this.textureStore.getSubTexture(
+      node.bodySprite.texture = this.textureStore.getBodyTexture(
         slot.assetUrl,
         tex,
-        0,
-        0,
         srcBodyW,
         srcBodyH
       );
@@ -711,11 +723,9 @@ export class PixiStageRenderer {
         if (prevTex) {
           const pScale = figureWidth / Math.max(1, prevTex.source.width);
           node.prevBodySprite.visible = true;
-          node.prevBodySprite.texture = this.textureStore.getSubTexture(
+          node.prevBodySprite.texture = this.textureStore.getBodyTexture(
             slot.prevAssetUrl,
             prevTex,
-            0,
-            0,
             Math.round(figureWidth / pScale),
             Math.round(bodyClipHeight / pScale)
           );
@@ -842,27 +852,39 @@ export class PixiStageRenderer {
     }
   }
 
-  private updateSlotFilters(node: SlotDisplayNode, slot: AnimatedSlotFrame): void {
+  private updateSlotFilters(
+    node: SlotDisplayNode,
+    slot: AnimatedSlotFrame,
+    useGroupAlpha: boolean
+  ): void {
     const isComm = slot.activeEffects.includes('communication');
     const key = `${slot.filter}|${slot.filterColor ?? ''}|${isComm ? '1' : '0'}`;
-    if (key === node.filterKey) return;
+    const keyChanged = key !== node.filterKey;
+    const alphaChanged = useGroupAlpha !== node.groupAlphaActive;
+    if (!keyChanged && !alphaChanged) return;
 
-    for (const f of node.cachedFilters) f.destroy();
-    node.cachedFilters = [];
-    node.filterKey = key;
+    if (keyChanged) {
+      for (const f of node.cachedFilters) f.destroy();
+      node.cachedFilters = [];
+      node.filterKey = key;
 
-    if (slot.filter === 'silhouette') {
-      node.cachedFilters.push(createSilhouetteFilter(slot.filterColor));
-    } else {
-      const named = buildNamedColorFilter(slot.filter);
-      if (named) node.cachedFilters.push(named);
+      if (slot.filter === 'silhouette') {
+        node.cachedFilters.push(createSilhouetteFilter(slot.filterColor));
+      } else {
+        const named = buildNamedColorFilter(slot.filter);
+        if (named) node.cachedFilters.push(named);
+      }
+
+      if (isComm) {
+        node.cachedFilters.push(createHologramFilter());
+      }
     }
 
-    if (isComm) {
-      node.cachedFilters.push(createHologramFilter());
-    }
-
-    node.container.filters = node.cachedFilters.length > 0 ? node.cachedFilters : null;
+    node.groupAlphaActive = useGroupAlpha;
+    const combined = useGroupAlpha
+      ? [...node.cachedFilters, node.groupAlphaFilter]
+      : node.cachedFilters;
+    node.container.filters = combined.length > 0 ? combined : null;
   }
 
   private updateSubCameras(
