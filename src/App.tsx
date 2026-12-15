@@ -346,26 +346,15 @@ export function App() {
           resourceCache.enqueuePreload(collectLookaheadAssets(parsed, restored.pc, 35));
           persistProgress(sel, restored);
         } else {
-          // Preload all assets needed up to the first interactive stop before starting playback
-          const firstStopIdx = parsed.commands.findIndex(
-            (c) =>
-              c.type === 'DIALOGUE' ||
-              c.type === 'CHOICES' ||
-              c.type === 'CRI_MOVIE' ||
-              c.type === 'END' ||
-              (c.type === 'WAIT' && c.kind === 'touch')
-          );
-          const openingWindow =
-            firstStopIdx !== -1 ? Math.min(firstStopIdx + 3, 60) : Math.min(parsed.commands.length, 40);
-          const firstBgm = parsed.commands
-            .slice(0, openingWindow)
-            .find((c) => c.type === 'BGM');
-          await Promise.all([
-            resourceCache.preloadAndWait(collectLookaheadAssets(parsed, 0, openingWindow)),
-            audioManager.prepareBgmStream(firstBgm && firstBgm.type === 'BGM' ? firstBgm.assetUrl : null),
-          ]);
-          resourceCache.enqueuePreload(collectLookaheadAssets(parsed, openingWindow, 35));
+          // Dry-run to the first interactive stop and wait only for assets actually rendered on Step 1
           const initial = createInitialStageState();
+          const firstStopPreview = advanceExecution(parsed, initial, execCtx, { skipWaits: true });
+          const openingAssets = collectActiveStateAssets(parsed, firstStopPreview.state);
+          await Promise.all([
+            resourceCache.preloadAndWait(openingAssets),
+            audioManager.prepareBgmStream(firstStopPreview.state.bgm?.assetUrl),
+          ]);
+          resourceCache.enqueuePreload(collectLookaheadAssets(parsed, 0, 35));
           runNextStep(parsed, initial, sel, false);
         }
       } catch (err) {
