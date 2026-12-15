@@ -53,6 +53,7 @@ export interface WarNice {
   flags: string[];
   eventId: number;
   eventName: string;
+  scriptId?: string;
   spots: SpotNice[];
 }
 

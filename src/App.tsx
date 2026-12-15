@@ -326,7 +326,7 @@ export function App() {
             }
             if (warId) {
               const war = await fetchWarDetail(sel.region, warId);
-              const playlist = buildWarPlaylist(war, sel.scriptId, questType);
+              const playlist = buildWarPlaylist(war, sel.scriptId, questType, questId);
               if (playlist.length > 0) {
                 setSelection((prev) =>
                   prev && prev.scriptId === sel.scriptId && prev.region === sel.region

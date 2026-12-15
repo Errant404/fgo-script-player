@@ -1,14 +1,24 @@
 import { useEffect, useMemo, useState } from 'react';
-import { REGIONS, type Region, type WarBasic, type WarNice } from '../types/atlas';
+import { REGIONS, type QuestNice, type Region, type WarBasic, type WarNice } from '../types/atlas';
 import {
   buildWarPlaylist,
-  extractWarQuestsByGroup,
+  extractWarQuestGroups,
   fetchWarDetail,
   fetchWarList,
-  type QuestGroup,
 } from '../services/atlasApi';
 import { getMessages, REGION_LABELS } from '../i18n';
 import type { SavedProgress } from '../services/storage';
+
+function getQuestSectionLabel(quest: QuestNice, showSection: boolean): string {
+  if (!showSection) return '';
+  if (quest.chapterSubStr?.trim()) {
+    return quest.chapterSubStr.trim().replace(/:$/, '');
+  }
+  if (quest.chapterSubId && quest.chapterSubId !== 0) {
+    return String(quest.chapterSubId);
+  }
+  return '';
+}
 
 export interface ScriptSelection {
   region: Region;
@@ -62,7 +72,7 @@ export function ChapterSelector({
   const [selectedWarId, setSelectedWarId] = useState<number | null>(null);
   const [warDetail, setWarDetail] = useState<WarNice | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
-  const [questGroup, setQuestGroup] = useState<QuestGroup>('main');
+  const [selectedQuestType, setSelectedQuestType] = useState<string>('main');
 
   useEffect(() => {
     let cancelled = false;
@@ -100,14 +110,8 @@ export function ChapterSelector({
       .then((detail) => {
         if (!cancelled) {
           setWarDetail(detail);
-          const grouped = extractWarQuestsByGroup(detail);
-          setQuestGroup(
-            grouped.main.length > 0
-              ? 'main'
-              : grouped.friendship.length > 0
-                ? 'friendship'
-                : 'other'
-          );
+          const groups = extractWarQuestGroups(detail);
+          setSelectedQuestType(groups[0]?.questType ?? 'main');
         }
       })
       .catch((err) => {
@@ -141,15 +145,28 @@ export function ChapterSelector({
     });
   }, [wars, category, search]);
 
-  const groupedQuests = useMemo(
-    () => (warDetail ? extractWarQuestsByGroup(warDetail) : null),
+  const questGroups = useMemo(
+    () => (warDetail ? extractWarQuestGroups(warDetail) : []),
     [warDetail]
   );
 
-  const activeGroupPlaylist = useMemo(
-    () => (warDetail ? buildWarPlaylist(warDetail, undefined, questGroup) : []),
-    [warDetail, questGroup]
+  const activeGroup = useMemo(
+    () => questGroups.find((g) => g.questType === selectedQuestType) ?? questGroups[0] ?? null,
+    [questGroups, selectedQuestType]
   );
+
+  const activeGroupPlaylist = useMemo(
+    () =>
+      warDetail && activeGroup && activeGroup.questType !== 'friendship'
+        ? buildWarPlaylist(warDetail, undefined, activeGroup.questType)
+        : [],
+    [warDetail, activeGroup]
+  );
+
+  const openingScriptId =
+    warDetail?.scriptId && warDetail.scriptId !== 'NONE' && warDetail.scriptId !== '0'
+      ? warDetail.scriptId
+      : null;
 
   const handleDirectLoad = (e: React.FormEvent) => {
     e.preventDefault();
@@ -299,88 +316,115 @@ export function ChapterSelector({
               </span>
             </div>
 
-            {groupedQuests &&
-              (['main', 'friendship', 'other'] as const).filter((g) => groupedQuests[g].length > 0)
-                .length > 1 && (
-                <div className="selector-toolbar">
-                  <div className="tab-group">
-                    {(['main', 'friendship', 'other'] as const).map((g) => {
-                      const count = groupedQuests[g].length;
-                      if (count === 0) return null;
-                      const label =
-                        g === 'main'
-                          ? t.questGroupMain
-                          : g === 'friendship'
-                            ? t.questGroupFriendship
-                            : t.questGroupOther;
-                      return (
-                        <button
-                          key={g}
-                          type="button"
-                          className={questGroup === g ? 'active' : ''}
-                          onClick={() => setQuestGroup(g)}
-                        >
-                          {label} ({count})
-                        </button>
-                      );
-                    })}
-                  </div>
+            {questGroups.length > 1 && (
+              <div className="selector-toolbar">
+                <div className="tab-group">
+                  {questGroups.map((g) => (
+                    <button
+                      key={g.questType}
+                      type="button"
+                      className={activeGroup?.questType === g.questType ? 'active' : ''}
+                      onClick={() => setSelectedQuestType(g.questType)}
+                    >
+                      {t.questTypes[g.questType] ?? g.questType} ({g.items.length})
+                    </button>
+                  ))}
                 </div>
-              )}
+              </div>
+            )}
 
             <div className="selector-list">
               {loadingDetail ? (
                 <div className="status-text">{t.loading}</div>
-              ) : warDetail && groupedQuests ? (
-                (() => {
-                  const items = groupedQuests[questGroup];
-                  if (items.length === 0) {
-                    return <div className="status-text">{t.noScripts}</div>;
-                  }
-                  return items.map(({ quest, spotId, spotName }) => {
-                    const sortedPhases = [...(quest.phaseScripts ?? [])].sort(
-                      (a, b) => a.phase - b.phase
-                    );
-                    return (
-                      <div key={quest.id} className="spot-group">
-                        <div className="quest-header">
-                          <span className="quest-title">
-                            {quest.chapterSubStr?.trim() ? `[${quest.chapterSubStr.trim()}] ` : ''}
-                            {quest.name}
-                          </span>
-                          <span className="war-meta">{spotName}</span>
-                        </div>
-                        <div className="script-chips">
-                          {sortedPhases.map((ps) =>
-                            ps.scripts.map((sc, idx) => (
-                              <button
-                                key={`${ps.phase}-${sc.scriptId}-${idx}`}
-                                type="button"
-                                className="script-chip"
-                                onClick={() =>
-                                  onSelectScript({
-                                    region,
-                                    scriptId: sc.scriptId,
-                                    scriptUrl: sc.script,
-                                    warId: warDetail.id,
-                                    warName: warDetail.name,
-                                    spotId,
-                                    questId: quest.id,
-                                    questName: quest.name,
-                                    playlist: activeGroupPlaylist,
-                                    resumeStep: 0,
-                                  })
-                                }
-                              >
-                                P{ps.phase}-{idx + 1} ({sc.scriptId})
-                              </button>
-                            ))
-                          )}
-                        </div>
+              ) : warDetail ? (
+                <>
+                  {openingScriptId && (
+                    <div className="spot-group">
+                      <div className="quest-header">
+                        <span className="quest-title">{t.openingScript}</span>
                       </div>
-                    );
-                  });
-                })()
+                      <div className="script-chips">
+                        <button
+                          type="button"
+                          className="script-chip"
+                          onClick={() =>
+                            onSelectScript({
+                              region,
+                              scriptId: openingScriptId,
+                              warId: warDetail.id,
+                              warName: warDetail.name,
+                              questName: t.openingScript,
+                              resumeStep: 0,
+                            })
+                          }
+                        >
+                          {openingScriptId}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  {!activeGroup || activeGroup.items.length === 0 ? (
+                    !openingScriptId ? (
+                      <div className="status-text">{t.noScripts}</div>
+                    ) : null
+                  ) : (
+                    activeGroup.items.map(({ quest, spotId, spotName }) => {
+                      const sortedPhases = [...(quest.phaseScripts ?? [])].sort(
+                        (a, b) => a.phase - b.phase
+                      );
+                      const section = getQuestSectionLabel(
+                        quest,
+                        activeGroup.questType === 'main'
+                      );
+                      return (
+                        <div key={quest.id} className="spot-group">
+                          <div className="quest-header">
+                            <span className="quest-title">
+                              {section ? `[${section}] ` : ''}
+                              {quest.name}
+                            </span>
+                            <span className="war-meta">{spotName}</span>
+                          </div>
+                          <div className="script-chips">
+                            {sortedPhases.map((ps) =>
+                              ps.scripts.map((sc, idx) => (
+                                <button
+                                  key={`${ps.phase}-${sc.scriptId}-${idx}`}
+                                  type="button"
+                                  className="script-chip"
+                                  onClick={() =>
+                                    onSelectScript({
+                                      region,
+                                      scriptId: sc.scriptId,
+                                      scriptUrl: sc.script,
+                                      warId: warDetail.id,
+                                      warName: warDetail.name,
+                                      spotId,
+                                      questId: quest.id,
+                                      questName: quest.name,
+                                      playlist:
+                                        activeGroup.questType === 'friendship'
+                                          ? buildWarPlaylist(
+                                              warDetail,
+                                              sc.scriptId,
+                                              quest.type,
+                                              quest.id
+                                            )
+                                          : activeGroupPlaylist,
+                                      resumeStep: 0,
+                                    })
+                                  }
+                                >
+                                  P{ps.phase}-{idx + 1} ({sc.scriptId})
+                                </button>
+                              ))
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </>
               ) : null}
             </div>
           </>
