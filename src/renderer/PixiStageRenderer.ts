@@ -267,6 +267,7 @@ export class PixiStageRenderer {
   private currBgSprite = new Sprite();
   private mainSlotsContainer = new Container();
   private subCamerasContainer = new Container();
+  private overlaySlotsContainer = new Container();
   private pictureFrameSprite = new Sprite();
   private sepiaOverlay = new Sprite(Texture.WHITE);
   private tintOverlay = new Sprite(Texture.WHITE);
@@ -284,12 +285,14 @@ export class PixiStageRenderer {
 
   // Dynamic visual pools
   private mainSlots = new Map<string, SlotDisplayNode>();
+  private overlaySlots = new Map<string, SlotDisplayNode>();
   private subCameras = new Map<string, SubCameraDisplayNode>();
 
   constructor() {
     this.app = new Application();
     this.mainSlotsContainer.sortableChildren = true;
     this.subCamerasContainer.sortableChildren = true;
+    this.overlaySlotsContainer.sortableChildren = true;
 
     this.prevBgSprite.anchor.set(0.5, 0.5);
     this.currBgSprite.anchor.set(0.5, 0.5);
@@ -308,6 +311,7 @@ export class PixiStageRenderer {
     this.rootContainer.addChild(
       this.mainCameraContainer,
       this.subCamerasContainer,
+      this.overlaySlotsContainer,
       this.pictureFrameSprite,
       this.sepiaOverlay,
       this.tintOverlay,
@@ -388,6 +392,7 @@ export class PixiStageRenderer {
     this.mainCameraContainer.scale.set(frame.camera.scale);
     this.mainCameraContainer.rotation = (frame.camera.rotation * Math.PI) / 180;
     this.subCamerasContainer.position.set(shakeX, shakeY);
+    this.overlaySlotsContainer.position.set(shakeX, shakeY);
 
     // 3. Main camera filters (gray / inversion / darkred / aberration / sepia + blur)
     this.updateMainCameraFilters(frame.cameraFilter, frame.blurAmount);
@@ -401,8 +406,9 @@ export class PixiStageRenderer {
       frame.prevBackgroundUrl ? frame.backgroundCrossFadeProgress : 1
     );
 
-    // 5. Partition slots into main stage vs sub-cameras
+    // 5. Partition slots into main stage, overlay layer, and sub-cameras
     const mainSlotList: AnimatedSlotFrame[] = [];
+    const overlaySlotList: AnimatedSlotFrame[] = [];
     const subSlotGroups = new Map<string, AnimatedSlotFrame[]>();
 
     for (const slot of Object.values(frame.slots)) {
@@ -421,6 +427,8 @@ export class PixiStageRenderer {
         const list = subSlotGroups.get(effective.subCameraLayer) ?? [];
         list.push(effective);
         subSlotGroups.set(effective.subCameraLayer, list);
+      } else if (effective.isOverlay) {
+        overlaySlotList.push(effective);
       } else {
         mainSlotList.push(effective);
       }
@@ -439,6 +447,17 @@ export class PixiStageRenderer {
 
     // 7. Render sub-cameras into offscreen RenderTextures and composite on stage
     this.updateSubCameras(frame, subSlotGroups, stageW);
+
+    // 7b. Update overlay-layer slots (e.g. [overlayFadein] letterbox bars above characters & sub-cameras)
+    this.syncSlotPool(
+      this.overlaySlots,
+      this.overlaySlotsContainer,
+      overlaySlotList,
+      stageW,
+      0,
+      0,
+      frame
+    );
 
     // 8. Picture frame overlay (FGO pictureFrame textures are 1024x1024 atlases packed at top)
     const pfTex = this.textureStore.getTexture(frame.pictureFrameUrl);
@@ -1273,6 +1292,11 @@ export class PixiStageRenderer {
       this.destroySlotNode(node);
     }
     this.mainSlots.clear();
+
+    for (const node of this.overlaySlots.values()) {
+      this.destroySlotNode(node);
+    }
+    this.overlaySlots.clear();
 
     for (const sub of this.subCameras.values()) {
       this.destroySubCameraNode(sub);

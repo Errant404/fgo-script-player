@@ -645,6 +645,8 @@ export function executeCharaCommand(
         rotation: 0,
         rotationX: 0,
         transitionSec: 0,
+        scaleTransitionSec: 0,
+        rotationTransitionSec: 0,
         opacityTransitionSec: 0,
         shake: null,
         activeEffects: [],
@@ -685,6 +687,8 @@ export function executeCharaCommand(
         rotation: 0,
         rotationX: 0,
         transitionSec: 0,
+        scaleTransitionSec: 0,
+        rotationTransitionSec: 0,
         opacityTransitionSec: 0,
         shake: null,
         activeEffects: [],
@@ -713,6 +717,8 @@ export function executeCharaCommand(
         rotation: 0,
         rotationX: 0,
         transitionSec: 0,
+        scaleTransitionSec: 0,
+        rotationTransitionSec: 0,
         opacityTransitionSec: 0,
         shake: null,
         activeEffects: [],
@@ -762,6 +768,9 @@ export function executeCharaCommand(
       slot.visible = true;
       slot.alpha = 1;
       slot.opacityTransitionSec = cmd.durationSec;
+      if (cmd.overlay) {
+        slot.isOverlay = true;
+      }
       if (cmd.position) {
         slot.x = applyFsOffset(cmd.position.x, cmd.fsOffset);
         slot.y = cmd.position.y;
@@ -865,8 +874,8 @@ export function executeCharaCommand(
     case 'CHARA_SCALE': {
       const slot = getOrCreateSlot(state.characters, cmd.code);
       slot.scale = cmd.scale;
-      if (cmd.durationSec !== undefined) slot.transitionSec = cmd.durationSec;
-      slot.moveEasing = cmd.easing;
+      slot.scaleTransitionSec = cmd.durationSec ?? 0;
+      slot.scaleEasing = cmd.easing;
       return true;
     }
 
@@ -897,7 +906,7 @@ export function executeCharaCommand(
         slot.rotation = cmd.relative ? (slot.rotation + cmd.angle) % 360 : cmd.angle;
         slot.rotationPivot = cmd.pivot ?? 'slot';
       }
-      slot.transitionSec = cmd.durationSec;
+      slot.rotationTransitionSec = cmd.durationSec;
       return true;
     }
 
@@ -960,6 +969,8 @@ export function executeCharaCommand(
           rotation: 0,
           rotationX: 0,
           transitionSec: COMM_CHARA_TRANSITION_SEC,
+          scaleTransitionSec: 0,
+          rotationTransitionSec: 0,
           opacityTransitionSec: COMM_CHARA_TRANSITION_SEC,
           shake: null,
           activeEffects: ['communication'],
@@ -981,17 +992,20 @@ export function executeCharaCommand(
     case 'CHARA_SPECIAL_EFFECT': {
       const slot = getOrCreateSlot(state.characters, cmd.code);
       const eff = cmd.effect.toLowerCase();
-      if (eff.includes('disappear') || eff.includes('erasure')) {
-        if (!eff.includes('reverse')) {
+      if (eff.includes('disappear') || eff.includes('erasure') || eff.includes('wipe')) {
+        if (!eff.includes('reverse') && !eff.endsWith('re')) {
           slot.visible = false;
           slot.alpha = 0;
+          slot.opacityTransitionSec = cmd.durationSec;
         } else {
           slot.visible = true;
           slot.alpha = 1;
+          slot.opacityTransitionSec = cmd.durationSec;
         }
       } else if (eff.includes('appear')) {
         slot.visible = true;
         slot.alpha = 1;
+        slot.opacityTransitionSec = cmd.durationSec;
       }
       slot.specialEffect = {
         name: cmd.effect,

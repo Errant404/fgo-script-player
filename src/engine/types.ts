@@ -130,6 +130,7 @@ export type ScriptCommandPayload =
       durationSec: number;
       position?: ScriptPosition;
       fsOffset?: 'left' | 'right';
+      overlay?: boolean;
     }
   | { type: 'CHARA_FADE_OUT'; lineNumber: number; code: string; durationSec: number; cutStyle?: string }
   | { type: 'CHARA_FADE_TIME'; lineNumber: number; code: string; durationSec: number; alpha: number }
@@ -412,7 +413,11 @@ export interface CharacterSlotState {
   rotationPivot?: 'slot' | 'center';
   transitionSec: number;
   moveEasing?: string;
+  scaleTransitionSec: number;
+  scaleEasing?: string;
+  rotationTransitionSec: number;
   opacityTransitionSec: number;
+  isOverlay?: boolean;
   shake: ShakeState | null;
   moveReturn?: { dx: number; dy: number; durationSec: number; easing?: string; nonce: number };
   loopMove?: {

@@ -301,7 +301,7 @@ done
       easing: 'easeOutQuad',
     });
     expect(t2.state.characters.A.rotation).toBe(-40);
-    expect(t2.state.characters.A.transitionSec).toBe(0.4);
+    expect(t2.state.characters.A.rotationTransitionSec).toBe(0.4);
     expect(t2.state.subCameras['#A'].visible).toBe(true);
     expect(t2.state.subCameras['#A'].maskUrl).toContain('cut359_mask10.png');
     expect(t2.state.subCameras['#A'].edgeWidth).toBe(5);
@@ -675,5 +675,58 @@ all waits done
     const w7 = advanceExecution(parsed, w6.state, maleCtx);
     expect(w7.interactiveStop).toBe(true);
     expect(w7.state.dialogue?.lineNumber).toBeGreaterThan(0);
+  });
+
+  it('keeps charaScale/charaRoll durations independent from charaMove, clears flashin once, and routes overlayFadein & wipeTime', () => {
+    const script = `
+[sceneSet V 263201 1]
+[charaScale V 1.4]
+[charaFadein V 0 0,-200]
+[charaSet C 1098307100 1 少女]
+[charaFadein C 0 0,0]
+[imageSet Y black_fade_re 1]
+[charaScale Y 2.0]
+＠少女
+step 1
+[k]
+[charaScale V 3.0]
+[charaFadein V 0.6 800,50]
+[charaMove V 820,50 5.0]
+[flashin once 0.3 0.3 FFFFFFFF FFFFFF80]
+[charaSpecialEffect C wipeTime 0,0 2.0]
+[overlayFadein Y 0.1 0,100]
+＠
+step 2
+[k]
+[end]
+`;
+    const parsed = parseScript('JP', 'bugfixes_regression', script);
+    const tl = new StageTimeline();
+
+    const s1 = advanceExecution(parsed, createInitialStageState(), maleCtx, { skipWaits: true });
+    tl.syncState(s1.state, true);
+    expect(tl.getFrame().slots.V.scale).toBe(1.4);
+
+    const s2 = advanceExecution(parsed, s1.state, maleCtx, { skipWaits: true });
+    expect(s2.state.characters.V.scaleTransitionSec).toBe(0);
+    expect(s2.state.characters.V.transitionSec).toBe(5);
+    expect(s2.state.characters.C.visible).toBe(false);
+    expect(s2.state.characters.Y.visible).toBe(true);
+    expect(s2.state.characters.Y.isOverlay).toBe(true);
+    expect(s2.state.tintOverlay.alpha).toBe(0);
+
+    // Live sync: V snaps immediately to scale 3.0 while X eases from 800 -> 820 over 5s
+    tl.syncState(s2.state, false);
+    expect(tl.getFrame().slots.V.scale).toBe(3);
+    expect(tl.getFrame().slots.V.x).toBe(800);
+    // flashin once clears completely after 0.3s + 0.3s (no permanent white wash)
+    const afterFlash = tl.tick(700);
+    expect(afterFlash.flash).toBeNull();
+    expect(afterFlash.slots.V.x).toBeGreaterThan(800);
+    expect(afterFlash.slots.V.x).toBeLessThan(820);
+
+    // Instant seek also clears flashin once
+    tl.syncState(s2.state, true);
+    expect(tl.getFrame().flash).toBeNull();
   });
 });

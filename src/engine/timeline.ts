@@ -222,6 +222,7 @@ interface SlotTrack {
   rotationPivot?: 'slot' | 'center';
   layerParent?: string;
   subCameraLayer?: string;
+  isOverlay?: boolean;
   activeEffects: string[];
   /** Previous asset for charaCrossFade / charaChange */
   prevAssetUrl?: string;
@@ -303,6 +304,7 @@ export interface AnimatedSlotFrame {
   filterColor?: string;
   layerParent?: string;
   subCameraLayer?: string;
+  isOverlay?: boolean;
   activeEffects: string[];
   cutin: {
     direction: 'in' | 'out';
@@ -563,22 +565,7 @@ export class StageTimeline {
           };
         }
       } else if (instant && state.flash.mode === 'once') {
-        const endA = state.flash.alpha2 ?? 0;
-        this.flash =
-          endA > 0.001
-            ? {
-                nonce: state.flash.nonce,
-                mode: 'once',
-                color: state.flash.color2 ?? state.flash.color,
-                peakAlpha: state.flash.alpha,
-                endAlpha: endA,
-                startAlpha: endA,
-                inMs: 0,
-                outMs: 0,
-                elapsedMs: 0,
-                alpha: endA,
-              }
-            : null;
+        this.flash = null;
       } else {
         const startA = this.flash ? this.flash.alpha : 0;
         this.flash = {
@@ -670,6 +657,7 @@ export class StageTimeline {
         rotationPivot: slot.rotationPivot,
         layerParent: slot.layerParent,
         subCameraLayer: slot.subCameraLayer,
+        isOverlay: slot.isOverlay,
         activeEffects: [...slot.activeEffects],
         crossFade: createTween(1),
         faceFade: createTween(1),
@@ -750,6 +738,7 @@ export class StageTimeline {
       track.rotationPivot = slot.rotationPivot;
       track.layerParent = slot.layerParent;
       track.subCameraLayer = slot.subCameraLayer;
+      track.isOverlay = slot.isOverlay;
       track.activeEffects = [...slot.activeEffects];
 
       // Position tweens (honor moveFrom if placed + moved in same tick)
@@ -770,9 +759,9 @@ export class StageTimeline {
         setTweenTarget(track.y, slot.y, slot.transitionSec, slot.moveEasing, instant);
       }
 
-      setTweenTarget(track.scale, slot.scale, slot.transitionSec, slot.moveEasing, instant);
-      setTweenTarget(track.rotation, slot.rotation, slot.transitionSec, slot.moveEasing, instant);
-      setTweenTarget(track.rotationX, slot.rotationX, slot.transitionSec, slot.moveEasing, instant);
+      setTweenTarget(track.scale, slot.scale, slot.scaleTransitionSec, slot.scaleEasing, instant);
+      setTweenTarget(track.rotation, slot.rotation, slot.rotationTransitionSec, 'linear', instant);
+      setTweenTarget(track.rotationX, slot.rotationX, slot.rotationTransitionSec, 'linear', instant);
       setTweenTarget(track.alpha, targetAlpha, slot.opacityTransitionSec, 'linear', instant);
       setTweenTarget(track.brightness, targetBrightness, FILTER_TRANSITION_SEC, 'linear', instant);
     }
@@ -984,24 +973,20 @@ export class StageTimeline {
       } else {
         const cycle = this.flash.inMs + this.flash.outMs;
         if (cycle <= 0) {
-          this.flash.alpha = this.flash.endAlpha;
+          this.flash = this.flash.mode === 'once' ? null : { ...this.flash, alpha: this.flash.endAlpha };
         } else if (this.flash.mode === 'once' && this.flash.elapsedMs >= cycle) {
-          if (this.flash.endAlpha <= 0.001) {
-            this.flash = null;
-          } else {
-            this.flash.alpha = this.flash.endAlpha;
-            this.flash.elapsedMs = cycle;
-          }
+          this.flash = null;
         } else {
           const isFirstCycle = this.flash.elapsedMs < cycle;
           const local = this.flash.mode === 'loop' ? this.flash.elapsedMs % cycle : this.flash.elapsedMs;
           const lowAlpha = isFirstCycle ? this.flash.startAlpha : this.flash.endAlpha;
+          const outTargetAlpha = this.flash.mode === 'once' ? 0 : this.flash.endAlpha;
           if (local <= this.flash.inMs) {
             const t = local / this.flash.inMs;
             this.flash.alpha = lowAlpha + (this.flash.peakAlpha - lowAlpha) * t;
           } else {
             const t = (local - this.flash.inMs) / this.flash.outMs;
-            this.flash.alpha = this.flash.peakAlpha + (this.flash.endAlpha - this.flash.peakAlpha) * t;
+            this.flash.alpha = this.flash.peakAlpha + (outTargetAlpha - this.flash.peakAlpha) * t;
           }
         }
       }
@@ -1148,10 +1133,7 @@ export class StageTimeline {
       }
     }
     if (this.flash && (this.flash.mode === 'once' || this.flash.mode === 'out')) {
-      this.flash =
-        this.flash.mode === 'once' && this.flash.endAlpha > 0.001
-          ? { ...this.flash, alpha: this.flash.endAlpha, inMs: 0, outMs: 0 }
-          : null;
+      this.flash = null;
     }
     if (this.stageShake && this.stageShake.durationMs > 0) {
       this.stageShake = null;
@@ -1362,6 +1344,7 @@ export class StageTimeline {
         filterColor: t.filterColor,
         layerParent: t.layerParent,
         subCameraLayer: t.subCameraLayer,
+        isOverlay: t.isOverlay,
         activeEffects: t.activeEffects,
         cutin: t.cutin
           ? {

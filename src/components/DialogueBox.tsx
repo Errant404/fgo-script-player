@@ -514,7 +514,9 @@ export const DialogueBox = forwardRef<DialogueBoxHandle, DialogueBoxProps>(funct
         : 'left');
 
   const hasSpeaker = Boolean(dialogue.speaker && dialogue.speaker.nodes.length > 0);
-  const showTurnPage = !isTyping && (uiStyle?.turnPage ?? 'on') !== 'off';
+  const effectivelyTyping =
+    isTyping || Boolean(schedule && revealedUnits < schedule.totalUnits);
+  const showTurnPage = !effectivelyTyping && (uiStyle?.turnPage ?? 'on') !== 'off';
   const revealLimit =
     schedule && revealedUnits < schedule.totalUnits ? revealedUnits : undefined;
 

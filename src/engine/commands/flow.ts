@@ -108,9 +108,10 @@ function computeChannelWaitSec(state: StageState, channel: string, targetCode?: 
         return Math.max(max, d);
       }, 0);
     case 'charaScale':
+      return slots.reduce((max, s) => Math.max(max, s.scaleTransitionSec), 0);
     case 'charaRoll':
     case 'charaRollMove':
-      return slots.reduce((max, s) => Math.max(max, s.transitionSec), 0);
+      return slots.reduce((max, s) => Math.max(max, s.rotationTransitionSec), 0);
     case 'charaShake':
       return slots.reduce((max, s) => Math.max(max, s.shake?.durationSec ?? 0), 0);
     case 'charaCrossFade':

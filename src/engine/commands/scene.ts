@@ -135,6 +135,8 @@ export function executeSceneCommand(
         rotation: 0,
         rotationX: 0,
         transitionSec: 0,
+        scaleTransitionSec: 0,
+        rotationTransitionSec: 0,
         opacityTransitionSec: 0,
         shake: null,
         activeEffects: [],
