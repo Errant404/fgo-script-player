@@ -125,7 +125,7 @@ interface DialogueBoxProps {
   messageShake?: ShakeState | null;
   uiStyle?: DialogueUiStyle;
   stepIndex?: number;
-  snapNonce?: number;
+  instantReveal?: boolean;
   ctx: ExecutionContext;
   onAdvance: () => void;
   onSelectChoice: (option: ParsedChoiceOption) => void;
@@ -291,7 +291,7 @@ export const DialogueBox = forwardRef<DialogueBoxHandle, DialogueBoxProps>(funct
     messageShake,
     uiStyle,
     stepIndex = 0,
-    snapNonce = 0,
+    instantReveal = false,
     ctx,
     onAdvance,
     onSelectChoice,
@@ -316,18 +316,20 @@ export const DialogueBox = forwardRef<DialogueBoxHandle, DialogueBoxProps>(funct
   const dialogueKey = dialogue ? `${stepIndex}:${dialogue.lineNumber}` : '';
   const [revealState, setRevealState] = useState<{
     key: string;
-    snap: number;
     units: number;
   }>(() => ({
     key: dialogueKey,
-    snap: snapNonce,
-    units: schedule?.totalUnits ?? 0,
+    units:
+      !schedule
+        ? 0
+        : instantReveal || schedule.totalDurationMs <= 0
+          ? schedule.totalUnits
+          : countRevealedAtMs(schedule, 0),
   }));
   const [isTyping, setIsTyping] = useState(false);
 
   const rafRef = useRef<number | null>(null);
   const typingRef = useRef(false);
-  const lastSnapNonceRef = useRef(snapNonce);
   const onTypingChangeRef = useRef(onTypingChange);
   onTypingChangeRef.current = onTypingChange;
   const scheduleRef = useRef(schedule);
@@ -362,23 +364,21 @@ export const DialogueBox = forwardRef<DialogueBoxHandle, DialogueBoxProps>(funct
   // Drive typewriter reveal whenever a new dialogue line arrives (snap instantly on seek/rollback/skip)
   useEffect(() => {
     cancelRaf();
-    const snapped = snapNonce !== lastSnapNonceRef.current;
-    lastSnapNonceRef.current = snapNonce;
 
     if (!dialogue || !schedule) {
-      setRevealState({ key: dialogueKey, snap: snapNonce, units: 0 });
+      setRevealState({ key: dialogueKey, units: 0 });
       setTypingState(false);
       return;
     }
 
-    if (snapped || schedule.totalDurationMs <= 0) {
-      setRevealState({ key: dialogueKey, snap: snapNonce, units: schedule.totalUnits });
+    if (instantReveal || schedule.totalDurationMs <= 0) {
+      setRevealState({ key: dialogueKey, units: schedule.totalUnits });
       setTypingState(false);
       return;
     }
 
     const initialCount = countRevealedAtMs(schedule, 0);
-    setRevealState({ key: dialogueKey, snap: snapNonce, units: initialCount });
+    setRevealState({ key: dialogueKey, units: initialCount });
     setTypingState(true);
 
     const startTime = performance.now();
@@ -389,12 +389,12 @@ export const DialogueBox = forwardRef<DialogueBoxHandle, DialogueBoxProps>(funct
       const nextCount = countRevealedAtMs(schedule, elapsed);
       if (nextCount !== lastCount) {
         lastCount = nextCount;
-        setRevealState({ key: dialogueKey, snap: snapNonce, units: nextCount });
+        setRevealState({ key: dialogueKey, units: nextCount });
       }
       if (elapsed >= schedule.totalDurationMs && nextCount >= schedule.totalUnits) {
         rafRef.current = null;
         if (lastCount !== schedule.totalUnits) {
-          setRevealState({ key: dialogueKey, snap: snapNonce, units: schedule.totalUnits });
+          setRevealState({ key: dialogueKey, units: schedule.totalUnits });
         }
         setTypingState(false);
         return;
@@ -406,12 +406,12 @@ export const DialogueBox = forwardRef<DialogueBoxHandle, DialogueBoxProps>(funct
     return () => {
       cancelRaf();
     };
-  }, [dialogueKey, snapNonce, schedule, dialogue, cancelRaf, setTypingState]);
+  }, [dialogueKey, instantReveal, schedule, dialogue, cancelRaf, setTypingState]);
 
   // Compute synchronous display count on the very first frame of a new dialogue to prevent any 1-frame flash
   const revealedUnits = (() => {
     if (!schedule) return 0;
-    if (revealState.snap !== snapNonce || schedule.totalDurationMs <= 0) {
+    if (instantReveal || schedule.totalDurationMs <= 0) {
       return schedule.totalUnits;
     }
     if (revealState.key !== dialogueKey) {

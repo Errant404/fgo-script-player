@@ -88,6 +88,7 @@ export function App() {
   const [stageScale, setStageScale] = useState(1);
   const [forceLandscape, setForceLandscape] = useState(false);
   const [snapNonce, setSnapNonce] = useState(0);
+  const [dialogueSnapKey, setDialogueSnapKey] = useState('');
   const [scriptSessionNonce, setScriptSessionNonce] = useState(0);
   const [isDialogueTyping, setIsDialogueTyping] = useState(false);
   const dialogueBoxRef = useRef<DialogueBoxHandle | null>(null);
@@ -239,6 +240,13 @@ export function App() {
         if (gateId !== stepGateIdRef.current) return;
         if (skipWaits) {
           setSnapNonce((n) => n + 1);
+          setDialogueSnapKey(
+            res.state.dialogue
+              ? `${res.state.stepIndex}:${res.state.dialogue.lineNumber}`
+              : ''
+          );
+        } else if (res.state.dialogue) {
+          setDialogueSnapKey('');
         }
         stageStateRef.current = res.state;
         setStageState(res.state);
@@ -399,6 +407,11 @@ export function App() {
           historyIdRef.current = restoredHistory.length + 1;
           stageStateRef.current = restored;
           setSnapNonce((n) => n + 1);
+          setDialogueSnapKey(
+            restored.dialogue
+              ? `${restored.stepIndex}:${restored.dialogue.lineNumber}`
+              : ''
+          );
           setStageState(restored);
           setHistory(restoredHistory);
           audioManager.syncBgm(restored.bgm);
@@ -501,6 +514,11 @@ export function App() {
         if (gateId !== stepGateIdRef.current) return;
         stageStateRef.current = restored;
         setSnapNonce((n) => n + 1);
+        setDialogueSnapKey(
+          restored.dialogue
+            ? `${restored.stepIndex}:${restored.dialogue.lineNumber}`
+            : ''
+        );
         setStageState(restored);
         setHistory((prev) => {
           const idx = prev.findIndex((h) => h.id === entry.id);
@@ -578,6 +596,11 @@ export function App() {
         historyIdRef.current = restoredHistory.length + 1;
         stageStateRef.current = restored;
         setSnapNonce((n) => n + 1);
+        setDialogueSnapKey(
+          restored.dialogue
+            ? `${restored.stepIndex}:${restored.dialogue.lineNumber}`
+            : ''
+        );
         setStageState(restored);
         setHistory(restoredHistory);
         audioManager.syncBgm(restored.bgm);
@@ -899,7 +922,11 @@ export function App() {
               messageShake={stageState.messageShake}
               uiStyle={stageState.uiStyle}
               stepIndex={stageState.stepIndex}
-              snapNonce={snapNonce}
+              instantReveal={
+                Boolean(stageState.dialogue) &&
+                dialogueSnapKey ===
+                  `${stageState.stepIndex}:${stageState.dialogue?.lineNumber ?? 0}`
+              }
               ctx={execCtx}
               onAdvance={handleAdvance}
               onSelectChoice={handleSelectChoice}
