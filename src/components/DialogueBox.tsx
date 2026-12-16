@@ -308,12 +308,16 @@ export const DialogueBox = forwardRef<DialogueBoxHandle, DialogueBoxProps>(funct
   const shakeRef = useRef(messageShake);
   shakeRef.current = messageShake;
 
-  const schedule = useMemo<TypewriterSchedule | null>(() => {
-    if (!dialogue) return null;
-    return computeTypewriterSchedule(dialogue.nodes, ctx, dialogue.textSpeed);
-  }, [dialogue, ctx]);
-
   const dialogueKey = dialogue ? `${stepIndex}:${dialogue.lineNumber}` : '';
+  const dialogueRef = useRef(dialogue);
+  dialogueRef.current = dialogue;
+
+  const schedule = useMemo<TypewriterSchedule | null>(() => {
+    const dlg = dialogueRef.current;
+    if (!dialogueKey || !dlg) return null;
+    return computeTypewriterSchedule(dlg.nodes, ctx, dlg.textSpeed);
+  }, [dialogueKey, ctx]);
+
   const [revealState, setRevealState] = useState<{
     key: string;
     units: number;
@@ -330,6 +334,7 @@ export const DialogueBox = forwardRef<DialogueBoxHandle, DialogueBoxProps>(funct
 
   const rafRef = useRef<number | null>(null);
   const typingRef = useRef(false);
+  const startedKeyRef = useRef<string>('');
   const onTypingChangeRef = useRef(onTypingChange);
   onTypingChangeRef.current = onTypingChange;
   const scheduleRef = useRef(schedule);
@@ -361,23 +366,36 @@ export const DialogueBox = forwardRef<DialogueBoxHandle, DialogueBoxProps>(funct
 
   useImperativeHandle(ref, () => ({ completeTyping }), [completeTyping]);
 
-  // Drive typewriter reveal whenever a new dialogue line arrives (snap instantly on seek/rollback/skip)
+  // Drive typewriter reveal whenever a new dialogue line arrives (never restart on same dialogueKey during [wt])
   useEffect(() => {
+    const activeSchedule = scheduleRef.current;
+    if (!dialogueKey || !activeSchedule) {
+      cancelRaf();
+      startedKeyRef.current = '';
+      setRevealState({ key: '', units: 0 });
+      setTypingState(false);
+      return;
+    }
+
+    if (dialogueKey === startedKeyRef.current) {
+      if (instantReveal) {
+        cancelRaf();
+        setRevealState({ key: dialogueKey, units: activeSchedule.totalUnits });
+        setTypingState(false);
+      }
+      return;
+    }
+
     cancelRaf();
+    startedKeyRef.current = dialogueKey;
 
-    if (!dialogue || !schedule) {
-      setRevealState({ key: dialogueKey, units: 0 });
+    if (instantReveal || activeSchedule.totalDurationMs <= 0) {
+      setRevealState({ key: dialogueKey, units: activeSchedule.totalUnits });
       setTypingState(false);
       return;
     }
 
-    if (instantReveal || schedule.totalDurationMs <= 0) {
-      setRevealState({ key: dialogueKey, units: schedule.totalUnits });
-      setTypingState(false);
-      return;
-    }
-
-    const initialCount = countRevealedAtMs(schedule, 0);
+    const initialCount = countRevealedAtMs(activeSchedule, 0);
     setRevealState({ key: dialogueKey, units: initialCount });
     setTypingState(true);
 
@@ -385,16 +403,16 @@ export const DialogueBox = forwardRef<DialogueBoxHandle, DialogueBoxProps>(funct
     let lastCount = initialCount;
 
     const tick = (now: number) => {
-      const elapsed = now - startTime;
-      const nextCount = countRevealedAtMs(schedule, elapsed);
+      const elapsed = Math.max(0, now - startTime);
+      const nextCount = countRevealedAtMs(activeSchedule, elapsed);
       if (nextCount !== lastCount) {
         lastCount = nextCount;
         setRevealState({ key: dialogueKey, units: nextCount });
       }
-      if (elapsed >= schedule.totalDurationMs && nextCount >= schedule.totalUnits) {
+      if (elapsed >= activeSchedule.totalDurationMs && nextCount >= activeSchedule.totalUnits) {
         rafRef.current = null;
-        if (lastCount !== schedule.totalUnits) {
-          setRevealState({ key: dialogueKey, units: schedule.totalUnits });
+        if (lastCount !== activeSchedule.totalUnits) {
+          setRevealState({ key: dialogueKey, units: activeSchedule.totalUnits });
         }
         setTypingState(false);
         return;
@@ -406,7 +424,7 @@ export const DialogueBox = forwardRef<DialogueBoxHandle, DialogueBoxProps>(funct
     return () => {
       cancelRaf();
     };
-  }, [dialogueKey, instantReveal, schedule, dialogue, cancelRaf, setTypingState]);
+  }, [dialogueKey, instantReveal, cancelRaf, setTypingState]);
 
   // Compute synchronous display count on the very first frame of a new dialogue to prevent any 1-frame flash
   const revealedUnits = (() => {
@@ -564,7 +582,7 @@ export const DialogueBox = forwardRef<DialogueBoxHandle, DialogueBoxProps>(funct
       <div
         className="dialogue-body"
         style={{ textAlign }}
-        data-typing={isTyping ? 'true' : 'false'}
+        data-typing={effectivelyTyping ? 'true' : 'false'}
         data-revealed={revealedUnits}
         data-total={schedule?.totalUnits ?? 0}
       >

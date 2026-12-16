@@ -238,14 +238,13 @@ export function App() {
 
       const commitStep = () => {
         if (gateId !== stepGateIdRef.current) return;
+        const nextDialogueKey = res.state.dialogue
+          ? `${res.state.stepIndex}:${res.state.dialogue.lineNumber}`
+          : '';
         if (skipWaits) {
           setSnapNonce((n) => n + 1);
-          setDialogueSnapKey(
-            res.state.dialogue
-              ? `${res.state.stepIndex}:${res.state.dialogue.lineNumber}`
-              : ''
-          );
-        } else if (res.state.dialogue) {
+          setDialogueSnapKey(nextDialogueKey);
+        } else if (res.interactiveStop) {
           setDialogueSnapKey('');
         }
         stageStateRef.current = res.state;
