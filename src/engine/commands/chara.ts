@@ -367,20 +367,15 @@ export const charaCommandGroups: CommandGroup[] = [
   {
     names: ['charaFlip'],
     parse: (_cmd, params, _raw, lineNumber) => {
-      const dir = params[2] ?? '';
+      const dir = (params[2] ?? '').toUpperCase();
+      const flipX = dir === 'H' || dir === 'F' || dir === 'HV' || dir === 'VH' || dir === '1' || dir === 'TRUE';
+      const flipY = dir === 'V' || dir === 'F' || dir === 'HV' || dir === 'VH';
       return {
         type: 'CHARA_FLIP',
         lineNumber,
         code: params[1] ?? '',
-        flipX: dir === 'H' || dir === '1' || dir === 'true',
-        gap:
-          dir === 'V'
-            ? {
-                level: 'unimplemented',
-                name: 'charaFlip:V',
-                reason: 'Vertical character flip not implemented (only horizontal flip)',
-              }
-            : undefined,
+        flipX,
+        flipY,
       };
     },
   },
@@ -646,6 +641,7 @@ export function executeCharaCommand(
         depth: prev?.depth ?? 0,
         filter: 'normal',
         flipX: false,
+        flipY: false,
         rotation: 0,
         rotationX: 0,
         transitionSec: 0,
@@ -685,6 +681,7 @@ export function executeCharaCommand(
         depth: 0,
         filter: 'normal',
         flipX: false,
+        flipY: false,
         rotation: 0,
         rotationX: 0,
         transitionSec: 0,
@@ -712,6 +709,7 @@ export function executeCharaCommand(
         depth: EQUIP_DEFAULT_DEPTH,
         filter: 'normal',
         flipX: false,
+        flipY: false,
         rotation: 0,
         rotationX: 0,
         transitionSec: 0,
@@ -881,6 +879,9 @@ export function executeCharaCommand(
     case 'CHARA_FLIP': {
       const slot = getOrCreateSlot(state.characters, cmd.code);
       slot.flipX = cmd.flipX;
+      if (cmd.flipY !== undefined) {
+        slot.flipY = cmd.flipY;
+      }
       return true;
     }
 
@@ -955,6 +956,7 @@ export function executeCharaCommand(
           depth: COMM_CHARA_DEPTH,
           filter: 'normal',
           flipX: false,
+          flipY: false,
           rotation: 0,
           rotationX: 0,
           transitionSec: COMM_CHARA_TRANSITION_SEC,

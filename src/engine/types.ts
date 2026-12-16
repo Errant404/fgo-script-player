@@ -184,7 +184,7 @@ export type ScriptCommandPayload =
     }
   | { type: 'CHARA_SCALE'; lineNumber: number; code: string; scale: number; durationSec?: number; easing?: string }
   | { type: 'CHARA_DEPTH'; lineNumber: number; code: string; depth: number }
-  | { type: 'CHARA_FLIP'; lineNumber: number; code: string; flipX: boolean }
+  | { type: 'CHARA_FLIP'; lineNumber: number; code: string; flipX: boolean; flipY?: boolean }
   | {
       type: 'CHARA_ROLL';
       lineNumber: number;
@@ -278,10 +278,13 @@ export type ScriptCommandPayload =
       fsOffset?: 'left' | 'right';
       durationSec?: number;
       scale?: number;
+      stretchX?: number;
+      stretchY?: number;
       depth?: number;
       blurAmount?: number;
       easing?: string;
     }
+  | { type: 'BACK_CAMERA_COLOR'; lineNumber: number; color: string }
   | { type: 'PICTURE_FRAME'; lineNumber: number; assetUrl?: string }
   | { type: 'EFFECT'; lineNumber: number; effect: string; stop?: boolean; destroy?: boolean }
   | { type: 'BGM'; lineNumber: number; fileName: string; assetUrl: string; volume?: number; fadeinSec?: number }
@@ -392,6 +395,7 @@ export interface CharacterSlotState {
   filter: 'normal' | 'silhouette' | string;
   filterColor?: string;
   flipX: boolean;
+  flipY: boolean;
   rotation: number;
   rotationX: number;
   rotationPivot?: 'slot' | 'center';
@@ -443,6 +447,8 @@ export interface SubCameraState {
   x: number;
   y: number;
   scale: number;
+  stretchX: number;
+  stretchY: number;
   depth: number;
   transitionSec: number;
   moveEasing?: string;
@@ -483,6 +489,7 @@ export interface StageState {
   camera: { x: number; y: number; scale: number; rotation: number; durationSec: number; easing?: string };
   subCameras: Record<string, SubCameraState>;
   cameraFilter: string;
+  backCameraColor: string;
   blurAmount: number;
   blurTransitionSec: number;
   pictureFrameUrl: string | null;

@@ -218,6 +218,7 @@ interface SlotTrack {
   filter: string;
   filterColor?: string;
   flipX: boolean;
+  flipY: boolean;
   rotationPivot?: 'slot' | 'center';
   layerParent?: string;
   subCameraLayer?: string;
@@ -263,6 +264,8 @@ interface SubCameraTrack {
   x: NumericTween;
   y: NumericTween;
   scale: NumericTween;
+  stretchX: NumericTween;
+  stretchY: NumericTween;
   cameraX: NumericTween;
   cameraY: NumericTween;
   cameraScale: NumericTween;
@@ -292,6 +295,7 @@ export interface AnimatedSlotFrame {
   rotationX: number;
   rotationPivot?: 'slot' | 'center';
   flipX: boolean;
+  flipY: boolean;
   alpha: number;
   brightness: number;
   depth: number;
@@ -313,6 +317,8 @@ export interface AnimatedSubCameraFrame {
   x: number;
   y: number;
   scale: number;
+  stretchX: number;
+  stretchY: number;
   depth: number;
   cameraX: number;
   cameraY: number;
@@ -337,6 +343,7 @@ export interface AnimatedStageFrame {
     rotation: number;
   };
   cameraFilter: string;
+  backCameraColor: string;
   blurAmount: number;
   activeEffects: string[];
   pictureFrameUrl: string | null;
@@ -375,6 +382,7 @@ export class StageTimeline {
   private camRotation = createTween(0);
   private blurAmount = createTween(0);
   private cameraFilter = 'normal';
+  private backCameraColor = '#000000';
   private activeEffects: string[] = [];
   private pictureFrameUrl: string | null = null;
 
@@ -412,6 +420,7 @@ export class StageTimeline {
     this.camRotation = createTween(0);
     this.blurAmount = createTween(0);
     this.cameraFilter = 'normal';
+    this.backCameraColor = '#000000';
     this.activeEffects = [];
     this.pictureFrameUrl = null;
     this.talkingCode = null;
@@ -440,6 +449,7 @@ export class StageTimeline {
   syncState(state: StageState, instant = false): void {
     this.fullScreen = state.fullScreen;
     this.cameraFilter = state.cameraFilter;
+    this.backCameraColor = state.backCameraColor;
     this.activeEffects = [...state.activeEffects];
     this.pictureFrameUrl = state.pictureFrameUrl;
     this.talkingCode = state.talkingCode;
@@ -656,6 +666,7 @@ export class StageTimeline {
         filter: slot.filter,
         filterColor: slot.filterColor,
         flipX: slot.flipX,
+        flipY: slot.flipY,
         rotationPivot: slot.rotationPivot,
         layerParent: slot.layerParent,
         subCameraLayer: slot.subCameraLayer,
@@ -735,6 +746,7 @@ export class StageTimeline {
       track.filter = slot.filter;
       track.filterColor = slot.filterColor;
       track.flipX = slot.flipX;
+      track.flipY = slot.flipY;
       track.rotationPivot = slot.rotationPivot;
       track.layerParent = slot.layerParent;
       track.subCameraLayer = slot.subCameraLayer;
@@ -879,6 +891,8 @@ export class StageTimeline {
         x: createTween(sub.x),
         y: createTween(sub.y),
         scale: createTween(sub.scale),
+        stretchX: createTween(sub.stretchX),
+        stretchY: createTween(sub.stretchY),
         cameraX: createTween(sub.cameraX),
         cameraY: createTween(sub.cameraY),
         cameraScale: createTween(sub.cameraScale),
@@ -901,6 +915,8 @@ export class StageTimeline {
       setTweenTarget(track.x, sub.x, sub.transitionSec, sub.moveEasing, instant);
       setTweenTarget(track.y, sub.y, sub.transitionSec, sub.moveEasing, instant);
       setTweenTarget(track.scale, sub.scale, sub.transitionSec, sub.moveEasing, instant);
+      setTweenTarget(track.stretchX, sub.stretchX, sub.transitionSec, sub.moveEasing, instant);
+      setTweenTarget(track.stretchY, sub.stretchY, sub.transitionSec, sub.moveEasing, instant);
       setTweenTarget(track.cameraX, sub.cameraX, sub.cameraDurationSec, sub.cameraEasing, instant);
       setTweenTarget(track.cameraY, sub.cameraY, sub.cameraDurationSec, sub.cameraEasing, instant);
       setTweenTarget(track.cameraScale, sub.cameraScale, sub.cameraDurationSec, sub.cameraEasing, instant);
@@ -1096,6 +1112,8 @@ export class StageTimeline {
       tickTween(sub.x, dt);
       tickTween(sub.y, dt);
       tickTween(sub.scale, dt);
+      tickTween(sub.stretchX, dt);
+      tickTween(sub.stretchY, dt);
       tickTween(sub.cameraX, dt);
       tickTween(sub.cameraY, dt);
       tickTween(sub.cameraScale, dt);
@@ -1168,6 +1186,8 @@ export class StageTimeline {
       snapTween(sub.x);
       snapTween(sub.y);
       snapTween(sub.scale);
+      snapTween(sub.stretchX);
+      snapTween(sub.stretchY);
       snapTween(sub.cameraX);
       snapTween(sub.cameraY);
       snapTween(sub.cameraScale);
@@ -1264,6 +1284,7 @@ export class StageTimeline {
         rotationX: t.rotationX.value,
         rotationPivot: t.rotationPivot,
         flipX: t.flipX,
+        flipY: t.flipY,
         alpha: effectiveAlpha,
         brightness: t.brightness.value,
         depth: t.depth,
@@ -1290,6 +1311,8 @@ export class StageTimeline {
         x: s.x.value + (s.shake?.offsetX ?? 0),
         y: s.y.value + (s.shake?.offsetY ?? 0),
         scale: s.scale.value,
+        stretchX: s.stretchX.value,
+        stretchY: s.stretchY.value,
         depth: s.depth,
         cameraX: s.cameraX.value,
         cameraY: s.cameraY.value,
@@ -1315,6 +1338,7 @@ export class StageTimeline {
         rotation: this.camRotation.value,
       },
       cameraFilter: this.cameraFilter,
+      backCameraColor: this.backCameraColor,
       blurAmount: this.blurAmount.value,
       activeEffects: this.activeEffects,
       pictureFrameUrl: this.pictureFrameUrl,

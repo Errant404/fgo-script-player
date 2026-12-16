@@ -63,6 +63,7 @@ export function createInitialStageState(): StageState {
     messageShake: null,
     camera: { x: 0, y: 0, scale: 1, rotation: 0, durationSec: 0 },
     cameraFilter: 'normal',
+    backCameraColor: '#000000',
     blurAmount: 0,
     blurTransitionSec: 0,
     subCameras: {},
@@ -95,7 +96,9 @@ function applySingleCommand(
     state.movie = null;
     state.choices = null;
 
-    if (cmd.speaker?.speakerCode) {
+    if (cmd.speaker?.spot?.length) {
+      state.talkingCode = cmd.speaker.spot.join(',');
+    } else if (cmd.speaker?.speakerCode) {
       state.talkingCode = cmd.speaker.speakerCode;
     } else if (cmd.speaker?.rawName) {
       const matched = Object.values(state.characters).find(

@@ -278,9 +278,9 @@ function parseSpeaker(line: string, ctx: ParseContext, lineNumber: number): Pars
   let spot: string[] | undefined;
   const spotIdx = name.indexOf('=spot');
   if (spotIdx !== -1) {
-    const spotRaw = name.slice(spotIdx + 5);
+    const spotRaw = name.slice(spotIdx + 5).trim();
     name = name.slice(0, spotIdx);
-    const cleaned = spotRaw.replace(/^\(/, '').replace(/\)$/, '');
+    const cleaned = spotRaw.replace(/^[\(\[]/, '').replace(/[\)\]]$/, '');
     spot = cleaned
       .split(',')
       .map((s) => s.trim())
@@ -374,13 +374,6 @@ export function parseScript(region: Region, scriptId: string, rawScript: string)
         voiceUrl: dialogueVoiceUrl,
         maleVoiceUrl: dialogueMaleVoiceUrl,
         femaleVoiceUrl: dialogueFemaleVoiceUrl,
-        gap: currentSpeaker?.spot?.length
-          ? {
-              level: 'unimplemented',
-              name: 'speaker:spot',
-              reason: 'Multi-character =spot(...) spotlight highlighting not implemented',
-            }
-          : undefined,
       });
     }
     resetDialogue();

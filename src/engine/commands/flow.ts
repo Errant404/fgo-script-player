@@ -261,7 +261,6 @@ export const flowCommandGroups: CommandGroup[] = [
   noopGroup(['turnPageOn', 'turnPageOff'], 'Page-turn animation not implemented'),
   noopGroup(['selectionCentering', 'talkNameBack'], 'Dialogue/choice UI style override not implemented'),
   noopGroup(['interruption'], 'Script interruption hook not implemented'),
-  noopGroup(['backCameraColor'], 'Background camera clear color not implemented'),
   noopGroup(['messageChange', 'messageAlign'], 'Message box style override not implemented'),
   noopGroup(['capture', 'captureRelease'], 'Screen capture buffer not implemented'),
   noopGroup(['spriteMaskSet', 'spriteMaskOff'], 'Sprite mask not implemented'),

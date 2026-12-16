@@ -5,7 +5,7 @@ import {
 } from '../../services/atlasApi';
 import { SCENE_SET_DEFAULT_DEPTH } from '../constants';
 import type { ScriptCommand, StageState } from '../types';
-import { parseNum, type CommandGroup } from './helpers';
+import { normalizeColor, parseNum, type CommandGroup } from './helpers';
 
 export const sceneCommandGroups: CommandGroup[] = [
   {
@@ -90,6 +90,14 @@ export const sceneCommandGroups: CommandGroup[] = [
       return { type: 'PICTURE_FRAME', lineNumber, assetUrl };
     },
   },
+  {
+    names: ['backCameraColor'],
+    parse: (_cmd, params, _raw, lineNumber) => ({
+      type: 'BACK_CAMERA_COLOR',
+      lineNumber,
+      color: params[1] ? normalizeColor(params[1]) : '#000000',
+    }),
+  },
 ];
 
 export function executeSceneCommand(
@@ -123,6 +131,7 @@ export function executeSceneCommand(
         depth: SCENE_SET_DEFAULT_DEPTH,
         filter: 'normal',
         flipX: false,
+        flipY: false,
         rotation: 0,
         rotationX: 0,
         transitionSec: 0,
@@ -133,6 +142,9 @@ export function executeSceneCommand(
       return true;
     case 'PICTURE_FRAME':
       state.pictureFrameUrl = cmd.assetUrl ?? null;
+      return true;
+    case 'BACK_CAMERA_COLOR':
+      state.backCameraColor = cmd.color;
       return true;
     default:
       return false;

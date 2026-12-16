@@ -278,14 +278,42 @@ export const cameraCommandGroups: CommandGroup[] = [
           blurAmount: 0,
         };
       }
-      if (cmd === 'subStretch' || cmd === 'subStretchout') {
+      if (cmd === 'subStretch') {
+        // Supports [subStretch [#A] <dur> <sx,sy>], [subStretch [#A] <dur> <sx> [sy]], or [subStretch [#A] <sx,sy> <dur>]
+        const a1 = p(1);
+        const a2 = p(2);
+        const a3 = p(3);
+        let durationSec = 0;
+        let stretchX = 1;
+        let stretchY = 1;
+        if (a1 && a1.includes(',')) {
+          const pair = parsePosition(a1);
+          stretchX = pair.x || 1;
+          stretchY = pair.y || 1;
+          durationSec = parseNum(a2);
+        } else if (a2 && a2.includes(',')) {
+          durationSec = parseNum(a1);
+          const pair = parsePosition(a2);
+          stretchX = pair.x || 1;
+          stretchY = pair.y || 1;
+        } else {
+          durationSec = parseNum(a1);
+          stretchX = parseNum(a2, 1) || 1;
+          stretchY = a3 !== undefined ? parseNum(a3, 1) || 1 : stretchX;
+        }
         return {
           ...base,
-          gap: {
-            level: 'unimplemented',
-            name: cmd,
-            reason: 'Sub-camera stretch distortion shader not implemented',
-          },
+          durationSec,
+          stretchX,
+          stretchY,
+        };
+      }
+      if (cmd === 'subStretchout') {
+        return {
+          ...base,
+          durationSec: parseNum(p(1)),
+          stretchX: 1,
+          stretchY: 1,
         };
       }
       return base;
@@ -390,6 +418,10 @@ export function executeCameraCommand(cmd: ScriptCommand, state: StageState): boo
       } else if (cmd.action.startsWith('subBlur')) {
         sub.blurAmount = cmd.blurAmount ?? 0;
         sub.blurTransitionSec = cmd.durationSec ?? 0;
+      } else if (cmd.action === 'subStretch' || cmd.action === 'subStretchout') {
+        sub.stretchX = cmd.stretchX ?? 1;
+        sub.stretchY = cmd.stretchY ?? 1;
+        sub.transitionSec = cmd.durationSec ?? 0;
       } else if (cmd.action === 'subRenderShake') {
         sub.shake = {
           intervalSec: parseNum(cmd.args[1]),
