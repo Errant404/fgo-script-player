@@ -352,6 +352,7 @@ export interface AnimatedStageFrame {
   stageShakeOffset: { x: number; y: number };
   messageShakeOffset: { x: number; y: number };
   fadeOverlay: { color: string; alpha: number };
+  maskOverlay: { color: string; alpha: number };
   tintOverlay: { color: string; alpha: number };
   wipeOverlay: {
     direction: 'in' | 'out';
@@ -394,6 +395,8 @@ export class StageTimeline {
 
   private fadeColor = '#000000';
   private fadeAlpha = createTween(0);
+  private maskColor = '#000000';
+  private maskAlpha = createTween(0);
   private tintColor = '#000000';
   private tintAlpha = createTween(0);
 
@@ -430,6 +433,8 @@ export class StageTimeline {
     this.charaTalkDepthOn = true;
     this.fadeColor = '#000000';
     this.fadeAlpha = createTween(0);
+    this.maskColor = '#000000';
+    this.maskAlpha = createTween(0);
     this.tintColor = '#000000';
     this.tintAlpha = createTween(0);
     this.wipe = null;
@@ -486,6 +491,10 @@ export class StageTimeline {
     // Fade overlay
     this.fadeColor = state.fadeOverlay.color;
     setTweenTarget(this.fadeAlpha, state.fadeOverlay.alpha, state.fadeOverlay.durationSec, 'linear', instant);
+
+    // Mask overlay (independent solid curtain above fade & wipe)
+    this.maskColor = state.maskOverlay.color;
+    setTweenTarget(this.maskAlpha, state.maskOverlay.alpha, state.maskOverlay.durationSec, 'linear', instant);
 
     // Tint overlay
     this.tintColor = state.tintOverlay.color;
@@ -943,6 +952,7 @@ export class StageTimeline {
     tickTween(this.camRotation, dt);
     tickTween(this.blurAmount, dt);
     tickTween(this.fadeAlpha, dt);
+    tickTween(this.maskAlpha, dt);
     tickTween(this.tintAlpha, dt);
 
     // Wipe
@@ -1122,6 +1132,7 @@ export class StageTimeline {
     snapTween(this.camRotation);
     snapTween(this.blurAmount);
     snapTween(this.fadeAlpha);
+    snapTween(this.maskAlpha);
     snapTween(this.tintAlpha);
 
     if (this.wipe && this.wipe.durationMs > 0) {
@@ -1199,8 +1210,9 @@ export class StageTimeline {
     switch (channel) {
       case 'fade':
         return tweenRemainingMs(this.fadeAlpha);
-      case 'wipe':
       case 'mask':
+        return tweenRemainingMs(this.maskAlpha);
+      case 'wipe':
         return this.wipe && this.wipe.durationMs > 0
           ? Math.max(0, this.wipe.durationMs - this.wipe.elapsedMs)
           : 0;
@@ -1404,6 +1416,7 @@ export class StageTimeline {
         y: this.messageShake?.offsetY ?? 0,
       },
       fadeOverlay: { color: this.fadeColor, alpha: this.fadeAlpha.value },
+      maskOverlay: { color: this.maskColor, alpha: this.maskAlpha.value },
       tintOverlay: { color: this.tintColor, alpha: this.tintAlpha.value },
       wipeOverlay: this.wipe
         ? {

@@ -274,6 +274,7 @@ export class PixiStageRenderer {
   private wipeOverlay = new Graphics();
   private wipeDrawKey = '';
   private fadeOverlay = new Sprite(Texture.WHITE);
+  private maskOverlay = new Sprite(Texture.WHITE);
   private flashOverlay = new Sprite(Texture.WHITE);
 
   // Camera filters
@@ -306,6 +307,7 @@ export class PixiStageRenderer {
     this.sepiaOverlay.visible = false;
     this.tintOverlay.visible = false;
     this.fadeOverlay.visible = false;
+    this.maskOverlay.visible = false;
     this.flashOverlay.visible = false;
 
     this.rootContainer.addChild(
@@ -316,8 +318,9 @@ export class PixiStageRenderer {
       this.sepiaOverlay,
       this.tintOverlay,
       this.flashOverlay,
+      this.fadeOverlay,
       this.wipeOverlay,
-      this.fadeOverlay
+      this.maskOverlay
     );
   }
 
@@ -515,7 +518,7 @@ export class PixiStageRenderer {
       this.wipeOverlay.visible = false;
     }
 
-    // 12. Fade overlay
+    // 12. Fade overlay (fadeout / fadein / fadeMove)
     if (frame.fadeOverlay.alpha > 0.001) {
       this.fadeOverlay.visible = true;
       this.fadeOverlay.width = stageW;
@@ -524,6 +527,17 @@ export class PixiStageRenderer {
       this.fadeOverlay.alpha = Math.min(1, frame.fadeOverlay.alpha);
     } else {
       this.fadeOverlay.visible = false;
+    }
+
+    // 12b. Mask overlay (maskout / maskin — independent curtain above fade & wipe)
+    if (frame.maskOverlay.alpha > 0.001) {
+      this.maskOverlay.visible = true;
+      this.maskOverlay.width = stageW;
+      this.maskOverlay.height = STAGE_HEIGHT;
+      this.maskOverlay.tint = parseHexColorInt(frame.maskOverlay.color);
+      this.maskOverlay.alpha = Math.min(1, frame.maskOverlay.alpha);
+    } else {
+      this.maskOverlay.visible = false;
     }
 
     // 13. Flash overlay

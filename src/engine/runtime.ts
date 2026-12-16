@@ -60,6 +60,7 @@ export function createInitialStageState(): StageState {
     charaTalkDepthOn: true,
     bgm: null,
     fadeOverlay: { color: '#000000', alpha: 0, durationSec: 0 },
+    maskOverlay: { color: '#000000', alpha: 0, durationSec: 0 },
     wipeOverlay: null,
     tintOverlay: { color: '#000000', alpha: 0, durationSec: 0 },
     flash: null,

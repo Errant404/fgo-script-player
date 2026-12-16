@@ -67,9 +67,10 @@ function computeChannelWaitSec(state: StageState, channel: string, targetCode?: 
   switch (channel) {
     case 'fade':
       return state.fadeOverlay.durationSec;
-    case 'wipe':
     case 'mask':
-      return state.wipeOverlay?.durationSec ?? state.fadeOverlay.durationSec;
+      return state.maskOverlay.durationSec;
+    case 'wipe':
+      return state.wipeOverlay?.durationSec ?? 0;
     case 'camera':
     case 'cameraMove':
     case 'cameraHome':

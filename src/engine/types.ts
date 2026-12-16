@@ -228,7 +228,21 @@ export type ScriptCommandPayload =
   | { type: 'CHARA_SPECIAL_EFFECT'; lineNumber: number; code: string; effect: string; durationSec: number }
   | { type: 'CHARA_CUT_IN'; lineNumber: number; code: string; effect: string; durationSec: number; pause: boolean }
   | { type: 'CHARA_EFFECT'; lineNumber: number; code: string; effect: string; stop?: boolean }
-  | { type: 'FADE'; lineNumber: number; direction: 'in' | 'out'; color: string; durationSec: number }
+  | {
+      type: 'FADE';
+      lineNumber: number;
+      direction: 'in' | 'out';
+      color: string;
+      durationSec: number;
+      alpha?: number;
+    }
+  | {
+      type: 'MASK';
+      lineNumber: number;
+      direction: 'in' | 'out';
+      color: string;
+      durationSec: number;
+    }
   | {
       type: 'WIPE';
       lineNumber: number;
@@ -507,6 +521,7 @@ export interface StageState {
   charaTalkDepthOn: boolean;
   bgm: { fileName: string; assetUrl: string; volume: number } | null;
   fadeOverlay: { color: string; alpha: number; durationSec: number };
+  maskOverlay: { color: string; alpha: number; durationSec: number };
   wipeOverlay: WipeState | null;
   tintOverlay: { color: string; alpha: number; durationSec: number };
   flash: FlashState | null;

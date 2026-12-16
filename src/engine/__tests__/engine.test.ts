@@ -729,4 +729,90 @@ step 2
     tl.syncState(s2.state, true);
     expect(tl.getFrame().flash).toBeNull();
   });
+
+  it('keeps fadeOverlay, maskOverlay, and wipeOverlay independent across wipeout -> maskout -> wipeOff -> fadeMove -> wipeFilter -> maskin', () => {
+    const script = `
+[charaSet B 98106910 1 ？？？]
+[charaSet C 4018001 1 ？？？]
+[charaFadein B 0 1]
+＠B：？？？
+step 1
+[k]
+[messageOff]
+[wipeout rightToLeft 0.4 1]
+[wait wipe]
+[maskout black 0.1]
+[wait mask]
+[wipeOff]
+[charaFadeout B 0.1]
+[fadeMove black 0.1 0.7]
+[wait fade]
+[wipeFilter circleIn 0.7 1.0]
+[maskin black 0.4]
+[wait mask]
+[charaFadein C 0.4 1]
+＠C：？？？
+step 2
+[k]
+[maskout black 0.4]
+[wait mask]
+[wipeOff]
+[fadein black 0.1]
+[wait fade]
+[maskin black 0.1]
+[wait mask]
+＠B：？？？
+step 3
+[k]
+[end]
+`;
+    const parsed = parseScript('CN', 'three_curtains_test', script);
+    const tl = new StageTimeline();
+
+    const s1 = advanceExecution(parsed, createInitialStageState(), maleCtx, { skipWaits: true });
+    tl.syncState(s1.state, true);
+
+    // 1. wipeout rightToLeft 0.4
+    const w1 = advanceExecution(parsed, s1.state, maleCtx);
+    expect(w1.waitMs).toBe(400);
+    tl.syncState(w1.state, false);
+    tl.tick(400);
+
+    // 2. maskout black 0.1 (independent of wipe)
+    const w2 = advanceExecution(parsed, w1.state, maleCtx);
+    expect(w2.waitMs).toBe(100);
+    tl.syncState(w2.state, false);
+    const afterMaskOut = tl.tick(100);
+    expect(afterMaskOut.maskOverlay.alpha).toBe(1);
+
+    // 3. wipeOff + fadeMove black 0.1 0.7 -> mask still holds black (no flash!) and wait fade is 100ms
+    const w3 = advanceExecution(parsed, w2.state, maleCtx);
+    expect(w3.waitMs).toBe(100);
+    expect(w3.state.wipeOverlay).toBeNull();
+    expect(w3.state.maskOverlay.alpha).toBe(1);
+    expect(w3.state.fadeOverlay.alpha).toBeCloseTo(0.7, 3);
+    tl.syncState(w3.state, false);
+    const duringFadeMove = tl.tick(100);
+    expect(duringFadeMove.maskOverlay.alpha).toBe(1);
+    expect(duringFadeMove.fadeOverlay.alpha).toBeCloseTo(0.7, 3);
+
+    // 4. wipeFilter circleIn 0.7 1.0 + maskin black 0.4 -> maskin does NOT clobber wipeFilter!
+    const w4 = advanceExecution(parsed, w3.state, maleCtx);
+    expect(w4.waitMs).toBe(400);
+    expect(w4.state.wipeOverlay?.style).toBe('circleIn');
+    expect(w4.state.wipeOverlay?.staticProgress).toBeCloseTo(0.7, 3);
+    tl.syncState(w4.state, false);
+    const afterMaskIn = tl.tick(400);
+    expect(afterMaskIn.maskOverlay.alpha).toBe(0);
+    expect(afterMaskIn.fadeOverlay.alpha).toBeCloseTo(0.7, 3);
+    expect(afterMaskIn.wipeOverlay?.style).toBe('circleIn');
+    expect(afterMaskIn.wipeOverlay?.progress).toBeCloseTo(0.7, 3);
+
+    // 5. Advance to step 3 -> fadein black 0.1 clears fadeMove 0.7 back to 0!
+    const s2 = advanceExecution(parsed, w4.state, maleCtx, { skipWaits: true });
+    const s3 = advanceExecution(parsed, s2.state, maleCtx, { skipWaits: true });
+    expect(s3.state.fadeOverlay.alpha).toBe(0);
+    expect(s3.state.maskOverlay.alpha).toBe(0);
+    expect(s3.state.wipeOverlay).toBeNull();
+  });
 });
