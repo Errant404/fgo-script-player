@@ -1,4 +1,4 @@
-import { getMovieAssetUrl } from '../../services/atlasApi';
+import { getMarkImageUrl, getMovieAssetUrl } from '../../services/atlasApi';
 import type { ParsedScript, ScriptCommand, StageState } from '../types';
 import { parseNum, type CommandGroup } from './helpers';
 
@@ -255,13 +255,80 @@ export const flowCommandGroups: CommandGroup[] = [
     'questMessageOverwrite',
   ]),
 
+  {
+    names: ['s', 'speed'],
+    parse: (_cmd, params, _raw, lineNumber) => {
+      const arg = params[1];
+      return {
+        type: 'TEXT_SPEED',
+        lineNumber,
+        speed: !arg || arg === '-' ? null : parseNum(arg, 0),
+      };
+    },
+  },
+  {
+    names: ['messageSpeedForcedNormal'],
+    parse: (_cmd, params, _raw, lineNumber) => {
+      const v = (params[1] ?? '').toLowerCase();
+      return {
+        type: 'TEXT_SPEED',
+        lineNumber,
+        forcedNormal: v === 'on' || v === 'true' || v === '1',
+      };
+    },
+  },
+  {
+    names: ['messageChange'],
+    parse: (_cmd, params, _raw, lineNumber) => ({
+      type: 'UI_STYLE',
+      lineNumber,
+      messageStyle: (params[1] ?? 'normal').toLowerCase(),
+    }),
+  },
+  {
+    names: ['messageAlign'],
+    parse: (_cmd, params, _raw, lineNumber) => ({
+      type: 'UI_STYLE',
+      lineNumber,
+      messageAlign: params[1] ? params[1].toLowerCase() : null,
+    }),
+  },
+  {
+    names: ['selectionCentering'],
+    parse: (_cmd, params, _raw, lineNumber) => {
+      const v = (params[1] ?? 'true').toLowerCase();
+      return {
+        type: 'UI_STYLE',
+        lineNumber,
+        selectionCentering: v !== 'false' && v !== 'off' && v !== '0',
+      };
+    },
+  },
+  {
+    names: ['talkNameBack'],
+    parse: (_cmd, params, _raw, lineNumber, ctx) => ({
+      type: 'UI_STYLE',
+      lineNumber,
+      talkNameBackUrl: params[1] ? getMarkImageUrl(ctx.region, params[1]) : null,
+    }),
+  },
+  {
+    names: ['turnPageOn', 'turnPageOff'],
+    parse: (cmd, params, _raw, lineNumber) => ({
+      type: 'UI_STYLE',
+      lineNumber,
+      turnPage:
+        cmd === 'turnPageOff'
+          ? 'off'
+          : (params[1] ?? '').toLowerCase() === 'f'
+            ? 'forced'
+            : 'on',
+    }),
+  },
+
   // Unimplemented client text / UI / visual / animation systems
-  noopGroup(['s', 'speed', 'messageSpeedForcedNormal'], 'Typewriter text speed control not implemented'),
   noopGroup(['input'], 'Interactive player name input not implemented'),
-  noopGroup(['turnPageOn', 'turnPageOff'], 'Page-turn animation not implemented'),
-  noopGroup(['selectionCentering', 'talkNameBack'], 'Dialogue/choice UI style override not implemented'),
   noopGroup(['interruption'], 'Script interruption hook not implemented'),
-  noopGroup(['messageChange', 'messageAlign'], 'Message box style override not implemented'),
   noopGroup(['capture', 'captureRelease'], 'Screen capture buffer not implemented'),
   noopGroup(['spriteMaskSet', 'spriteMaskOff'], 'Sprite mask not implemented'),
   noopGroup(
@@ -322,6 +389,19 @@ export function executeFlowCommand(
     case 'MESSAGE_VISIBLE':
       state.messageVisible = cmd.visible;
       if (!cmd.visible) state.dialogue = null;
+      return { handled: true };
+    case 'TEXT_SPEED':
+      if (cmd.speed !== undefined) state.textSpeed = cmd.speed;
+      if (cmd.forcedNormal !== undefined) state.messageSpeedForcedNormal = cmd.forcedNormal;
+      return { handled: true };
+    case 'UI_STYLE':
+      if (cmd.messageStyle !== undefined) state.uiStyle.messageStyle = cmd.messageStyle;
+      if (cmd.messageAlign !== undefined) state.uiStyle.messageAlign = cmd.messageAlign;
+      if (cmd.selectionCentering !== undefined) {
+        state.uiStyle.selectionCentering = cmd.selectionCentering;
+      }
+      if (cmd.talkNameBackUrl !== undefined) state.uiStyle.talkNameBackUrl = cmd.talkNameBackUrl;
+      if (cmd.turnPage !== undefined) state.uiStyle.turnPage = cmd.turnPage;
       return { handled: true };
     case 'WAIT':
       if (cmd.kind === 'touch') {

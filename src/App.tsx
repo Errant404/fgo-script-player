@@ -45,7 +45,7 @@ import type {
   StageState,
 } from './engine/types';
 import { Stage } from './components/Stage';
-import { DialogueBox } from './components/DialogueBox';
+import { DialogueBox, type DialogueBoxHandle } from './components/DialogueBox';
 import {
   ChapterSelector,
   type ScriptSelection,
@@ -89,6 +89,8 @@ export function App() {
   const [forceLandscape, setForceLandscape] = useState(false);
   const [snapNonce, setSnapNonce] = useState(0);
   const [scriptSessionNonce, setScriptSessionNonce] = useState(0);
+  const [isDialogueTyping, setIsDialogueTyping] = useState(false);
+  const dialogueBoxRef = useRef<DialogueBoxHandle | null>(null);
 
   // Detect phone/mobile portrait and force landscape rotation
   useEffect(() => {
@@ -435,6 +437,9 @@ export function App() {
     if (stageState.movie) return;
     if (stageState.ended) return;
 
+    // First tap while typewriter is still revealing finishes the current line immediately
+    if (dialogueBoxRef.current?.completeTyping()) return;
+
     // If currently in a timed wait, skip the wait and advance immediately
     const wasWaiting = waitTimerRef.current !== null;
     runNextStep(parsedScript, stageState, selection, wasWaiting);
@@ -659,6 +664,7 @@ export function App() {
       stageState.ended ||
       stageState.choices ||
       stageState.movie ||
+      isDialogueTyping ||
       waitTimerRef.current !== null
     ) {
       return;
@@ -675,6 +681,7 @@ export function App() {
   }, [
     bufferingStep,
     handleAdvance,
+    isDialogueTyping,
     loadingScript,
     parsedScript,
     selection,
@@ -866,16 +873,21 @@ export function App() {
 
           {!uiHidden && parsedScript && !loadingScript && !scriptError && (
             <DialogueBox
+              ref={dialogueBoxRef}
               dialogue={stageState.dialogue}
               choices={stageState.choices}
               ended={stageState.ended}
               waitingTouch={stageState.waitingTouch}
               messageVisible={stageState.messageVisible}
               messageShake={stageState.messageShake}
+              uiStyle={stageState.uiStyle}
+              stepIndex={stageState.stepIndex}
+              snapNonce={snapNonce}
               ctx={execCtx}
               onAdvance={handleAdvance}
               onSelectChoice={handleSelectChoice}
               onReplayVoice={(url) => audioManager.playVoice(url)}
+              onTypingChange={setIsDialogueTyping}
               onNextScript={
                 selection?.playlist &&
                 playlistIndex !== -1 &&

@@ -419,7 +419,6 @@ step 2
       ['degraded', 'jingle'],
       ['unimplemented', 'wait:effect'],
       ['degraded', 'ifClear'],
-      ['unimplemented', 'speed'],
       ['unimplemented', 'input'],
       ['unimplemented', 'fowardEffect'],
       ['unimplemented', 'charaEffect'],
@@ -427,8 +426,6 @@ step 2
       ['degraded', 'charaSpecialEffect'],
       ['degraded', 'cameraFilter:summon'],
       ['unparsed', 'unknownBrandNewCmd'],
-      ['unimplemented', 'inline:twt'],
-      ['unimplemented', 'inline:s'],
     ]);
   });
 

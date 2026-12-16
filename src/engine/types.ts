@@ -18,6 +18,7 @@ export type DialogueNode =
   | (DialogueFormat & { type: 'hiddenName'; svtId: number; hiddenName: string; trueName: string })
   | (DialogueFormat & { type: 'image'; imageUrl: string; ruby?: string })
   | (DialogueFormat & { type: 'speed'; speed: number })
+  | (DialogueFormat & { type: 'pause'; durationSec: number })
   | (DialogueFormat & { type: 'gender'; male: DialogueNode[]; female: DialogueNode[] });
 
 export interface ScriptPosition {
@@ -297,6 +298,16 @@ export type ScriptCommandPayload =
   | { type: 'VOICE_STOP'; lineNumber: number; fileName?: string }
   | { type: 'SOUND_STOP_ALL'; lineNumber: number; fadeoutSec?: number }
   | { type: 'MESSAGE_VISIBLE'; lineNumber: number; visible: boolean }
+  | { type: 'TEXT_SPEED'; lineNumber: number; speed?: number | null; forcedNormal?: boolean }
+  | {
+      type: 'UI_STYLE';
+      lineNumber: number;
+      messageStyle?: string;
+      messageAlign?: string | null;
+      selectionCentering?: boolean;
+      talkNameBackUrl?: string | null;
+      turnPage?: 'on' | 'off' | 'forced';
+    }
   | {
       type: 'WAIT';
       lineNumber: number;
@@ -432,11 +443,21 @@ export interface CharacterSlotState {
   activeEffects: string[];
 }
 
+export interface DialogueUiStyle {
+  messageStyle: string;
+  messageAlign: string | null;
+  selectionCentering: boolean;
+  talkNameBackUrl: string | null;
+  turnPage: 'on' | 'off' | 'forced';
+}
+
 export interface ActiveDialogue {
   speaker?: ParsedSpeaker;
   nodes: DialogueNode[];
   voiceUrl?: string;
   lineNumber: number;
+  textSpeed?: number | null;
+  forcedNormal?: boolean;
 }
 
 export interface SubCameraState {
@@ -495,6 +516,9 @@ export interface StageState {
   pictureFrameUrl: string | null;
   activeEffects: string[];
   messageVisible: boolean;
+  textSpeed: number | null;
+  messageSpeedForcedNormal: boolean;
+  uiStyle: DialogueUiStyle;
   flags: Record<string, string>;
   choiceSelections: Record<number, number>;
   dialogue: ActiveDialogue | null;

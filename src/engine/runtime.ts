@@ -70,6 +70,15 @@ export function createInitialStageState(): StageState {
     pictureFrameUrl: null,
     activeEffects: [],
     messageVisible: true,
+    textSpeed: null,
+    messageSpeedForcedNormal: false,
+    uiStyle: {
+      messageStyle: 'normal',
+      messageAlign: null,
+      selectionCentering: false,
+      talkNameBackUrl: null,
+      turnPage: 'on',
+    },
     flags: {},
     choiceSelections: {},
     dialogue: null,
@@ -126,6 +135,8 @@ function applySingleCommand(
       nodes: cmd.nodes,
       voiceUrl,
       lineNumber: cmd.lineNumber,
+      textSpeed: state.textSpeed,
+      forcedNormal: state.messageSpeedForcedNormal,
     };
     return { stop: true };
   }
@@ -357,6 +368,7 @@ export function collectActiveStateAssets(
 
   add(state.backgroundUrl, 'image');
   add(state.pictureFrameUrl, 'image');
+  add(state.uiStyle.talkNameBackUrl, 'image');
   for (const sub of Object.values(state.subCameras)) {
     add(sub.maskUrl, 'image');
   }
@@ -437,6 +449,9 @@ export function collectLookaheadAssets(
         break;
       case 'PICTURE_FRAME':
         if (cmd.assetUrl) items.push({ url: cmd.assetUrl, kind: 'image' });
+        break;
+      case 'UI_STYLE':
+        if (cmd.talkNameBackUrl) items.push({ url: cmd.talkNameBackUrl, kind: 'image' });
         break;
       case 'SE':
       case 'VOICE':
