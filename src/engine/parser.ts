@@ -77,7 +77,6 @@ function splitFirst(str: string, sep: string): [string, string] {
 }
 
 const KNOWN_INLINE_IGNORES = new Set(['k', 'q', 'page', 'c', 'g', 't', 'l', 'clear']);
-const UNIMPLEMENTED_INLINE_WAITS = new Set(['wait', 'wt', 'twt']);
 
 function parseDialogueContent(
   raw: string,
@@ -174,21 +173,11 @@ function parseDialogueContent(
       }
 
       if (cmd === 's' || cmd === 'speed') {
+        const arg = params[1];
         subNodes.push({
           type: 'speed',
-          speed: params[1] === '-' ? -1 : parseNum(params[1], 1),
+          speed: !arg || arg === '-' ? -1 : parseNum(arg, -1),
           ...localFmt,
-        });
-        inlineCommandsOut.push({
-          type: 'NOOP',
-          lineNumber,
-          name: cmd,
-          args: params.slice(1),
-          gap: {
-            level: 'unimplemented',
-            name: `inline:${cmd}`,
-            reason: 'Typewriter text speed control not implemented',
-          },
         });
         continue;
       }
@@ -234,18 +223,19 @@ function parseDialogueContent(
         continue;
       }
 
-      if (UNIMPLEMENTED_INLINE_WAITS.has(cmd)) {
-        inlineCommandsOut.push({
-          type: 'NOOP',
-          lineNumber,
-          name: cmd,
-          args: params.slice(1),
-          gap: {
-            level: 'unimplemented',
-            name: `inline:${cmd}`,
-            reason: 'Mid-dialogue typewriter pause not implemented',
-          },
-        });
+      if (cmd === 'twt' || cmd === 'wt') {
+        const dur = parseNum(params[1]);
+        if (dur > 0) {
+          subNodes.push({ type: 'pause', durationSec: dur, ...localFmt });
+        }
+        continue;
+      }
+
+      if (cmd === 'wait' && params[1] === 'time') {
+        const dur = parseNum(params[2]);
+        if (dur > 0) {
+          subNodes.push({ type: 'pause', durationSec: dur, ...localFmt });
+        }
         continue;
       }
 
@@ -278,9 +268,9 @@ function parseSpeaker(line: string, ctx: ParseContext, lineNumber: number): Pars
   let spot: string[] | undefined;
   const spotIdx = name.indexOf('=spot');
   if (spotIdx !== -1) {
-    const spotRaw = name.slice(spotIdx + 5);
+    const spotRaw = name.slice(spotIdx + 5).trim();
     name = name.slice(0, spotIdx);
-    const cleaned = spotRaw.replace(/^\(/, '').replace(/\)$/, '');
+    const cleaned = spotRaw.replace(/^[\(\[]/, '').replace(/[\)\]]$/, '');
     spot = cleaned
       .split(',')
       .map((s) => s.trim())
@@ -374,13 +364,6 @@ export function parseScript(region: Region, scriptId: string, rawScript: string)
         voiceUrl: dialogueVoiceUrl,
         maleVoiceUrl: dialogueMaleVoiceUrl,
         femaleVoiceUrl: dialogueFemaleVoiceUrl,
-        gap: currentSpeaker?.spot?.length
-          ? {
-              level: 'unimplemented',
-              name: 'speaker:spot',
-              reason: 'Multi-character =spot(...) spotlight highlighting not implemented',
-            }
-          : undefined,
       });
     }
     resetDialogue();
@@ -573,6 +556,7 @@ export function parseScript(region: Region, scriptId: string, rawScript: string)
           head === '-' ||
           head === 's' ||
           head === 'speed' ||
+          head === 'twt' ||
           head === 'line' ||
           /^line\d/.test(head) ||
           head === '%1' ||

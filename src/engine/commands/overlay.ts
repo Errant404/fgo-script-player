@@ -1,5 +1,11 @@
 import type { ScriptCommand, StageState } from '../types';
-import { normalizeColor, parseColorWithAlpha, parseNum, type CommandGroup } from './helpers';
+import {
+  normalizeColor,
+  parseColorWithAlpha,
+  parseNum,
+  parsePosition,
+  type CommandGroup,
+} from './helpers';
 
 export const overlayCommandGroups: CommandGroup[] = [
   {
@@ -146,23 +152,46 @@ export const overlayCommandGroups: CommandGroup[] = [
   },
   {
     names: ['overlayFadein'],
-    parse: (_cmd, params, _raw, lineNumber) => ({
-      type: 'OVERLAY',
-      lineNumber,
-      color: normalizeColor(params[3] ?? 'black'),
-      alpha: parseNum(params[2]),
-      durationSec: parseNum(params[1]),
-    }),
+    parse: (_cmd, params, _raw, lineNumber) => {
+      // Slot form used across FGO scripts: [overlayFadein <code> <duration> [x,y]]
+      if (params[1] && /^[A-Za-z_][A-Za-z0-9_]*$/.test(params[1])) {
+        return {
+          type: 'CHARA_FADE_IN',
+          lineNumber,
+          code: params[1],
+          durationSec: parseNum(params[2]),
+          position: params[3] !== undefined ? parsePosition(params[3]) : undefined,
+          overlay: true,
+        };
+      }
+      return {
+        type: 'OVERLAY',
+        lineNumber,
+        color: normalizeColor(params[3] ?? 'black'),
+        alpha: parseNum(params[2]),
+        durationSec: parseNum(params[1]),
+      };
+    },
   },
   {
     names: ['overlayFadeout'],
-    parse: (_cmd, params, _raw, lineNumber) => ({
-      type: 'OVERLAY',
-      lineNumber,
-      color: '#000000',
-      alpha: 0,
-      durationSec: parseNum(params[1]),
-    }),
+    parse: (_cmd, params, _raw, lineNumber) => {
+      if (params[1] && /^[A-Za-z_][A-Za-z0-9_]*$/.test(params[1])) {
+        return {
+          type: 'CHARA_FADE_OUT',
+          lineNumber,
+          code: params[1],
+          durationSec: parseNum(params[2]),
+        };
+      }
+      return {
+        type: 'OVERLAY',
+        lineNumber,
+        color: '#000000',
+        alpha: 0,
+        durationSec: parseNum(params[1]),
+      };
+    },
   },
   {
     names: ['shake', 'shakeStop', 'messageShake', 'messageShakeStop'],

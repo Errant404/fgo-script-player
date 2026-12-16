@@ -367,20 +367,15 @@ export const charaCommandGroups: CommandGroup[] = [
   {
     names: ['charaFlip'],
     parse: (_cmd, params, _raw, lineNumber) => {
-      const dir = params[2] ?? '';
+      const dir = (params[2] ?? '').toUpperCase();
+      const flipX = dir === 'H' || dir === 'F' || dir === 'HV' || dir === 'VH' || dir === '1' || dir === 'TRUE';
+      const flipY = dir === 'V' || dir === 'F' || dir === 'HV' || dir === 'VH';
       return {
         type: 'CHARA_FLIP',
         lineNumber,
         code: params[1] ?? '',
-        flipX: dir === 'H' || dir === '1' || dir === 'true',
-        gap:
-          dir === 'V'
-            ? {
-                level: 'unimplemented',
-                name: 'charaFlip:V',
-                reason: 'Vertical character flip not implemented (only horizontal flip)',
-              }
-            : undefined,
+        flipX,
+        flipY,
       };
     },
   },
@@ -646,9 +641,12 @@ export function executeCharaCommand(
         depth: prev?.depth ?? 0,
         filter: 'normal',
         flipX: false,
+        flipY: false,
         rotation: 0,
         rotationX: 0,
         transitionSec: 0,
+        scaleTransitionSec: 0,
+        rotationTransitionSec: 0,
         opacityTransitionSec: 0,
         shake: null,
         activeEffects: [],
@@ -685,9 +683,12 @@ export function executeCharaCommand(
         depth: 0,
         filter: 'normal',
         flipX: false,
+        flipY: false,
         rotation: 0,
         rotationX: 0,
         transitionSec: 0,
+        scaleTransitionSec: 0,
+        rotationTransitionSec: 0,
         opacityTransitionSec: 0,
         shake: null,
         activeEffects: [],
@@ -712,9 +713,12 @@ export function executeCharaCommand(
         depth: EQUIP_DEFAULT_DEPTH,
         filter: 'normal',
         flipX: false,
+        flipY: false,
         rotation: 0,
         rotationX: 0,
         transitionSec: 0,
+        scaleTransitionSec: 0,
+        rotationTransitionSec: 0,
         opacityTransitionSec: 0,
         shake: null,
         activeEffects: [],
@@ -764,6 +768,9 @@ export function executeCharaCommand(
       slot.visible = true;
       slot.alpha = 1;
       slot.opacityTransitionSec = cmd.durationSec;
+      if (cmd.overlay) {
+        slot.isOverlay = true;
+      }
       if (cmd.position) {
         slot.x = applyFsOffset(cmd.position.x, cmd.fsOffset);
         slot.y = cmd.position.y;
@@ -867,8 +874,8 @@ export function executeCharaCommand(
     case 'CHARA_SCALE': {
       const slot = getOrCreateSlot(state.characters, cmd.code);
       slot.scale = cmd.scale;
-      if (cmd.durationSec !== undefined) slot.transitionSec = cmd.durationSec;
-      slot.moveEasing = cmd.easing;
+      slot.scaleTransitionSec = cmd.durationSec ?? 0;
+      slot.scaleEasing = cmd.easing;
       return true;
     }
 
@@ -881,6 +888,9 @@ export function executeCharaCommand(
     case 'CHARA_FLIP': {
       const slot = getOrCreateSlot(state.characters, cmd.code);
       slot.flipX = cmd.flipX;
+      if (cmd.flipY !== undefined) {
+        slot.flipY = cmd.flipY;
+      }
       return true;
     }
 
@@ -896,7 +906,7 @@ export function executeCharaCommand(
         slot.rotation = cmd.relative ? (slot.rotation + cmd.angle) % 360 : cmd.angle;
         slot.rotationPivot = cmd.pivot ?? 'slot';
       }
-      slot.transitionSec = cmd.durationSec;
+      slot.rotationTransitionSec = cmd.durationSec;
       return true;
     }
 
@@ -955,9 +965,12 @@ export function executeCharaCommand(
           depth: COMM_CHARA_DEPTH,
           filter: 'normal',
           flipX: false,
+          flipY: false,
           rotation: 0,
           rotationX: 0,
           transitionSec: COMM_CHARA_TRANSITION_SEC,
+          scaleTransitionSec: 0,
+          rotationTransitionSec: 0,
           opacityTransitionSec: COMM_CHARA_TRANSITION_SEC,
           shake: null,
           activeEffects: ['communication'],
@@ -979,17 +992,20 @@ export function executeCharaCommand(
     case 'CHARA_SPECIAL_EFFECT': {
       const slot = getOrCreateSlot(state.characters, cmd.code);
       const eff = cmd.effect.toLowerCase();
-      if (eff.includes('disappear') || eff.includes('erasure')) {
-        if (!eff.includes('reverse')) {
+      if (eff.includes('disappear') || eff.includes('erasure') || eff.includes('wipe')) {
+        if (!eff.includes('reverse') && !eff.endsWith('re')) {
           slot.visible = false;
           slot.alpha = 0;
+          slot.opacityTransitionSec = cmd.durationSec;
         } else {
           slot.visible = true;
           slot.alpha = 1;
+          slot.opacityTransitionSec = cmd.durationSec;
         }
       } else if (eff.includes('appear')) {
         slot.visible = true;
         slot.alpha = 1;
+        slot.opacityTransitionSec = cmd.durationSec;
       }
       slot.specialEffect = {
         name: cmd.effect,

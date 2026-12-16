@@ -18,6 +18,7 @@ export type DialogueNode =
   | (DialogueFormat & { type: 'hiddenName'; svtId: number; hiddenName: string; trueName: string })
   | (DialogueFormat & { type: 'image'; imageUrl: string; ruby?: string })
   | (DialogueFormat & { type: 'speed'; speed: number })
+  | (DialogueFormat & { type: 'pause'; durationSec: number })
   | (DialogueFormat & { type: 'gender'; male: DialogueNode[]; female: DialogueNode[] });
 
 export interface ScriptPosition {
@@ -129,6 +130,7 @@ export type ScriptCommandPayload =
       durationSec: number;
       position?: ScriptPosition;
       fsOffset?: 'left' | 'right';
+      overlay?: boolean;
     }
   | { type: 'CHARA_FADE_OUT'; lineNumber: number; code: string; durationSec: number; cutStyle?: string }
   | { type: 'CHARA_FADE_TIME'; lineNumber: number; code: string; durationSec: number; alpha: number }
@@ -184,7 +186,7 @@ export type ScriptCommandPayload =
     }
   | { type: 'CHARA_SCALE'; lineNumber: number; code: string; scale: number; durationSec?: number; easing?: string }
   | { type: 'CHARA_DEPTH'; lineNumber: number; code: string; depth: number }
-  | { type: 'CHARA_FLIP'; lineNumber: number; code: string; flipX: boolean }
+  | { type: 'CHARA_FLIP'; lineNumber: number; code: string; flipX: boolean; flipY?: boolean }
   | {
       type: 'CHARA_ROLL';
       lineNumber: number;
@@ -278,10 +280,13 @@ export type ScriptCommandPayload =
       fsOffset?: 'left' | 'right';
       durationSec?: number;
       scale?: number;
+      stretchX?: number;
+      stretchY?: number;
       depth?: number;
       blurAmount?: number;
       easing?: string;
     }
+  | { type: 'BACK_CAMERA_COLOR'; lineNumber: number; color: string }
   | { type: 'PICTURE_FRAME'; lineNumber: number; assetUrl?: string }
   | { type: 'EFFECT'; lineNumber: number; effect: string; stop?: boolean; destroy?: boolean }
   | { type: 'BGM'; lineNumber: number; fileName: string; assetUrl: string; volume?: number; fadeinSec?: number }
@@ -294,10 +299,20 @@ export type ScriptCommandPayload =
   | { type: 'VOICE_STOP'; lineNumber: number; fileName?: string }
   | { type: 'SOUND_STOP_ALL'; lineNumber: number; fadeoutSec?: number }
   | { type: 'MESSAGE_VISIBLE'; lineNumber: number; visible: boolean }
+  | { type: 'TEXT_SPEED'; lineNumber: number; speed?: number | null; forcedNormal?: boolean }
+  | {
+      type: 'UI_STYLE';
+      lineNumber: number;
+      messageStyle?: string;
+      messageAlign?: string | null;
+      selectionCentering?: boolean;
+      talkNameBackUrl?: string | null;
+      turnPage?: 'on' | 'off' | 'forced';
+    }
   | {
       type: 'WAIT';
       lineNumber: number;
-      kind: 'time' | 'touch' | 'fade' | 'channel' | 'other';
+      kind: 'time' | 'touch' | 'fade' | 'channel' | 'voice' | 'se' | 'other';
       durationSec: number;
       channel?: string;
       targetCode?: string;
@@ -392,12 +407,17 @@ export interface CharacterSlotState {
   filter: 'normal' | 'silhouette' | string;
   filterColor?: string;
   flipX: boolean;
+  flipY: boolean;
   rotation: number;
   rotationX: number;
   rotationPivot?: 'slot' | 'center';
   transitionSec: number;
   moveEasing?: string;
+  scaleTransitionSec: number;
+  scaleEasing?: string;
+  rotationTransitionSec: number;
   opacityTransitionSec: number;
+  isOverlay?: boolean;
   shake: ShakeState | null;
   moveReturn?: { dx: number; dy: number; durationSec: number; easing?: string; nonce: number };
   loopMove?: {
@@ -428,11 +448,21 @@ export interface CharacterSlotState {
   activeEffects: string[];
 }
 
+export interface DialogueUiStyle {
+  messageStyle: string;
+  messageAlign: string | null;
+  selectionCentering: boolean;
+  talkNameBackUrl: string | null;
+  turnPage: 'on' | 'off' | 'forced';
+}
+
 export interface ActiveDialogue {
   speaker?: ParsedSpeaker;
   nodes: DialogueNode[];
   voiceUrl?: string;
   lineNumber: number;
+  textSpeed?: number | null;
+  forcedNormal?: boolean;
 }
 
 export interface SubCameraState {
@@ -443,6 +473,8 @@ export interface SubCameraState {
   x: number;
   y: number;
   scale: number;
+  stretchX: number;
+  stretchY: number;
   depth: number;
   transitionSec: number;
   moveEasing?: string;
@@ -483,11 +515,15 @@ export interface StageState {
   camera: { x: number; y: number; scale: number; rotation: number; durationSec: number; easing?: string };
   subCameras: Record<string, SubCameraState>;
   cameraFilter: string;
+  backCameraColor: string;
   blurAmount: number;
   blurTransitionSec: number;
   pictureFrameUrl: string | null;
   activeEffects: string[];
   messageVisible: boolean;
+  textSpeed: number | null;
+  messageSpeedForcedNormal: boolean;
+  uiStyle: DialogueUiStyle;
   flags: Record<string, string>;
   choiceSelections: Record<number, number>;
   dialogue: ActiveDialogue | null;

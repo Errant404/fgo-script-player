@@ -1,4 +1,4 @@
-import { getMovieAssetUrl } from '../../services/atlasApi';
+import { getMarkImageUrl, getMovieAssetUrl } from '../../services/atlasApi';
 import type { ParsedScript, ScriptCommand, StageState } from '../types';
 import { parseNum, type CommandGroup } from './helpers';
 
@@ -20,11 +20,34 @@ const SUPPORTED_WAIT_CHANNELS = new Set([
   'wipe',
   'mask',
   'camera',
+  'cameraMove',
+  'cameraHome',
+  'cameraRoll',
+  'blur',
+  'subCamera',
+  'subCameraMove',
+  'subCameraHome',
+  'subCameraRoll',
+  'subCameraRollMove',
+  'subRender',
+  'subRenderMove',
+  'subRenderFade',
+  'subBlur',
+  'subStretch',
+  'subStretchout',
   'charaMove',
+  'charaMoveReturn',
+  'charaScale',
+  'charaRoll',
+  'charaRollMove',
+  'charaShake',
   'charaCrossFade',
   'charaChange',
   'charaFade',
   'charaCut',
+  'charaSpecialEffect',
+  'communicationChara',
+  'shake',
   'scene',
   'flash',
 ]);
@@ -35,6 +58,11 @@ function computeChannelWaitSec(state: StageState, channel: string, targetCode?: 
       ? [state.characters[targetCode]]
       : []
     : Object.values(state.characters);
+  const subs = targetCode
+    ? state.subCameras[targetCode]
+      ? [state.subCameras[targetCode]]
+      : []
+    : Object.values(state.subCameras);
 
   switch (channel) {
     case 'fade':
@@ -43,7 +71,27 @@ function computeChannelWaitSec(state: StageState, channel: string, targetCode?: 
     case 'mask':
       return state.wipeOverlay?.durationSec ?? state.fadeOverlay.durationSec;
     case 'camera':
+    case 'cameraMove':
+    case 'cameraHome':
+    case 'cameraRoll':
       return state.camera.durationSec;
+    case 'blur':
+      return state.blurTransitionSec;
+    case 'subCamera':
+    case 'subCameraMove':
+    case 'subCameraHome':
+    case 'subCameraRoll':
+    case 'subCameraRollMove':
+      return subs.reduce((max, s) => Math.max(max, s.cameraDurationSec), 0);
+    case 'subRender':
+    case 'subRenderMove':
+    case 'subStretch':
+    case 'subStretchout':
+      return subs.reduce((max, s) => Math.max(max, s.transitionSec), 0);
+    case 'subRenderFade':
+      return subs.reduce((max, s) => Math.max(max, s.opacityTransitionSec), 0);
+    case 'subBlur':
+      return subs.reduce((max, s) => Math.max(max, s.blurTransitionSec), 0);
     case 'scene':
       return state.backgroundCrossFadeSec;
     case 'flash':
@@ -51,11 +99,21 @@ function computeChannelWaitSec(state: StageState, channel: string, targetCode?: 
       if (state.flash.mode === 'once') return state.flash.inSec + state.flash.outSec;
       if (state.flash.mode === 'out') return state.flash.outSec;
       return 0;
+    case 'shake':
+      return state.stageShake?.durationSec ?? 0;
     case 'charaMove':
+    case 'charaMoveReturn':
       return slots.reduce((max, s) => {
         const d = s.moveReturn ? s.moveReturn.durationSec : s.transitionSec;
         return Math.max(max, d);
       }, 0);
+    case 'charaScale':
+      return slots.reduce((max, s) => Math.max(max, s.scaleTransitionSec), 0);
+    case 'charaRoll':
+    case 'charaRollMove':
+      return slots.reduce((max, s) => Math.max(max, s.rotationTransitionSec), 0);
+    case 'charaShake':
+      return slots.reduce((max, s) => Math.max(max, s.shake?.durationSec ?? 0), 0);
     case 'charaCrossFade':
     case 'charaChange':
       return slots.reduce((max, s) => Math.max(max, s.crossFadeSec), 0);
@@ -63,6 +121,10 @@ function computeChannelWaitSec(state: StageState, channel: string, targetCode?: 
       return slots.reduce((max, s) => Math.max(max, s.opacityTransitionSec), 0);
     case 'charaCut':
       return slots.reduce((max, s) => Math.max(max, s.cutin?.durationSec ?? 0), 0);
+    case 'charaSpecialEffect':
+      return slots.reduce((max, s) => Math.max(max, s.specialEffect?.durationSec ?? 0), 0);
+    case 'communicationChara':
+      return state.characters['_COMM']?.transitionSec ?? 0;
     default:
       return 0;
   }
@@ -103,6 +165,19 @@ export const flowCommandGroups: CommandGroup[] = [
       }
       if (waitKind === 'time') {
         return { type: 'WAIT', lineNumber, kind: 'time', durationSec: parseNum(params[2]) };
+      }
+      if (waitKind === 'voice' || waitKind === 'tVoice' || waitKind === 'voiceCancel') {
+        return { type: 'WAIT', lineNumber, kind: 'voice', channel: waitKind, durationSec: 0 };
+      }
+      if (waitKind === 'se') {
+        return {
+          type: 'WAIT',
+          lineNumber,
+          kind: 'se',
+          channel: waitKind,
+          targetCode: params[2],
+          durationSec: 0,
+        };
       }
       if (waitKind === 'fade' || waitKind === 'wipe' || waitKind === 'mask') {
         return { type: 'WAIT', lineNumber, kind: 'fade', channel: waitKind, durationSec: 0 };
@@ -255,14 +330,80 @@ export const flowCommandGroups: CommandGroup[] = [
     'questMessageOverwrite',
   ]),
 
+  {
+    names: ['s', 'speed'],
+    parse: (_cmd, params, _raw, lineNumber) => {
+      const arg = params[1];
+      return {
+        type: 'TEXT_SPEED',
+        lineNumber,
+        speed: !arg || arg === '-' ? null : parseNum(arg, 0),
+      };
+    },
+  },
+  {
+    names: ['messageSpeedForcedNormal'],
+    parse: (_cmd, params, _raw, lineNumber) => {
+      const v = (params[1] ?? '').toLowerCase();
+      return {
+        type: 'TEXT_SPEED',
+        lineNumber,
+        forcedNormal: v === 'on' || v === 'true' || v === '1',
+      };
+    },
+  },
+  {
+    names: ['messageChange'],
+    parse: (_cmd, params, _raw, lineNumber) => ({
+      type: 'UI_STYLE',
+      lineNumber,
+      messageStyle: (params[1] ?? 'normal').toLowerCase(),
+    }),
+  },
+  {
+    names: ['messageAlign'],
+    parse: (_cmd, params, _raw, lineNumber) => ({
+      type: 'UI_STYLE',
+      lineNumber,
+      messageAlign: params[1] ? params[1].toLowerCase() : null,
+    }),
+  },
+  {
+    names: ['selectionCentering'],
+    parse: (_cmd, params, _raw, lineNumber) => {
+      const v = (params[1] ?? 'true').toLowerCase();
+      return {
+        type: 'UI_STYLE',
+        lineNumber,
+        selectionCentering: v !== 'false' && v !== 'off' && v !== '0',
+      };
+    },
+  },
+  {
+    names: ['talkNameBack'],
+    parse: (_cmd, params, _raw, lineNumber, ctx) => ({
+      type: 'UI_STYLE',
+      lineNumber,
+      talkNameBackUrl: params[1] ? getMarkImageUrl(ctx.region, params[1]) : null,
+    }),
+  },
+  {
+    names: ['turnPageOn', 'turnPageOff'],
+    parse: (cmd, params, _raw, lineNumber) => ({
+      type: 'UI_STYLE',
+      lineNumber,
+      turnPage:
+        cmd === 'turnPageOff'
+          ? 'off'
+          : (params[1] ?? '').toLowerCase() === 'f'
+            ? 'forced'
+            : 'on',
+    }),
+  },
+
   // Unimplemented client text / UI / visual / animation systems
-  noopGroup(['s', 'speed', 'messageSpeedForcedNormal'], 'Typewriter text speed control not implemented'),
   noopGroup(['input'], 'Interactive player name input not implemented'),
-  noopGroup(['turnPageOn', 'turnPageOff'], 'Page-turn animation not implemented'),
-  noopGroup(['selectionCentering', 'talkNameBack'], 'Dialogue/choice UI style override not implemented'),
   noopGroup(['interruption'], 'Script interruption hook not implemented'),
-  noopGroup(['backCameraColor'], 'Background camera clear color not implemented'),
-  noopGroup(['messageChange', 'messageAlign'], 'Message box style override not implemented'),
   noopGroup(['capture', 'captureRelease'], 'Screen capture buffer not implemented'),
   noopGroup(['spriteMaskSet', 'spriteMaskOff'], 'Sprite mask not implemented'),
   noopGroup(
@@ -318,11 +459,31 @@ export function executeFlowCommand(
   state: StageState,
   script: ParsedScript,
   masterGender: 'male' | 'female'
-): { handled: boolean; jumpPc?: number; waitMs?: number; stop?: boolean } {
+): {
+  handled: boolean;
+  jumpPc?: number;
+  waitMs?: number;
+  waitVoice?: boolean;
+  waitSe?: string;
+  stop?: boolean;
+} {
   switch (cmd.type) {
     case 'MESSAGE_VISIBLE':
       state.messageVisible = cmd.visible;
       if (!cmd.visible) state.dialogue = null;
+      return { handled: true };
+    case 'TEXT_SPEED':
+      if (cmd.speed !== undefined) state.textSpeed = cmd.speed;
+      if (cmd.forcedNormal !== undefined) state.messageSpeedForcedNormal = cmd.forcedNormal;
+      return { handled: true };
+    case 'UI_STYLE':
+      if (cmd.messageStyle !== undefined) state.uiStyle.messageStyle = cmd.messageStyle;
+      if (cmd.messageAlign !== undefined) state.uiStyle.messageAlign = cmd.messageAlign;
+      if (cmd.selectionCentering !== undefined) {
+        state.uiStyle.selectionCentering = cmd.selectionCentering;
+      }
+      if (cmd.talkNameBackUrl !== undefined) state.uiStyle.talkNameBackUrl = cmd.talkNameBackUrl;
+      if (cmd.turnPage !== undefined) state.uiStyle.turnPage = cmd.turnPage;
       return { handled: true };
     case 'WAIT':
       if (cmd.kind === 'touch') {
@@ -338,6 +499,12 @@ export function executeFlowCommand(
       if (cmd.kind === 'time') {
         const ms = Math.max(0, Math.round(cmd.durationSec * 1000));
         if (ms > 0) return { handled: true, waitMs: ms };
+      }
+      if (cmd.kind === 'voice') {
+        return { handled: true, waitVoice: true };
+      }
+      if (cmd.kind === 'se') {
+        return { handled: true, waitSe: cmd.targetCode ?? '' };
       }
       return { handled: true };
     case 'CRI_MOVIE':

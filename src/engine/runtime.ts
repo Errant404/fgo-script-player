@@ -37,6 +37,10 @@ export interface StepResult {
   audioEffects: AudioSideEffect[];
   /** Non-zero if engine paused at a timed wait (wt / fade) before next step */
   waitMs: number;
+  /** True if engine paused at [wait voice] / [wait tVoice] until active voice ends */
+  waitVoice?: boolean;
+  /** Defined ('' for any SE, or specific key) if engine paused at [wait se] */
+  waitSe?: string;
   /** True if engine stopped at an interactive point (dialogue, choices, touch wait, movie, end) */
   interactiveStop: boolean;
 }
@@ -63,12 +67,22 @@ export function createInitialStageState(): StageState {
     messageShake: null,
     camera: { x: 0, y: 0, scale: 1, rotation: 0, durationSec: 0 },
     cameraFilter: 'normal',
+    backCameraColor: '#000000',
     blurAmount: 0,
     blurTransitionSec: 0,
     subCameras: {},
     pictureFrameUrl: null,
     activeEffects: [],
     messageVisible: true,
+    textSpeed: null,
+    messageSpeedForcedNormal: false,
+    uiStyle: {
+      messageStyle: 'normal',
+      messageAlign: null,
+      selectionCentering: false,
+      talkNameBackUrl: null,
+      turnPage: 'on',
+    },
     flags: {},
     choiceSelections: {},
     dialogue: null,
@@ -88,14 +102,16 @@ function applySingleCommand(
   script: ParsedScript,
   ctx: ExecutionContext,
   audioEffects: AudioSideEffect[]
-): { jumpPc?: number; waitMs?: number; stop?: boolean } {
+): { jumpPc?: number; waitMs?: number; waitVoice?: boolean; waitSe?: string; stop?: boolean } {
   if (cmd.type === 'DIALOGUE') {
     state.messageVisible = true;
     state.waitingTouch = false;
     state.movie = null;
     state.choices = null;
 
-    if (cmd.speaker?.speakerCode) {
+    if (cmd.speaker?.spot?.length) {
+      state.talkingCode = cmd.speaker.spot.join(',');
+    } else if (cmd.speaker?.speakerCode) {
       state.talkingCode = cmd.speaker.speakerCode;
     } else if (cmd.speaker?.rawName) {
       const matched = Object.values(state.characters).find(
@@ -123,6 +139,8 @@ function applySingleCommand(
       nodes: cmd.nodes,
       voiceUrl,
       lineNumber: cmd.lineNumber,
+      textSpeed: state.textSpeed,
+      forcedNormal: state.messageSpeedForcedNormal,
     };
     return { stop: true };
   }
@@ -131,6 +149,8 @@ function applySingleCommand(
   return {
     jumpPc: outcome.jumpPc,
     waitMs: outcome.waitMs,
+    waitVoice: outcome.waitVoice,
+    waitSe: outcome.waitSe,
     stop: outcome.stop,
   };
 }
@@ -208,6 +228,17 @@ export function advanceExecution(
         state,
         audioEffects,
         waitMs: outcome.waitMs,
+        interactiveStop: false,
+      };
+    }
+
+    if ((outcome.waitVoice || outcome.waitSe !== undefined) && !options?.skipWaits) {
+      return {
+        state,
+        audioEffects,
+        waitMs: 0,
+        waitVoice: outcome.waitVoice,
+        waitSe: outcome.waitSe,
         interactiveStop: false,
       };
     }
@@ -354,6 +385,7 @@ export function collectActiveStateAssets(
 
   add(state.backgroundUrl, 'image');
   add(state.pictureFrameUrl, 'image');
+  add(state.uiStyle.talkNameBackUrl, 'image');
   for (const sub of Object.values(state.subCameras)) {
     add(sub.maskUrl, 'image');
   }
@@ -434,6 +466,9 @@ export function collectLookaheadAssets(
         break;
       case 'PICTURE_FRAME':
         if (cmd.assetUrl) items.push({ url: cmd.assetUrl, kind: 'image' });
+        break;
+      case 'UI_STYLE':
+        if (cmd.talkNameBackUrl) items.push({ url: cmd.talkNameBackUrl, kind: 'image' });
         break;
       case 'SE':
       case 'VOICE':

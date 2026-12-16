@@ -9,9 +9,13 @@ class AudioManager {
   private standbyBgmUrl: string | null = null;
   private voiceAudio: HTMLAudioElement | null = null;
   private voiceToken = 0;
+  private voiceActive = false;
+  private voiceEndWaiters = new Set<() => void>();
   private activeSe = new Map<string, Set<HTMLAudioElement>>();
   private seScales = new Map<string, number>();
   private seGeneration = 0;
+  private pendingSeCounts = new Map<string, number>();
+  private seEndWaiters = new Set<{ key?: string; resolve: () => void }>();
   private muted = false;
   private bgmVolume = 0.45;
   private seVolume = 0.7;
@@ -214,8 +218,57 @@ class AudioManager {
     this.currentBgmUrl = null;
   }
 
-  private startSeElement(key: string, src: string, loop: boolean, gen: number) {
-    if (gen !== this.seGeneration) return;
+  private resolveVoiceWaiters() {
+    this.voiceActive = false;
+    if (this.voiceEndWaiters.size === 0) return;
+    const list = Array.from(this.voiceEndWaiters);
+    this.voiceEndWaiters.clear();
+    for (const fn of list) fn();
+  }
+
+  private hasActiveFiniteSe(key?: string): boolean {
+    if (key) {
+      if ((this.pendingSeCounts.get(key) ?? 0) > 0) return true;
+      const set = this.activeSe.get(key);
+      if (!set) return false;
+      for (const se of set) {
+        if (!se.loop && !se.ended && !se.error) return true;
+      }
+      return false;
+    }
+    for (const count of this.pendingSeCounts.values()) {
+      if (count > 0) return true;
+    }
+    for (const set of this.activeSe.values()) {
+      for (const se of set) {
+        if (!se.loop && !se.ended && !se.error) return true;
+      }
+    }
+    return false;
+  }
+
+  private checkSeWaiters() {
+    if (this.seEndWaiters.size === 0) return;
+    for (const waiter of Array.from(this.seEndWaiters)) {
+      if (!this.hasActiveFiniteSe(waiter.key)) {
+        this.seEndWaiters.delete(waiter);
+        waiter.resolve();
+      }
+    }
+  }
+
+  private decPendingSe(key: string) {
+    const next = (this.pendingSeCounts.get(key) ?? 0) - 1;
+    if (next <= 0) this.pendingSeCounts.delete(key);
+    else this.pendingSeCounts.set(key, next);
+  }
+
+  private startSeElement(key: string, src: string, loop: boolean, gen: number, trackedPending: boolean) {
+    if (trackedPending) this.decPendingSe(key);
+    if (gen !== this.seGeneration) {
+      this.checkSeWaiters();
+      return;
+    }
     const audio = new Audio(src);
     audio.loop = loop;
     audio.muted = this.muted;
@@ -227,32 +280,49 @@ class AudioManager {
       this.activeSe.set(key, set);
     }
     set.add(audio);
-    audio.onended = () => {
+    const cleanup = () => {
       const current = this.activeSe.get(key);
       if (current) {
         current.delete(audio);
         if (current.size === 0) this.activeSe.delete(key);
       }
+      this.checkSeWaiters();
     };
-    audio.play().catch(() => {});
+    audio.addEventListener('ended', cleanup, { once: true });
+    audio.addEventListener('error', cleanup, { once: true });
+    audio.addEventListener('abort', cleanup, { once: true });
+    audio.play().catch(cleanup);
   }
 
   playSe(key: string, url: string, loop = false) {
     const gen = this.seGeneration;
     const syncUrl = resourceCache.getAssetUrl(url);
     if (syncUrl !== url) {
-      this.startSeElement(key, syncUrl, loop, gen);
+      this.startSeElement(key, syncUrl, loop, gen, false);
       return;
+    }
+    if (!loop) {
+      this.pendingSeCounts.set(key, (this.pendingSeCounts.get(key) ?? 0) + 1);
     }
     resourceCache
       .resolveAssetUrl(url)
-      .then((blobUrl) => this.startSeElement(key, blobUrl, loop, gen))
-      .catch(() => this.startSeElement(key, url, loop, gen));
+      .then((blobUrl) => this.startSeElement(key, blobUrl, loop, gen, !loop))
+      .catch(() => this.startSeElement(key, url, loop, gen, !loop));
+  }
+
+  waitForSeEnd(key?: string): Promise<void> {
+    if (typeof Audio === 'undefined' || !this.hasActiveFiniteSe(key)) {
+      return Promise.resolve();
+    }
+    return new Promise<void>((resolve) => {
+      this.seEndWaiters.add({ key, resolve });
+    });
   }
 
   stopSe(key?: string) {
     if (!key) {
       this.seGeneration++;
+      this.pendingSeCounts.clear();
       for (const set of this.activeSe.values()) {
         for (const se of set) {
           se.pause();
@@ -261,9 +331,11 @@ class AudioManager {
       }
       this.activeSe.clear();
       this.seScales.clear();
+      this.checkSeWaiters();
       return;
     }
     this.seScales.delete(key);
+    this.pendingSeCounts.delete(key);
     const set = this.activeSe.get(key);
     if (set) {
       for (const se of set) {
@@ -272,6 +344,7 @@ class AudioManager {
       }
       this.activeSe.delete(key);
     }
+    this.checkSeWaiters();
   }
 
   private startVoiceElement(src: string, token: number) {
@@ -279,13 +352,22 @@ class AudioManager {
     const audio = new Audio(src);
     audio.muted = this.muted;
     audio.volume = this.voiceVolume;
-    audio.play().catch(() => {});
+    const finish = () => {
+      if (token === this.voiceToken) {
+        this.resolveVoiceWaiters();
+      }
+    };
+    audio.addEventListener('ended', finish, { once: true });
+    audio.addEventListener('error', finish, { once: true });
+    audio.addEventListener('abort', finish, { once: true });
     this.voiceAudio = audio;
+    audio.play().catch(finish);
   }
 
   playVoice(url: string) {
     this.stopVoice();
     const token = ++this.voiceToken;
+    this.voiceActive = true;
     const syncUrl = resourceCache.getAssetUrl(url);
     if (syncUrl !== url) {
       this.startVoiceElement(syncUrl, token);
@@ -297,6 +379,20 @@ class AudioManager {
       .catch(() => this.startVoiceElement(url, token));
   }
 
+  waitForVoiceEnd(): Promise<void> {
+    if (
+      typeof Audio === 'undefined' ||
+      !this.voiceActive ||
+      this.voiceAudio?.ended ||
+      this.voiceAudio?.error
+    ) {
+      return Promise.resolve();
+    }
+    return new Promise<void>((resolve) => {
+      this.voiceEndWaiters.add(resolve);
+    });
+  }
+
   stopVoice() {
     this.voiceToken++;
     if (this.voiceAudio) {
@@ -304,6 +400,7 @@ class AudioManager {
       this.voiceAudio.src = '';
       this.voiceAudio = null;
     }
+    this.resolveVoiceWaiters();
   }
 
   stopAll() {

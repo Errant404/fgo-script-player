@@ -267,6 +267,7 @@ export class PixiStageRenderer {
   private currBgSprite = new Sprite();
   private mainSlotsContainer = new Container();
   private subCamerasContainer = new Container();
+  private overlaySlotsContainer = new Container();
   private pictureFrameSprite = new Sprite();
   private sepiaOverlay = new Sprite(Texture.WHITE);
   private tintOverlay = new Sprite(Texture.WHITE);
@@ -280,15 +281,18 @@ export class PixiStageRenderer {
   private mainCameraFilterName = 'normal';
   private mainCameraNamedFilter: Filter | null = null;
   private aberrationFilter: Filter | null = null;
+  private lastBackCameraColor = 0x000000;
 
   // Dynamic visual pools
   private mainSlots = new Map<string, SlotDisplayNode>();
+  private overlaySlots = new Map<string, SlotDisplayNode>();
   private subCameras = new Map<string, SubCameraDisplayNode>();
 
   constructor() {
     this.app = new Application();
     this.mainSlotsContainer.sortableChildren = true;
     this.subCamerasContainer.sortableChildren = true;
+    this.overlaySlotsContainer.sortableChildren = true;
 
     this.prevBgSprite.anchor.set(0.5, 0.5);
     this.currBgSprite.anchor.set(0.5, 0.5);
@@ -307,6 +311,7 @@ export class PixiStageRenderer {
     this.rootContainer.addChild(
       this.mainCameraContainer,
       this.subCamerasContainer,
+      this.overlaySlotsContainer,
       this.pictureFrameSprite,
       this.sepiaOverlay,
       this.tintOverlay,
@@ -369,6 +374,12 @@ export class PixiStageRenderer {
     this.ensureSize(frame.fullScreen);
     const stageW = this.logicalWidth;
 
+    const bgColorInt = parseHexColorInt(frame.backCameraColor);
+    if (bgColorInt !== this.lastBackCameraColor) {
+      this.lastBackCameraColor = bgColorInt;
+      this.app.renderer.background.color = bgColorInt;
+    }
+
     // 1 & 2. Main camera transform + stage shake (keep full-screen overlays anchored to viewport
     // so [shake] + [fadeout white] never shifts overlays off the stage edge to reveal black bars)
     const shakeX = frame.stageShakeOffset.x;
@@ -381,6 +392,7 @@ export class PixiStageRenderer {
     this.mainCameraContainer.scale.set(frame.camera.scale);
     this.mainCameraContainer.rotation = (frame.camera.rotation * Math.PI) / 180;
     this.subCamerasContainer.position.set(shakeX, shakeY);
+    this.overlaySlotsContainer.position.set(shakeX, shakeY);
 
     // 3. Main camera filters (gray / inversion / darkred / aberration / sepia + blur)
     this.updateMainCameraFilters(frame.cameraFilter, frame.blurAmount);
@@ -394,8 +406,9 @@ export class PixiStageRenderer {
       frame.prevBackgroundUrl ? frame.backgroundCrossFadeProgress : 1
     );
 
-    // 5. Partition slots into main stage vs sub-cameras
+    // 5. Partition slots into main stage, overlay layer, and sub-cameras
     const mainSlotList: AnimatedSlotFrame[] = [];
+    const overlaySlotList: AnimatedSlotFrame[] = [];
     const subSlotGroups = new Map<string, AnimatedSlotFrame[]>();
 
     for (const slot of Object.values(frame.slots)) {
@@ -414,6 +427,8 @@ export class PixiStageRenderer {
         const list = subSlotGroups.get(effective.subCameraLayer) ?? [];
         list.push(effective);
         subSlotGroups.set(effective.subCameraLayer, list);
+      } else if (effective.isOverlay) {
+        overlaySlotList.push(effective);
       } else {
         mainSlotList.push(effective);
       }
@@ -432,6 +447,17 @@ export class PixiStageRenderer {
 
     // 7. Render sub-cameras into offscreen RenderTextures and composite on stage
     this.updateSubCameras(frame, subSlotGroups, stageW);
+
+    // 7b. Update overlay-layer slots (e.g. [overlayFadein] letterbox bars above characters & sub-cameras)
+    this.syncSlotPool(
+      this.overlaySlots,
+      this.overlaySlotsContainer,
+      overlaySlotList,
+      stageW,
+      0,
+      0,
+      frame
+    );
 
     // 8. Picture frame overlay (FGO pictureFrame textures are 1024x1024 atlases packed at top)
     const pfTex = this.textureStore.getTexture(frame.pictureFrameUrl);
@@ -706,7 +732,8 @@ export class PixiStageRenderer {
 
     const rotZRad = -(slot.rotation * Math.PI) / 180;
     const cosX = Math.cos((slot.rotationX * Math.PI) / 180);
-    const flipSign = slot.flipX ? -1 : 1;
+    const flipXSign = slot.flipX ? -1 : 1;
+    const flipYSign = slot.flipY ? -1 : 1;
 
     let maskBoundsW = tex.width;
     let maskBoundsH = tex.height;
@@ -727,7 +754,7 @@ export class PixiStageRenderer {
         originOffsetX + stageW / 2 + slot.x,
         originOffsetY + STAGE_CENTER_Y - slot.y
       );
-      node.container.scale.set(slot.scale * flipSign, slot.scale * cosX);
+      node.container.scale.set(slot.scale * flipXSign, slot.scale * cosX * flipYSign);
       node.container.rotation = rotZRad;
       maskBoundsW = stageW;
       maskBoundsH = SCENE_TEXTURE_HEIGHT;
@@ -743,7 +770,7 @@ export class PixiStageRenderer {
         originOffsetX + stageW / 2 + slot.x,
         originOffsetY + EQUIP_DEFAULT_TOP - slot.y + eqH / 2
       );
-      node.container.scale.set(slot.scale * flipSign, slot.scale * cosX);
+      node.container.scale.set(slot.scale * flipXSign, slot.scale * cosX * flipYSign);
       node.container.rotation = rotZRad;
       maskBoundsW = EQUIP_DISPLAY_WIDTH;
       maskBoundsH = eqH;
@@ -762,7 +789,7 @@ export class PixiStageRenderer {
         node.bodySprite.anchor.set(0, 0);
         node.container.pivot.set(0, 0);
         node.container.position.set(stripLeft, stripTop);
-        node.container.scale.set(slot.scale * flipSign, slot.scale * cosX);
+        node.container.scale.set(slot.scale * flipXSign, slot.scale * cosX * flipYSign);
         node.container.rotation = rotZRad;
       } else {
         node.bodySprite.anchor.set(0.5, 0.5);
@@ -771,7 +798,7 @@ export class PixiStageRenderer {
           originOffsetX + stageW / 2 + slot.x,
           originOffsetY + STAGE_CENTER_Y - slot.y
         );
-        node.container.scale.set(slot.scale * flipSign, slot.scale * cosX);
+        node.container.scale.set(slot.scale * flipXSign, slot.scale * cosX * flipYSign);
         node.container.rotation = rotZRad;
       }
     } else {
@@ -971,7 +998,7 @@ export class PixiStageRenderer {
       }
 
       const totalScale = slot.scale * svtScale;
-      const useCenterYPivot = Math.abs(slot.rotationX) > 0.01;
+      const useCenterYPivot = Math.abs(slot.rotationX) > 0.01 || slot.flipY;
       const isZRotated = Math.abs(slot.rotation) > 0.01;
       // FGO Unity's ScriptCharaData root transform (target of charaScale & charaRoll) sits at
       // stage-top + (slot.x, slot.y), while UIStandFigureR sits inside it at (offsetX, offsetY).
@@ -987,7 +1014,7 @@ export class PixiStageRenderer {
         originOffsetX + stageW / 2 + slot.x,
         originOffsetY - offsetY - slot.y + pivotY
       );
-      node.container.scale.set(totalScale * flipSign, totalScale * cosX);
+      node.container.scale.set(totalScale * flipXSign, totalScale * cosX * flipYSign);
       node.container.rotation = rotZRad;
 
       maskBoundsW = figureWidth;
@@ -1194,12 +1221,14 @@ export class PixiStageRenderer {
     const localY = -sub.y;
     const centerX = stageW / 2 + localX * cosR - localY * sinR;
     const centerY = STAGE_CENTER_Y + localX * sinR + localY * cosR;
-    const dispW = rtW * sub.scale;
-    const dispH = SUB_CAMERA_RT_HEIGHT * sub.scale;
+    const dispScaleX = sub.scale * sub.stretchX;
+    const dispScaleY = sub.scale * sub.stretchY;
+    const dispW = rtW * dispScaleX;
+    const dispH = SUB_CAMERA_RT_HEIGHT * dispScaleY;
 
     node.outputSprite.visible = true;
     node.outputSprite.position.set(centerX, centerY);
-    node.outputSprite.scale.set(sub.scale);
+    node.outputSprite.scale.set(dispScaleX, dispScaleY);
     node.outputSprite.rotation = rollRad;
     node.outputSprite.alpha = Math.max(0, Math.min(1, sub.alpha));
     node.outputSprite.zIndex = SLOT_Z_INDEX_BASE + Math.round(sub.depth * SLOT_Z_INDEX_DEPTH_STEP);
@@ -1263,6 +1292,11 @@ export class PixiStageRenderer {
       this.destroySlotNode(node);
     }
     this.mainSlots.clear();
+
+    for (const node of this.overlaySlots.values()) {
+      this.destroySlotNode(node);
+    }
+    this.overlaySlots.clear();
 
     for (const sub of this.subCameras.values()) {
       this.destroySubCameraNode(sub);

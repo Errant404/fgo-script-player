@@ -54,6 +54,8 @@ export interface CommandExecutionOutcome {
   handled: boolean;
   jumpPc?: number;
   waitMs?: number;
+  waitVoice?: boolean;
+  waitSe?: string;
   stop?: boolean;
 }
 

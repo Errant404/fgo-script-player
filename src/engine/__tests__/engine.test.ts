@@ -9,6 +9,7 @@ import {
   type ExecutionContext,
 } from '../runtime';
 import { StageTimeline } from '../timeline';
+import { computeTypewriterSchedule } from '../../components/DialogueBox';
 
 const maleCtx: ExecutionContext = { masterGender: 'male', masterName: 'Gudao' };
 
@@ -300,7 +301,7 @@ done
       easing: 'easeOutQuad',
     });
     expect(t2.state.characters.A.rotation).toBe(-40);
-    expect(t2.state.characters.A.transitionSec).toBe(0.4);
+    expect(t2.state.characters.A.rotationTransitionSec).toBe(0.4);
     expect(t2.state.subCameras['#A'].visible).toBe(true);
     expect(t2.state.subCameras['#A'].maskUrl).toContain('cut359_mask10.png');
     expect(t2.state.subCameras['#A'].edgeWidth).toBe(5);
@@ -419,7 +420,6 @@ step 2
       ['degraded', 'jingle'],
       ['unimplemented', 'wait:effect'],
       ['degraded', 'ifClear'],
-      ['unimplemented', 'speed'],
       ['unimplemented', 'input'],
       ['unimplemented', 'fowardEffect'],
       ['unimplemented', 'charaEffect'],
@@ -427,8 +427,6 @@ step 2
       ['degraded', 'charaSpecialEffect'],
       ['degraded', 'cameraFilter:summon'],
       ['unparsed', 'unknownBrandNewCmd'],
-      ['unimplemented', 'inline:twt'],
-      ['unimplemented', 'inline:s'],
     ]);
   });
 
@@ -464,5 +462,271 @@ alarm done
 
     const afterFadeOut = tl.tick(400);
     expect(afterFadeOut.flash).toBeNull();
+  });
+
+  it('highlights multi-character =spot[I,H] and =spot(A,B) speakers without dimming and emits zero gap', () => {
+    const script = `
+[charaSet I 98001000 1 河上彦斎]
+[charaSet H 98002000 1 沖田総司]
+[charaSet G 98003000 1 坂本龍馬]
+[charaFadein I 0.1 -256,0]
+[charaFadein H 0.1 256,0]
+[charaFadein G 0.1 0,0]
+＠河上彦斎＆沖田総司=spot[I,H]
+斬る！
+[k]
+＠二人=spot(I,G)
+もう一度！
+[k]
+[end]
+`;
+    const parsed = parseScript('JP', 'spot_test', script);
+    expect(parsed.commands.filter((c) => c.gap)).toHaveLength(0);
+
+    const s1 = advanceExecution(parsed, createInitialStageState(), maleCtx, { skipWaits: true });
+    expect(s1.state.talkingCode).toBe('I,H');
+    const tl = new StageTimeline();
+    tl.syncState(s1.state, true);
+    const f1 = tl.getFrame();
+    expect(f1.slots.I.brightness).toBe(1);
+    expect(f1.slots.H.brightness).toBe(1);
+    expect(f1.slots.G.brightness).toBeLessThan(1);
+
+    const s2 = advanceExecution(parsed, s1.state, maleCtx, { skipWaits: true });
+    expect(s2.state.talkingCode).toBe('I,G');
+    tl.syncState(s2.state, true);
+    const f2 = tl.getFrame();
+    expect(f2.slots.I.brightness).toBe(1);
+    expect(f2.slots.G.brightness).toBe(1);
+    expect(f2.slots.H.brightness).toBeLessThan(1);
+  });
+
+  it('supports charaFlip H/V/F/none, subStretch/subStretchout, and backCameraColor', () => {
+    const script = `
+[backCameraColor white]
+[charaSet A 98001000 1 マシュ]
+[charaFadein A 0 0,0]
+[charaFlip A V]
+[subCameraOn 1]
+[subStretch #A 0.4 1.5,0.6]
+＠マシュ
+flipped vertical
+[k]
+[charaFlip A F]
+[subStretchout #A 0.2]
+[backCameraColor]
+＠マシュ
+flipped both and reset
+[k]
+[end]
+`;
+    const parsed = parseScript('JP', 'stage_sub_test', script);
+    expect(parsed.commands.filter((c) => c.gap)).toHaveLength(0);
+
+    const tl = new StageTimeline();
+    const s1 = advanceExecution(parsed, createInitialStageState(), maleCtx, { skipWaits: true });
+    expect(s1.state.backCameraColor).toBe('#ffffff');
+    expect(s1.state.characters.A.flipX).toBe(false);
+    expect(s1.state.characters.A.flipY).toBe(true);
+    expect(s1.state.subCameras['#A'].stretchX).toBe(1.5);
+    expect(s1.state.subCameras['#A'].stretchY).toBe(0.6);
+
+    tl.syncState(s1.state, true);
+    const f1 = tl.getFrame();
+    expect(f1.backCameraColor).toBe('#ffffff');
+    expect(f1.slots.A.flipX).toBe(false);
+    expect(f1.slots.A.flipY).toBe(true);
+    expect(f1.subCameras['#A'].stretchX).toBe(1.5);
+    expect(f1.subCameras['#A'].stretchY).toBe(0.6);
+
+    const s2 = advanceExecution(parsed, s1.state, maleCtx, { skipWaits: true });
+    expect(s2.state.backCameraColor).toBe('#000000');
+    expect(s2.state.characters.A.flipX).toBe(true);
+    expect(s2.state.characters.A.flipY).toBe(true);
+    tl.syncState(s2.state, false);
+    const fMid = tl.tick(100);
+    // Default easing is easeOutQuad: t=0.5 -> 0.75 progress
+    expect(fMid.subCameras['#A'].stretchX).toBeCloseTo(1.125, 3);
+    expect(fMid.subCameras['#A'].stretchY).toBeCloseTo(0.9, 3);
+    const fEnd = tl.tick(150);
+    expect(fEnd.subCameras['#A'].stretchX).toBeCloseTo(1, 3);
+    expect(fEnd.subCameras['#A'].stretchY).toBeCloseTo(1, 3);
+  });
+
+  it('computes accurate typewriter schedules for speed, forcedNormal, and inline twt/wt pauses', () => {
+    const script = `
+[messageSpeedForcedNormal on]
+[speed 20]
+＠カドック
+これは[twt 2.0]証明[speed 0]だよ[wt 0.5]
+[k]
+[messageSpeedForcedNormal off]
+[speed -]
+[end]
+`;
+    const parsed = parseScript('JP', 'typewriter_test', script);
+    expect(parsed.commands.filter((c) => c.gap)).toHaveLength(0);
+
+    const s1 = advanceExecution(parsed, createInitialStageState(), maleCtx, { skipWaits: true });
+    expect(s1.state.dialogue?.textSpeed).toBe(20);
+    expect(s1.state.dialogue?.forcedNormal).toBe(true);
+
+    const sched = computeTypewriterSchedule(
+      s1.state.dialogue!.nodes,
+      maleCtx,
+      s1.state.dialogue!.textSpeed
+    );
+    // "これは" (3 chars at 20 cps = 50ms each -> 0, 50, 100; cursor at 150ms)
+    // [twt 2.0] -> cursor at 2150ms
+    // "証明" (2 chars at 20 cps -> 2150, 2200; cursor at 2250ms)
+    // [speed 0] -> "だよ" instant (2250, 2250)
+    // [wt 0.5] -> totalDurationMs = 2750ms
+    expect(sched.totalUnits).toBe(7);
+    expect(sched.unitRevealAtMs[0]).toBe(0);
+    expect(sched.unitRevealAtMs[2]).toBe(100);
+    expect(sched.unitRevealAtMs[3]).toBe(2150);
+    expect(sched.unitRevealAtMs[5]).toBe(2250);
+    expect(sched.unitRevealAtMs[6]).toBe(2250);
+    expect(sched.totalDurationMs).toBe(2750);
+  });
+
+  it('applies dialogue and choice UI style overrides (messageChange, messageAlign, talkNameBack, selectionCentering, turnPage)', () => {
+    const script = `
+[messageChange cinema]
+[messageAlign bottom]
+[turnPageOn f]
+[talkNameBack img_talk_namebg02]
+[selectionCentering true]
+＠女王
+舞台の幕が上がる。
+[k]
+[messageChange]
+[messageAlign]
+[turnPageOff]
+[talkNameBack]
+[selectionCentering false]
+＠女王
+通常に戻る。
+[k]
+[end]
+`;
+    const parsed = parseScript('JP', 'ui_style_test', script);
+    expect(parsed.commands.filter((c) => c.gap)).toHaveLength(0);
+
+    const s1 = advanceExecution(parsed, createInitialStageState(), maleCtx, { skipWaits: true });
+    expect(s1.state.uiStyle.messageStyle).toBe('cinema');
+    expect(s1.state.uiStyle.messageAlign).toBe('bottom');
+    expect(s1.state.uiStyle.turnPage).toBe('forced');
+    expect(s1.state.uiStyle.selectionCentering).toBe(true);
+    expect(s1.state.uiStyle.talkNameBackUrl).toContain('/JP/Marks/img_talk_namebg02.png');
+
+    const s2 = advanceExecution(parsed, s1.state, maleCtx, { skipWaits: true });
+    expect(s2.state.uiStyle.messageStyle).toBe('normal');
+    expect(s2.state.uiStyle.messageAlign).toBeNull();
+    expect(s2.state.uiStyle.turnPage).toBe('off');
+    expect(s2.state.uiStyle.selectionCentering).toBe(false);
+    expect(s2.state.uiStyle.talkNameBackUrl).toBeNull();
+  });
+
+  it('handles voice, se, subCamera, cameraMove, charaScale, and shake wait channels without gaps', () => {
+    const script = `
+[subCameraOn 1]
+[subCameraHome #B 0.3]
+[wait subCamera]
+[cameraMove 0.5 100,0 1.2]
+[wait cameraMove]
+[charaSet A 98001000 1 マシュ]
+[charaMoveScale A 1.3 0.4]
+[wait charaScale A]
+[shake 0.05 5 5 0.6]
+[wait shake]
+[voice 98001000_0_B010]
+[wait voice]
+[se ad1]
+[wait se ad1]
+＠マシュ
+all waits done
+[k]
+[end]
+`;
+    const parsed = parseScript('JP', 'wait_channels_test', script);
+    expect(parsed.commands.filter((c) => c.gap)).toHaveLength(0);
+
+    const w1 = advanceExecution(parsed, createInitialStageState(), maleCtx);
+    expect(w1.waitMs).toBe(300);
+
+    const w2 = advanceExecution(parsed, w1.state, maleCtx);
+    expect(w2.waitMs).toBe(500);
+
+    const w3 = advanceExecution(parsed, w2.state, maleCtx);
+    expect(w3.waitMs).toBe(400);
+
+    const w4 = advanceExecution(parsed, w3.state, maleCtx);
+    expect(w4.waitMs).toBe(600);
+
+    const w5 = advanceExecution(parsed, w4.state, maleCtx);
+    expect(w5.waitVoice).toBe(true);
+    expect(w5.interactiveStop).toBe(false);
+
+    const w6 = advanceExecution(parsed, w5.state, maleCtx);
+    expect(w6.waitSe).toBe('ad1');
+    expect(w6.interactiveStop).toBe(false);
+
+    const w7 = advanceExecution(parsed, w6.state, maleCtx);
+    expect(w7.interactiveStop).toBe(true);
+    expect(w7.state.dialogue?.lineNumber).toBeGreaterThan(0);
+  });
+
+  it('keeps charaScale/charaRoll durations independent from charaMove, clears flashin once, and routes overlayFadein & wipeTime', () => {
+    const script = `
+[sceneSet V 263201 1]
+[charaScale V 1.4]
+[charaFadein V 0 0,-200]
+[charaSet C 1098307100 1 少女]
+[charaFadein C 0 0,0]
+[imageSet Y black_fade_re 1]
+[charaScale Y 2.0]
+＠少女
+step 1
+[k]
+[charaScale V 3.0]
+[charaFadein V 0.6 800,50]
+[charaMove V 820,50 5.0]
+[flashin once 0.3 0.3 FFFFFFFF FFFFFF80]
+[charaSpecialEffect C wipeTime 0,0 2.0]
+[overlayFadein Y 0.1 0,100]
+＠
+step 2
+[k]
+[end]
+`;
+    const parsed = parseScript('JP', 'bugfixes_regression', script);
+    const tl = new StageTimeline();
+
+    const s1 = advanceExecution(parsed, createInitialStageState(), maleCtx, { skipWaits: true });
+    tl.syncState(s1.state, true);
+    expect(tl.getFrame().slots.V.scale).toBe(1.4);
+
+    const s2 = advanceExecution(parsed, s1.state, maleCtx, { skipWaits: true });
+    expect(s2.state.characters.V.scaleTransitionSec).toBe(0);
+    expect(s2.state.characters.V.transitionSec).toBe(5);
+    expect(s2.state.characters.C.visible).toBe(false);
+    expect(s2.state.characters.Y.visible).toBe(true);
+    expect(s2.state.characters.Y.isOverlay).toBe(true);
+    expect(s2.state.tintOverlay.alpha).toBe(0);
+
+    // Live sync: V snaps immediately to scale 3.0 while X eases from 800 -> 820 over 5s
+    tl.syncState(s2.state, false);
+    expect(tl.getFrame().slots.V.scale).toBe(3);
+    expect(tl.getFrame().slots.V.x).toBe(800);
+    // flashin once clears completely after 0.3s + 0.3s (no permanent white wash)
+    const afterFlash = tl.tick(700);
+    expect(afterFlash.flash).toBeNull();
+    expect(afterFlash.slots.V.x).toBeGreaterThan(800);
+    expect(afterFlash.slots.V.x).toBeLessThan(820);
+
+    // Instant seek also clears flashin once
+    tl.syncState(s2.state, true);
+    expect(tl.getFrame().flash).toBeNull();
   });
 });
