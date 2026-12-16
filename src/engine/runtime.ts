@@ -37,6 +37,10 @@ export interface StepResult {
   audioEffects: AudioSideEffect[];
   /** Non-zero if engine paused at a timed wait (wt / fade) before next step */
   waitMs: number;
+  /** True if engine paused at [wait voice] / [wait tVoice] until active voice ends */
+  waitVoice?: boolean;
+  /** Defined ('' for any SE, or specific key) if engine paused at [wait se] */
+  waitSe?: string;
   /** True if engine stopped at an interactive point (dialogue, choices, touch wait, movie, end) */
   interactiveStop: boolean;
 }
@@ -98,7 +102,7 @@ function applySingleCommand(
   script: ParsedScript,
   ctx: ExecutionContext,
   audioEffects: AudioSideEffect[]
-): { jumpPc?: number; waitMs?: number; stop?: boolean } {
+): { jumpPc?: number; waitMs?: number; waitVoice?: boolean; waitSe?: string; stop?: boolean } {
   if (cmd.type === 'DIALOGUE') {
     state.messageVisible = true;
     state.waitingTouch = false;
@@ -145,6 +149,8 @@ function applySingleCommand(
   return {
     jumpPc: outcome.jumpPc,
     waitMs: outcome.waitMs,
+    waitVoice: outcome.waitVoice,
+    waitSe: outcome.waitSe,
     stop: outcome.stop,
   };
 }
@@ -222,6 +228,17 @@ export function advanceExecution(
         state,
         audioEffects,
         waitMs: outcome.waitMs,
+        interactiveStop: false,
+      };
+    }
+
+    if ((outcome.waitVoice || outcome.waitSe !== undefined) && !options?.skipWaits) {
+      return {
+        state,
+        audioEffects,
+        waitMs: 0,
+        waitVoice: outcome.waitVoice,
+        waitSe: outcome.waitSe,
         interactiveStop: false,
       };
     }

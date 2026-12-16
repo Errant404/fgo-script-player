@@ -1208,6 +1208,11 @@ export class StageTimeline {
         ? [this.slots.get(targetCode)!]
         : []
       : Array.from(this.slots.values());
+    const subList = targetCode
+      ? this.subCameras.has(targetCode)
+        ? [this.subCameras.get(targetCode)!]
+        : []
+      : Array.from(this.subCameras.values());
 
     switch (channel) {
       case 'fade':
@@ -1218,12 +1223,53 @@ export class StageTimeline {
           ? Math.max(0, this.wipe.durationMs - this.wipe.elapsedMs)
           : 0;
       case 'camera':
+      case 'cameraMove':
+      case 'cameraHome':
+      case 'cameraRoll':
         return Math.max(
           tweenRemainingMs(this.camX),
           tweenRemainingMs(this.camY),
           tweenRemainingMs(this.camScale),
           tweenRemainingMs(this.camRotation)
         );
+      case 'blur':
+        return tweenRemainingMs(this.blurAmount);
+      case 'subCamera':
+      case 'subCameraMove':
+      case 'subCameraHome':
+      case 'subCameraRoll':
+      case 'subCameraRollMove':
+        return subList.reduce(
+          (max, s) =>
+            Math.max(
+              max,
+              tweenRemainingMs(s.cameraX),
+              tweenRemainingMs(s.cameraY),
+              tweenRemainingMs(s.cameraScale),
+              tweenRemainingMs(s.cameraRotation)
+            ),
+          0
+        );
+      case 'subRender':
+      case 'subRenderMove':
+      case 'subStretch':
+      case 'subStretchout':
+        return subList.reduce(
+          (max, s) =>
+            Math.max(
+              max,
+              tweenRemainingMs(s.x),
+              tweenRemainingMs(s.y),
+              tweenRemainingMs(s.scale),
+              tweenRemainingMs(s.stretchX),
+              tweenRemainingMs(s.stretchY)
+            ),
+          0
+        );
+      case 'subRenderFade':
+        return subList.reduce((max, s) => Math.max(max, tweenRemainingMs(s.alpha)), 0);
+      case 'subBlur':
+        return subList.reduce((max, s) => Math.max(max, tweenRemainingMs(s.blurAmount)), 0);
       case 'scene':
         return tweenRemainingMs(this.backgroundCrossFade);
       case 'flash':
@@ -1235,11 +1281,35 @@ export class StageTimeline {
           return Math.max(0, this.flash.outMs - this.flash.elapsedMs);
         }
         return 0;
+      case 'shake':
+        return this.stageShake && this.stageShake.durationMs > 0
+          ? Math.max(0, this.stageShake.durationMs - this.stageShake.elapsedMs)
+          : 0;
       case 'charaMove':
+      case 'charaMoveReturn':
         return slotList.reduce((max, s) => {
           const mr = s.moveReturn ? Math.max(0, s.moveReturn.durationMs - s.moveReturn.elapsedMs) : 0;
           return Math.max(max, tweenRemainingMs(s.x), tweenRemainingMs(s.y), mr);
         }, 0);
+      case 'charaScale':
+        return slotList.reduce((max, s) => Math.max(max, tweenRemainingMs(s.scale)), 0);
+      case 'charaRoll':
+      case 'charaRollMove':
+        return slotList.reduce(
+          (max, s) => Math.max(max, tweenRemainingMs(s.rotation), tweenRemainingMs(s.rotationX)),
+          0
+        );
+      case 'charaShake':
+        return slotList.reduce(
+          (max, s) =>
+            Math.max(
+              max,
+              s.shake && s.shake.durationMs > 0
+                ? Math.max(0, s.shake.durationMs - s.shake.elapsedMs)
+                : 0
+            ),
+          0
+        );
       case 'charaCrossFade':
       case 'charaChange':
         return slotList.reduce((max, s) => Math.max(max, tweenRemainingMs(s.crossFade)), 0);

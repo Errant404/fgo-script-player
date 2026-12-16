@@ -115,6 +115,7 @@ export function App() {
   }, []);
 
   const waitTimerRef = useRef<number | null>(null);
+  const waitingAudioRef = useRef(false);
   const autoTimerRef = useRef<number | null>(null);
   const stepGateIdRef = useRef(0);
   const loadSeqRef = useRef(0);
@@ -150,6 +151,7 @@ export function App() {
 
   const clearTimers = useCallback(() => {
     stepGateIdRef.current++;
+    waitingAudioRef.current = false;
     setBufferingStep(false);
     if (waitTimerRef.current !== null) {
       window.clearTimeout(waitTimerRef.current);
@@ -250,6 +252,20 @@ export function App() {
         if (res.interactiveStop) {
           pushHistoryForState(res.state);
           persistProgress(sel, res.state);
+        } else if (res.waitVoice) {
+          waitingAudioRef.current = true;
+          audioManager.waitForVoiceEnd().then(() => {
+            if (gateId !== stepGateIdRef.current) return;
+            waitingAudioRef.current = false;
+            runNextStep(script, res.state, sel, false);
+          });
+        } else if (res.waitSe !== undefined) {
+          waitingAudioRef.current = true;
+          audioManager.waitForSeEnd(res.waitSe || undefined).then(() => {
+            if (gateId !== stepGateIdRef.current) return;
+            waitingAudioRef.current = false;
+            runNextStep(script, res.state, sel, false);
+          });
         } else if (res.waitMs > 0) {
           waitTimerRef.current = window.setTimeout(() => {
             runNextStep(script, res.state, sel, false);
@@ -440,8 +456,8 @@ export function App() {
     // First tap while typewriter is still revealing finishes the current line immediately
     if (dialogueBoxRef.current?.completeTyping()) return;
 
-    // If currently in a timed wait, skip the wait and advance immediately
-    const wasWaiting = waitTimerRef.current !== null;
+    // If currently in a timed or audio wait, skip the wait and advance immediately
+    const wasWaiting = waitTimerRef.current !== null || waitingAudioRef.current;
     runNextStep(parsedScript, stageState, selection, wasWaiting);
   }, [bufferingStep, loadingScript, parsedScript, runNextStep, selection, stageState, uiHidden]);
 
@@ -665,7 +681,8 @@ export function App() {
       stageState.choices ||
       stageState.movie ||
       isDialogueTyping ||
-      waitTimerRef.current !== null
+      waitTimerRef.current !== null ||
+      waitingAudioRef.current
     ) {
       return;
     }

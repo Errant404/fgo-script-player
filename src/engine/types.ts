@@ -311,7 +311,7 @@ export type ScriptCommandPayload =
   | {
       type: 'WAIT';
       lineNumber: number;
-      kind: 'time' | 'touch' | 'fade' | 'channel' | 'other';
+      kind: 'time' | 'touch' | 'fade' | 'channel' | 'voice' | 'se' | 'other';
       durationSec: number;
       channel?: string;
       targetCode?: string;

@@ -20,11 +20,34 @@ const SUPPORTED_WAIT_CHANNELS = new Set([
   'wipe',
   'mask',
   'camera',
+  'cameraMove',
+  'cameraHome',
+  'cameraRoll',
+  'blur',
+  'subCamera',
+  'subCameraMove',
+  'subCameraHome',
+  'subCameraRoll',
+  'subCameraRollMove',
+  'subRender',
+  'subRenderMove',
+  'subRenderFade',
+  'subBlur',
+  'subStretch',
+  'subStretchout',
   'charaMove',
+  'charaMoveReturn',
+  'charaScale',
+  'charaRoll',
+  'charaRollMove',
+  'charaShake',
   'charaCrossFade',
   'charaChange',
   'charaFade',
   'charaCut',
+  'charaSpecialEffect',
+  'communicationChara',
+  'shake',
   'scene',
   'flash',
 ]);
@@ -35,6 +58,11 @@ function computeChannelWaitSec(state: StageState, channel: string, targetCode?: 
       ? [state.characters[targetCode]]
       : []
     : Object.values(state.characters);
+  const subs = targetCode
+    ? state.subCameras[targetCode]
+      ? [state.subCameras[targetCode]]
+      : []
+    : Object.values(state.subCameras);
 
   switch (channel) {
     case 'fade':
@@ -43,7 +71,27 @@ function computeChannelWaitSec(state: StageState, channel: string, targetCode?: 
     case 'mask':
       return state.wipeOverlay?.durationSec ?? state.fadeOverlay.durationSec;
     case 'camera':
+    case 'cameraMove':
+    case 'cameraHome':
+    case 'cameraRoll':
       return state.camera.durationSec;
+    case 'blur':
+      return state.blurTransitionSec;
+    case 'subCamera':
+    case 'subCameraMove':
+    case 'subCameraHome':
+    case 'subCameraRoll':
+    case 'subCameraRollMove':
+      return subs.reduce((max, s) => Math.max(max, s.cameraDurationSec), 0);
+    case 'subRender':
+    case 'subRenderMove':
+    case 'subStretch':
+    case 'subStretchout':
+      return subs.reduce((max, s) => Math.max(max, s.transitionSec), 0);
+    case 'subRenderFade':
+      return subs.reduce((max, s) => Math.max(max, s.opacityTransitionSec), 0);
+    case 'subBlur':
+      return subs.reduce((max, s) => Math.max(max, s.blurTransitionSec), 0);
     case 'scene':
       return state.backgroundCrossFadeSec;
     case 'flash':
@@ -51,11 +99,20 @@ function computeChannelWaitSec(state: StageState, channel: string, targetCode?: 
       if (state.flash.mode === 'once') return state.flash.inSec + state.flash.outSec;
       if (state.flash.mode === 'out') return state.flash.outSec;
       return 0;
+    case 'shake':
+      return state.stageShake?.durationSec ?? 0;
     case 'charaMove':
+    case 'charaMoveReturn':
       return slots.reduce((max, s) => {
         const d = s.moveReturn ? s.moveReturn.durationSec : s.transitionSec;
         return Math.max(max, d);
       }, 0);
+    case 'charaScale':
+    case 'charaRoll':
+    case 'charaRollMove':
+      return slots.reduce((max, s) => Math.max(max, s.transitionSec), 0);
+    case 'charaShake':
+      return slots.reduce((max, s) => Math.max(max, s.shake?.durationSec ?? 0), 0);
     case 'charaCrossFade':
     case 'charaChange':
       return slots.reduce((max, s) => Math.max(max, s.crossFadeSec), 0);
@@ -63,6 +120,10 @@ function computeChannelWaitSec(state: StageState, channel: string, targetCode?: 
       return slots.reduce((max, s) => Math.max(max, s.opacityTransitionSec), 0);
     case 'charaCut':
       return slots.reduce((max, s) => Math.max(max, s.cutin?.durationSec ?? 0), 0);
+    case 'charaSpecialEffect':
+      return slots.reduce((max, s) => Math.max(max, s.specialEffect?.durationSec ?? 0), 0);
+    case 'communicationChara':
+      return state.characters['_COMM']?.transitionSec ?? 0;
     default:
       return 0;
   }
@@ -103,6 +164,19 @@ export const flowCommandGroups: CommandGroup[] = [
       }
       if (waitKind === 'time') {
         return { type: 'WAIT', lineNumber, kind: 'time', durationSec: parseNum(params[2]) };
+      }
+      if (waitKind === 'voice' || waitKind === 'tVoice' || waitKind === 'voiceCancel') {
+        return { type: 'WAIT', lineNumber, kind: 'voice', channel: waitKind, durationSec: 0 };
+      }
+      if (waitKind === 'se') {
+        return {
+          type: 'WAIT',
+          lineNumber,
+          kind: 'se',
+          channel: waitKind,
+          targetCode: params[2],
+          durationSec: 0,
+        };
       }
       if (waitKind === 'fade' || waitKind === 'wipe' || waitKind === 'mask') {
         return { type: 'WAIT', lineNumber, kind: 'fade', channel: waitKind, durationSec: 0 };
@@ -384,7 +458,14 @@ export function executeFlowCommand(
   state: StageState,
   script: ParsedScript,
   masterGender: 'male' | 'female'
-): { handled: boolean; jumpPc?: number; waitMs?: number; stop?: boolean } {
+): {
+  handled: boolean;
+  jumpPc?: number;
+  waitMs?: number;
+  waitVoice?: boolean;
+  waitSe?: string;
+  stop?: boolean;
+} {
   switch (cmd.type) {
     case 'MESSAGE_VISIBLE':
       state.messageVisible = cmd.visible;
@@ -417,6 +498,12 @@ export function executeFlowCommand(
       if (cmd.kind === 'time') {
         const ms = Math.max(0, Math.round(cmd.durationSec * 1000));
         if (ms > 0) return { handled: true, waitMs: ms };
+      }
+      if (cmd.kind === 'voice') {
+        return { handled: true, waitVoice: true };
+      }
+      if (cmd.kind === 'se') {
+        return { handled: true, waitSe: cmd.targetCode ?? '' };
       }
       return { handled: true };
     case 'CRI_MOVIE':
