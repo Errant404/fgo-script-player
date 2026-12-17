@@ -68,6 +68,7 @@ export class ScriptRuntime {
   private pendingStartLine: number | null = null
   private pendingEndLine: number | null = null
   private stepPauseRequested: string | null = null
+  private ended = false
   private inFlightStep: Promise<RuntimeState> | null = null
 
   constructor(
@@ -205,6 +206,7 @@ export class ScriptRuntime {
     this.pendingStartLine = null
     this.pendingEndLine = null
     this.stepPauseRequested = null
+    this.ended = false
   }
 
   /**
@@ -244,7 +246,8 @@ export class ScriptRuntime {
   private async runNextStepInternal(instant: boolean): Promise<RuntimeState> {
     if (!this.script) return this.getState()
 
-    if (this.pc >= this.script.nodes.length) {
+    if (this.ended || this.pc >= this.script.nodes.length) {
+      this.ended = true
       this.paused = true
       this.pauseReason = 'end'
       this.emit()
@@ -260,7 +263,7 @@ export class ScriptRuntime {
     let stepEndLine: number | null = null
     const hasKCommand = commandRegistry.has('k')
 
-    while (this.pc < this.script.nodes.length) {
+    while (!this.ended && this.pc < this.script.nodes.length) {
       if (signal.aborted) break
 
       const node = this.script.nodes[this.pc]
@@ -331,6 +334,7 @@ export class ScriptRuntime {
     }
 
     if (this.pc >= this.script.nodes.length && !this.paused) {
+      this.ended = true
       this.paused = true
       this.pauseReason = 'end'
     }
@@ -351,7 +355,11 @@ export class ScriptRuntime {
     this.abortExecution()
     this.resetInternalState()
 
-    while (this.step < clampedTarget && this.pc < this.script.nodes.length) {
+    while (
+      this.step < clampedTarget &&
+      !this.ended &&
+      this.pc < this.script.nodes.length
+    ) {
       const isFinalTargetStep = this.step + 1 === clampedTarget
       await this.nextStep({ instant: !isFinalTargetStep })
       if (this.abortController.signal.aborted) break
@@ -378,7 +386,7 @@ export class ScriptRuntime {
     this.abortExecution()
     this.resetInternalState()
 
-    while (this.pc < this.script.nodes.length) {
+    while (!this.ended && this.pc < this.script.nodes.length) {
       await this.nextStep({ instant: true })
       if (this.abortController.signal.aborted) break
       if (this.sourceRange && this.sourceRange[1] >= targetLine) {
@@ -463,6 +471,9 @@ export class ScriptRuntime {
       },
       requestPause: (reason) => {
         this.stepPauseRequested = reason
+        if (reason === 'end') {
+          this.ended = true
+        }
       },
       registerWait: (
         channel: string,
