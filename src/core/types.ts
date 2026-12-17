@@ -386,6 +386,8 @@ export interface StageCharacterFadeInOptions {
   svtScript?: SvtScriptMeta | null
   shadow?: boolean
   filter?: CharacterFilterSpec | null
+  toAlpha?: number
+  preserveMotion?: boolean
 }
 
 export interface StageCharacterFadeOutOptions {

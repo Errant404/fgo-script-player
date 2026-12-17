@@ -439,8 +439,14 @@ export class CharacterLayer {
       svtScript = null,
       shadow,
       filter,
+      toAlpha = 1,
+      preserveMotion = false,
     } = options
     const safeDuration = Math.max(0, Number.isFinite(durationSec) ? durationSec : 0)
+    const targetAlpha = Math.max(
+      0,
+      Math.min(1, Number.isFinite(toAlpha) ? toAlpha : 1),
+    )
     const resolvedFace = face ?? this.characterFaces.get(slot) ?? 0
     this.characterFaces.set(slot, resolvedFace)
     const resolvedShadow = shadow ?? this.characterShadows.get(slot) ?? false
@@ -458,14 +464,16 @@ export class CharacterLayer {
         entry.tween.resolve()
         entry.tween = null
       }
-      if (entry.moveTween && !entry.moveTween.settled) {
-        entry.moveTween.settled = true
-        entry.moveTween.resolve()
-        entry.moveTween = null
+      if (!preserveMotion) {
+        if (entry.moveTween && !entry.moveTween.settled) {
+          entry.moveTween.settled = true
+          entry.moveTween.resolve()
+          entry.moveTween = null
+        }
+        this.stopEntryShake(entry)
+        this.cancelSpecialEffectTween(entry)
+        this.cancelChangeTween(entry)
       }
-      this.stopEntryShake(entry)
-      this.cancelSpecialEffectTween(entry)
-      this.cancelChangeTween(entry)
       fromAlpha = entry.sprite.visible ? entry.sprite.alpha : 0
       entry.sourceTexture = texture
       entry.svtScript = svtScript
@@ -512,16 +520,17 @@ export class CharacterLayer {
     this.layoutCharacterSprite(entry)
     this.applyCharaTalkToEntry(entry)
     this.applyEntryFilter(entry)
-    entry.sprite.visible = true
 
     if (instant || safeDuration <= 0) {
-      entry.sprite.alpha = 1
+      entry.sprite.alpha = targetAlpha
+      entry.sprite.visible = targetAlpha > 0
       return {
         promise: Promise.resolve(),
         settleNow: () => {},
       }
     }
 
+    entry.sprite.visible = true
     entry.sprite.alpha = fromAlpha
     let resolveFn!: () => void
     const promise = new Promise<void>((resolve) => {
@@ -531,7 +540,7 @@ export class CharacterLayer {
     const tween: ActiveCharaTween = {
       slot,
       fromAlpha,
-      toAlpha: 1,
+      toAlpha: targetAlpha,
       durationSec: safeDuration,
       elapsedSec: 0,
       resolve: resolveFn,
