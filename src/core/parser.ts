@@ -35,11 +35,14 @@ export function parseCommandTag(
  * (with optional whitespace between them), such as `[soundStopAll]` or
  * `[fadein black 1][wait fade]`.
  *
- * Excludes inline text formatting tags that start with `#`, `&`, `%`, `-`, or
- * 6-digit hex colors like `[51d4ff]` when they wrap dialogue text.
+ * Excludes inline/standalone dialogue text formatting tags that start with `#`, `&`,
+ * `%`, `-`, or 6/8-digit hex colors (`[RRGGBB]` / `[RRGGBBAA]`, e.g. `[FFFFFF]??[-]`
+ * at `JP/0100040310:L588`, standalone `[c3b1c6]` at `JP/0200021640:L59`,
+ * `[FF4040]` at `JP/0500015121:L551`, `[ff0000]` at `JP/9407271110:L221`,
+ * and `[FFFFFFFF]？[-]` at `JP/9400610111:L294`).
  */
 const STANDALONE_TAGS_RE = /^(\[[^[\]]+\]\s*)+$/
-const INLINE_FORMAT_PREFIX_RE = /^(?:[#&%-]|[0-9a-fA-F]{6}$)/
+const INLINE_FORMAT_PREFIX_RE = /^(?:[#&%-]|[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?$)/
 const INLINE_TEXT_ONLY_COMMANDS = new Set([
   'r',
   'line',

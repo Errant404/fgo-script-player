@@ -53,8 +53,39 @@ export interface DialogueParseOptions {
 }
 
 const DEFAULT_PLAYER_NAME = '藤丸'
-const HEX_COLOR_RE = /^[0-9a-fA-F]{6}$/
+const HEX_COLOR_RE = /^[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?$/
+const COLOR_DIRECTIVE_ONLY_LINE_RE =
+  /^(?:\[(?:[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?|-)\]\s*)+$/
 const SPEAKER_SLOT_PREFIX_RE = /^[A-Za-z0-9?Ā]+：/
+
+/**
+ * Joins raw dialogue lines collected before `[k]`, attaching standalone
+ * `[RRGGBB]` / `[RRGGBBAA]` / `[-]` color-directive lines directly onto the
+ * following line without inserting a spurious `\n` (`<br />`).
+ *
+ * ## JP Corpus Specification (8,897 JP scripts scanned)
+ * - Standalone `[RRGGBB]` lines: 8 scripts, 20 hits across `02*`, `05*`, `94*`
+ *   (e.g. `JP/0200021640:L59` `[c3b1c6]`, `JP/0500015121:L551` `[FF4040]`,
+ *   `JP/9407271110:L221` `[ff0000]`, `JP/9413890321:L99` `[FF1E32]`).
+ * - `[FFFFFF]`/`[ffffff]` color spans: 934 scripts, 1,445 hits (first appearance
+ *   `JP/0100040310:L588` `[FFFFFF]??[-]`).
+ * - 8-digit `[RRGGBBAA]` color span: `JP/9400610111:L294` `[FFFFFFFF]？[-]`.
+ * - Speaker `[RRGGBB]` spans: 2,127 hits (e.g. `JP/0100000010:L15` `＠[51d4ff]アナウンス[-]`).
+ */
+export function joinDialogueLines(lines: readonly string[]): string {
+  let out = ''
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
+    if (i > 0) {
+      const prev = lines[i - 1]
+      if (!COLOR_DIRECTIVE_ONLY_LINE_RE.test(prev.trim())) {
+        out += '\n'
+      }
+    }
+    out += line
+  }
+  return out
+}
 
 /**
  * Parses the dash count `N` for the `[line N]` inline/standalone dialogue tag.
@@ -252,13 +283,13 @@ export function parseDialogueTokens(
   const gender = options?.gender ?? 'male'
 
   const tokens: DialogueToken[] = []
-  const colorStack: string[] = []
+  let activeColor: string | undefined
   let fontSize: DialogueFontSize = 'normal'
   let verticalAlign: DialogueVerticalAlign | undefined
   let speedCps: number | undefined
 
   const pushText = (str: string, emphasis = false) => {
-    const color = colorStack[colorStack.length - 1]
+    const color = activeColor
     for (const ch of str) {
       if (ch === '\n') {
         tokens.push({ kind: 'br' })
@@ -303,8 +334,8 @@ export function parseDialogueTokens(
     }
 
     if (inner === '-') {
-      if (colorStack.length > 0) {
-        colorStack.pop()
+      if (activeColor !== undefined) {
+        activeColor = undefined
       } else if (fontSize !== 'normal' || verticalAlign !== undefined) {
         fontSize = 'normal'
         verticalAlign = undefined
@@ -313,7 +344,7 @@ export function parseDialogueTokens(
     }
 
     if (HEX_COLOR_RE.test(inner)) {
-      colorStack.push(`#${inner}`)
+      activeColor = `#${inner}`
       continue
     }
 
@@ -322,7 +353,7 @@ export function parseDialogueTokens(
       if (colonIdx !== -1) {
         const base = inner.slice(1, colonIdx)
         const ruby = inner.slice(colonIdx + 1)
-        const color = colorStack[colorStack.length - 1]
+        const color = activeColor
         tokens.push({
           kind: 'ruby',
           base,
@@ -371,7 +402,7 @@ export function parseDialogueTokens(
     if (cmd === 'image') {
       const parsed = parseImageDirective(inner.trim().slice('image'.length))
       if (parsed) {
-        const color = colorStack[colorStack.length - 1]
+        const color = activeColor
         tokens.push({
           kind: 'image',
           name: parsed.name,

@@ -1,3 +1,4 @@
+import { joinDialogueLines } from './dialogueText.ts'
 import { extractInlineCommands } from './parser.ts'
 import { commandRegistry } from './registry.ts'
 import type {
@@ -597,7 +598,7 @@ export class ScriptRuntime {
     instant: boolean,
     preserveSpeaker = false,
   ): void {
-    const rawText = this.pendingTextLines.join('\n')
+    const rawText = joinDialogueLines(this.pendingTextLines)
     const startLine = this.pendingStartLine ?? line
     const endLine = Math.max(this.pendingEndLine ?? line, line)
     const range: [number, number] = [startLine, endLine]

@@ -8,6 +8,7 @@ import {
 import { AudioEngine } from './audio.ts'
 import {
   countRevealUnits,
+  joinDialogueLines,
   parseDialogueTokens,
   parseFontSizeDirective,
   parseImageDirective,
@@ -319,5 +320,67 @@ describe('[fontSize] inline dialogue tag', () => {
 
     runtime.dispose()
     audio.dispose()
+  })
+})
+
+describe('standalone and inline hex-color dialogue lines', () => {
+  it('joins standalone [RRGGBB] lines onto the following dialogue without inserting a leading break', async () => {
+    expect(joinDialogueLines(['[ff0000]', 'エラー。[-]　私は'])).toBe(
+      '[ff0000]エラー。[-]　私は',
+    )
+    expect(joinDialogueLines(['一行目', '二行目'])).toBe('一行目\n二行目')
+
+    const loader = new AssetLoader()
+    const audio = new AudioEngine(loader, 'JP')
+    const runtime = new ScriptRuntime(audio, loader)
+
+    const sample = [
+      '＠魔神フェニクス',
+      '[c3b1c6]',
+      '言の[8a7ab0]葉[-]。',
+      '[k]',
+      '＠ジキル',
+      '[FFFFFF]??[-]',
+      '[k]',
+      '[end]',
+    ].join('\n')
+
+    runtime.loadParsedScript(parseScript(sample, 'JP', '0200021640'))
+
+    const s1 = await runtime.nextStep()
+    expect(s1.gaps).toHaveLength(0)
+    const t1 = parseDialogueTokens(s1.dialogue.rawText)
+    // No leading br from standalone [c3b1c6] line
+    expect(t1[0]).toMatchObject({ kind: 'char', text: '言', color: '#c3b1c6' })
+    expect(t1[2]).toMatchObject({ kind: 'char', text: '葉', color: '#8a7ab0' })
+    // Single [-] cleanly resets color even after multiple sequential [RRGGBB] overrides
+    expect(t1[3]).toMatchObject({ kind: 'char', text: '。', color: undefined })
+
+    const s2 = await runtime.nextStep()
+    expect(s2.gaps).toHaveLength(0)
+    const t2 = parseDialogueTokens(s2.dialogue.rawText)
+    expect(t2[0]).toMatchObject({ kind: 'char', text: '?', color: '#FFFFFF' })
+    expect(t2[1]).toMatchObject({ kind: 'char', text: '?', color: '#FFFFFF' })
+
+    // Rollback restores standalone hex-colored dialogue cleanly
+    const rb = await runtime.prevStep()
+    expect(parseDialogueTokens(rb.dialogue.rawText)[0]).toMatchObject({
+      kind: 'char',
+      text: '言',
+      color: '#c3b1c6',
+    })
+
+    runtime.dispose()
+    audio.dispose()
+  })
+
+  it('supports 8-digit [RRGGBBAA] hex color tags without gaps', () => {
+    const tokens = parseDialogueTokens('[FFFFFFFF]？[-]')
+    expect(tokens).toHaveLength(1)
+    expect(tokens[0]).toMatchObject({
+      kind: 'char',
+      text: '？',
+      color: '#FFFFFFFF',
+    })
   })
 })
