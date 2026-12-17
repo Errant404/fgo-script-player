@@ -749,13 +749,21 @@ export class ScriptRuntime {
         if (name === 'wait' && args[0] === 'se' && (args.length === 1 || args[1] === seId)) {
           return false
         }
-        if (name === 'seStop') {
+        if (name === 'seStop' || name === 'cueSeStop') {
           if (args.length === 0 || args[0] === seId || args[1] === seId) {
             return true
           }
         }
-      } else if (node.kind === 'text' && node.line >= fromLine && node.raw.includes('[seStop')) {
-        if (node.raw.includes(`[seStop ${seId}`) || node.raw.includes('[seStop]')) {
+      } else if (
+        node.kind === 'text' &&
+        node.line >= fromLine &&
+        (node.raw.includes('[seStop') || node.raw.includes('[cueSeStop'))
+      ) {
+        if (
+          node.raw.includes(`[seStop ${seId}`) ||
+          node.raw.includes('[seStop]') ||
+          node.raw.includes(`[cueSeStop ${seId}`)
+        ) {
           return true
         }
       }
