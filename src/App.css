@@ -136,6 +136,18 @@
   color: #f0d080;
 }
 
+.dialogue-speaker--custom-back {
+  padding: calc(2px * var(--ui-scale)) calc(12px * var(--ui-scale));
+  background: linear-gradient(
+    90deg,
+    rgba(92, 24, 32, 0.92) 0%,
+    rgba(56, 16, 24, 0.85) 75%,
+    rgba(56, 16, 24, 0) 100%
+  );
+  border-left: 3px solid #d4a65a;
+  border-radius: calc(2px * var(--ui-scale));
+}
+
 .dialogue-voice-btn {
   font-size: calc(12px * var(--ui-scale));
   padding: calc(2px * var(--ui-scale)) calc(8px * var(--ui-scale));
@@ -156,6 +168,15 @@
 
 .dialogue-panel--cinema {
   background: transparent;
+  border-color: transparent;
+  min-height: auto;
+  text-shadow:
+    0 2px 6px rgba(0, 0, 0, 0.95),
+    0 0 2px rgba(0, 0, 0, 0.9);
+}
+
+.dialogue-panel--cinema-with-base {
+  background: rgba(8, 10, 16, 0.72);
   border-color: transparent;
   min-height: auto;
   text-shadow:

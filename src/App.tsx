@@ -677,6 +677,7 @@ export function App() {
             <button
               type="button"
               data-testid="btn-history"
+              disabled={state.autoAndBackLogEnabled === false}
               onClick={() => setShowHistory(true)}
             >
               {t.history} ({state.history.length})
@@ -684,6 +685,7 @@ export function App() {
             <button
               type="button"
               data-testid="btn-auto"
+              disabled={state.autoAndBackLogEnabled === false}
               className={settings.autoPlay ? 'active' : ''}
               onClick={() =>
                 setSettings((prev) => ({ ...prev, autoPlay: !prev.autoPlay }))

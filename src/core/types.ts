@@ -188,6 +188,9 @@ export interface MessageShakeState {
   durationSec: number
 }
 
+export type DialogueVerticalPosition = 'top' | 'bottom'
+export type DialogueWindowMode = 'normal' | 'cinema' | 'cinemaWithBase'
+
 export interface DialogueState {
   visible: boolean
   speaker: string
@@ -198,6 +201,9 @@ export interface DialogueState {
   shake?: MessageShakeState | null
   turnPageEnabled?: boolean
   messageSpeedForcedNormal?: boolean
+  align?: DialogueVerticalPosition
+  windowMode?: DialogueWindowMode
+  talkNameBack?: string | null
 }
 
 export interface TapSkipState {
@@ -316,6 +322,7 @@ export interface RuntimeState {
   fullScreen: boolean
   skipEnabled: boolean
   tapSkip?: TapSkipState
+  autoAndBackLogEnabled?: boolean
   background: BackgroundState
   fade: FadeState
   flash?: FlashState
@@ -765,7 +772,11 @@ export interface CommandContext {
   setMessageSpeedForcedNormal?(enabled: boolean): void
   setTapSkip?(label: string | null, dontResetPress?: boolean): void
   clearTapSkipIfLabel?(label: string): void
+  setAutoAndBackLogEnabled?(enabled: boolean): void
   setDialogueVisible(visible: boolean): void
+  setDialogueAlign?(align: DialogueVerticalPosition): void
+  setDialogueWindowMode?(mode: DialogueWindowMode): void
+  setTalkNameBack?(imageName: string | null): void
   setBacklogOnly?(active: boolean): void
   startMessageShake?(options: {
     cycleSec: number

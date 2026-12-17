@@ -316,15 +316,29 @@ export const DialogueBox = forwardRef<DialogueBoxHandle, DialogueBoxProps>(
     const renderedBody = renderDialogueTokens(tokens, revealedCount, { region })
 
     const isShaking = shakeOffset.x !== 0 || shakeOffset.y !== 0
+    const align = dialogue.align ?? 'bottom'
+    const windowMode = dialogue.windowMode ?? 'normal'
+    const talkNameBack = dialogue.talkNameBack ?? null
+    const panelClasses = [
+      'dialogue-panel',
+      align === 'top' ? 'dialogue-panel--pos-top' : 'dialogue-panel--pos-bottom',
+      windowMode === 'cinema' ? 'dialogue-panel--cinema' : '',
+      windowMode === 'cinemaWithBase' ? 'dialogue-panel--cinema-with-base' : '',
+    ]
+      .filter(Boolean)
+      .join(' ')
 
     return (
       <div
-        className="dialogue-panel"
+        className={panelClasses}
         data-testid="dialogue-box"
         data-commit-id={dialogue.commitId}
         data-revealed={revealedCount}
         data-total={totalUnits}
         data-complete={isComplete ? 'true' : 'false'}
+        data-message-align={align}
+        data-window-mode={windowMode}
+        data-talk-name-back={talkNameBack ?? ''}
         data-shake-active={isShaking ? 'true' : 'false'}
         data-shake-offset={`${shakeOffset.x},${shakeOffset.y}`}
         data-speed-forced-normal={
@@ -352,7 +366,15 @@ export const DialogueBox = forwardRef<DialogueBoxHandle, DialogueBoxProps>(
       >
         {renderedSpeaker && (
           <div className="dialogue-header">
-            <div className="dialogue-speaker" data-testid="dialogue-speaker">
+            <div
+              className={
+                talkNameBack
+                  ? 'dialogue-speaker dialogue-speaker--custom-back'
+                  : 'dialogue-speaker'
+              }
+              data-testid="dialogue-speaker"
+              data-talk-name-back={talkNameBack ?? ''}
+            >
               {renderedSpeaker}
             </div>
           </div>

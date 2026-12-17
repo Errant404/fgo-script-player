@@ -582,8 +582,8 @@ export function parseDialogueTokens(
       continue
     }
 
-    if (cmd === 'image') {
-      const parsed = parseImageDirective(inner.trim().slice('image'.length))
+    if (cmd === 'image' || cmd === 'i') {
+      const parsed = parseImageDirective(inner.trim().slice(cmd.length))
       if (parsed) {
         const color = activeColor
         tokens.push({

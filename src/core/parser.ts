@@ -53,6 +53,7 @@ const INLINE_TEXT_ONLY_COMMANDS = new Set([
   's',
   'speed',
   'image',
+  'i',
 ])
 
 /**

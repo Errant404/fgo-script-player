@@ -80,6 +80,7 @@ export class ScriptRuntime {
   private fullScreen = false
   private skipEnabled = true
   private tapSkip: TapSkipState = createEmptyTapSkip()
+  private autoAndBackLogEnabled = true
   private characters: Record<string, CharacterSlotState> = {}
   private flags: Record<string, string> = {}
   private masterGender: 'male' | 'female' = 'male'
@@ -316,6 +317,7 @@ export class ScriptRuntime {
       fullScreen: this.fullScreen,
       skipEnabled: this.skipEnabled,
       tapSkip: { ...this.tapSkip },
+      autoAndBackLogEnabled: this.autoAndBackLogEnabled,
       defaultQuestCleared: this.defaultQuestCleared,
       questClearOverrides: { ...this.questClearOverrides },
       background: this.stage?.getBackgroundState() ?? {
@@ -433,6 +435,7 @@ export class ScriptRuntime {
     this.stage?.setFullScreen?.(false)
     this.skipEnabled = true
     this.tapSkip = createEmptyTapSkip()
+    this.autoAndBackLogEnabled = true
     this.characters = {}
     this.flags = {}
     this.ifClearMatched = false
@@ -749,6 +752,43 @@ export class ScriptRuntime {
           this.tapSkip = createEmptyTapSkip()
         }
       },
+      setAutoAndBackLogEnabled: (enabled) => {
+        if (this.autoAndBackLogEnabled === enabled) return
+        this.autoAndBackLogEnabled = enabled
+        if (!instant) {
+          this.emit()
+        }
+      },
+      setDialogueAlign: (align) => {
+        if ((this.dialogue.align ?? 'bottom') === align) return
+        this.dialogue = {
+          ...this.dialogue,
+          align,
+        }
+        if (!instant) {
+          this.emit()
+        }
+      },
+      setDialogueWindowMode: (windowMode) => {
+        if ((this.dialogue.windowMode ?? 'normal') === windowMode) return
+        this.dialogue = {
+          ...this.dialogue,
+          windowMode,
+        }
+        if (!instant) {
+          this.emit()
+        }
+      },
+      setTalkNameBack: (talkNameBack) => {
+        if ((this.dialogue.talkNameBack ?? null) === talkNameBack) return
+        this.dialogue = {
+          ...this.dialogue,
+          talkNameBack,
+        }
+        if (!instant) {
+          this.emit()
+        }
+      },
       isQuestCleared: (questId) => this.isQuestCleared(questId),
       isMaterialReplay: () => this.materialReplay,
       isRouteSelected: (questId, routeId) =>
@@ -936,6 +976,9 @@ export class ScriptRuntime {
         shake: this.dialogue.shake ? { ...this.dialogue.shake } : null,
         turnPageEnabled: this.dialogue.turnPageEnabled ?? true,
         messageSpeedForcedNormal: this.dialogue.messageSpeedForcedNormal ?? false,
+        align: this.dialogue.align ?? 'bottom',
+        windowMode: this.dialogue.windowMode ?? 'normal',
+        talkNameBack: this.dialogue.talkNameBack ?? null,
       }
     }
 
