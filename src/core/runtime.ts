@@ -16,6 +16,7 @@ import type {
   StageController,
   TapSkipState,
   WaitHandle,
+  WarBoardState,
 } from './types.ts'
 import { WaitChannelRegistry } from './waitRegistry.ts'
 
@@ -48,6 +49,16 @@ function createEmptyTapSkip(): TapSkipState {
     active: false,
     label: null,
     dontResetPress: false,
+  }
+}
+
+function createEmptyWarBoard(): WarBoardState {
+  return {
+    talkScreen: false,
+    activePieceEffects: {},
+    pieceBindings: {},
+    lastCameraMove: null,
+    eventScriptId: null,
   }
 }
 
@@ -98,6 +109,7 @@ export class ScriptRuntime {
   private charaTalk: CharacterTalkState = createDefaultCharaTalk()
   private dialogue: DialogueState = createEmptyDialogue()
   private backlogOnly = false
+  private warBoard: WarBoardState = createEmptyWarBoard()
   private messageShakeTriggerSeq = 0
   private history: HistoryEntry[] = []
   private gaps: GapRecord[] = []
@@ -386,6 +398,20 @@ export class ScriptRuntime {
         shake: this.dialogue.shake ? { ...this.dialogue.shake } : null,
       },
       backlogOnly: this.backlogOnly,
+      warBoard: {
+        talkScreen: this.warBoard.talkScreen,
+        activePieceEffects: Object.fromEntries(
+          Object.entries(this.warBoard.activePieceEffects).map(([k, v]) => [
+            k,
+            { ...v },
+          ]),
+        ),
+        pieceBindings: { ...this.warBoard.pieceBindings },
+        lastCameraMove: this.warBoard.lastCameraMove
+          ? { ...this.warBoard.lastCameraMove }
+          : null,
+        eventScriptId: this.warBoard.eventScriptId,
+      },
       history: this.history.map((h) => ({
         ...h,
         sourceRange: h.sourceRange ? [...h.sourceRange] : null,
@@ -443,6 +469,7 @@ export class ScriptRuntime {
     this.charaTalk = createDefaultCharaTalk()
     this.dialogue = createEmptyDialogue()
     this.backlogOnly = false
+    this.warBoard = createEmptyWarBoard()
     this.history = []
     this.gaps = []
     this.error = null
@@ -809,6 +836,12 @@ export class ScriptRuntime {
       },
       setBacklogOnly: (active) => {
         this.backlogOnly = active
+      },
+      updateWarBoard: (updater) => {
+        this.warBoard = updater(this.warBoard)
+        if (!instant) {
+          this.emit()
+        }
       },
       startMessageShake: (options) => {
         if (instant) {

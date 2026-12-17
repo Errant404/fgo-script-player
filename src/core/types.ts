@@ -356,11 +356,37 @@ export interface RuntimeState {
   charaTalk: CharacterTalkState
   dialogue: DialogueState
   backlogOnly?: boolean
+  warBoard?: WarBoardState
   history: HistoryEntry[]
   audio: AudioTelemetry
   gaps: GapRecord[]
   loading: boolean
   error: string | null
+}
+
+export interface WarBoardPieceEffect {
+  slot: string
+  effectName: string
+  pieceRef: string
+}
+
+export interface WarBoardCameraMove {
+  mode: 'piece' | 'pos'
+  waitFlag: number
+  durationSec: number
+  scale: number
+  easing: string
+  pieceRef?: string
+  x?: number
+  y?: number
+}
+
+export interface WarBoardState {
+  talkScreen: boolean
+  activePieceEffects: Record<string, WarBoardPieceEffect>
+  pieceBindings: Record<string, string>
+  lastCameraMove: WarBoardCameraMove | null
+  eventScriptId: string | null
 }
 
 export interface WaitHandle {
@@ -889,6 +915,7 @@ export interface CommandContext {
   setDialogueWindowMode?(mode: DialogueWindowMode): void
   setTalkNameBack?(imageName: string | null): void
   setBacklogOnly?(active: boolean): void
+  updateWarBoard?(updater: (prev: WarBoardState) => WarBoardState): void
   startMessageShake?(options: {
     cycleSec: number
     xAmp: number
