@@ -8,10 +8,12 @@ import {
   type Renderer,
 } from 'pixi.js'
 import type {
+  CharacterChangeTransition,
   CharacterFilterSpec,
   CharacterSpecialEffectMode,
   CharacterTalkState,
   CharacterTalkVisual,
+  StageCharacterChangeOptions,
   StageCharacterFadeInOptions,
   StageCharacterFadeOutOptions,
   StageCharacterMoveOptions,
@@ -276,6 +278,22 @@ interface ActiveCharaSpecialEffectTween {
   settled: boolean
 }
 
+interface ActiveCharaChangeTween {
+  slot: string
+  transition: CharacterChangeTransition
+  targetAlpha: number
+  durationSec: number
+  elapsedSec: number
+  outgoingSprite: Sprite
+  outgoingRenderTexture: RenderTexture | null
+  outgoingCroppedTexture: Texture | null
+  resolve: () => void
+  settled: boolean
+}
+
+// Procedural alternation count (4 full old/new cycles) for `[charaChange ... blink]`.
+const CHARA_CHANGE_BLINK_STEPS = 8
+
 // Procedural tint approximations for FGO `[charaSpecialEffect]` dissolve/appear shaders.
 const SPECIAL_EFFECT_DARK_ERASE_TINT = 0x3b2854 // Dark violet-black dissolve for darkEnemyErasure
 const SPECIAL_EFFECT_ENEMY_ERASE_TINT = 0xff8866 // Crimson-ember disintegration for enemyErasure
@@ -304,6 +322,7 @@ interface CharacterSpriteEntry {
   moveTween: ActiveCharaMoveTween | null
   shakeTween: ActiveCharaShakeTween | null
   specialEffectTween: ActiveCharaSpecialEffectTween | null
+  changeTween: ActiveCharaChangeTween | null
 }
 
 function evaluateEasing(name: string | undefined, t: number): number {
@@ -437,6 +456,7 @@ export class CharacterLayer {
       }
       this.stopEntryShake(entry)
       this.cancelSpecialEffectTween(entry)
+      this.cancelChangeTween(entry)
       fromAlpha = entry.sprite.visible ? entry.sprite.alpha : 0
       entry.sourceTexture = texture
       entry.svtScript = svtScript
@@ -474,6 +494,7 @@ export class CharacterLayer {
         moveTween: null,
         shakeTween: null,
         specialEffectTween: null,
+        changeTween: null,
       }
       this.characterSprites.set(slot, entry)
     }
@@ -924,6 +945,132 @@ export class CharacterLayer {
     }
   }
 
+  changeCharacter(options: StageCharacterChangeOptions): WaitHandle {
+    const {
+      slot,
+      charaGraphId,
+      texture,
+      svtScript = null,
+      face,
+      transition,
+      durationSec,
+      instant = false,
+    } = options
+
+    this.characterFaces.set(slot, face)
+    const entry = this.characterSprites.get(slot)
+    if (!entry) {
+      return { promise: Promise.resolve(), settleNow: () => {} }
+    }
+
+    this.cancelChangeTween(entry)
+
+    const safeDuration = Math.max(0, Number.isFinite(durationSec) ? durationSec : 0)
+    const shouldAnimate =
+      !instant &&
+      transition !== 'normal' &&
+      safeDuration > 0 &&
+      entry.sprite.visible &&
+      entry.sprite.alpha > 0
+
+    if (!shouldAnimate) {
+      entry.charaGraphId = charaGraphId
+      entry.sourceTexture = texture
+      entry.svtScript = svtScript
+      entry.face = face
+      this.composeCharacterTexture(entry)
+      this.layoutCharacterSprite(entry)
+      this.applyCharaTalkToEntry(entry)
+      return { promise: Promise.resolve(), settleNow: () => {} }
+    }
+
+    const targetAlpha = entry.sprite.alpha
+    const outgoingSprite = new Sprite(entry.sprite.texture)
+    outgoingSprite.label = `chara:${slot}:outgoing`
+    outgoingSprite.anchor.copyFrom(entry.sprite.anchor)
+    outgoingSprite.pivot.copyFrom(entry.sprite.pivot)
+    outgoingSprite.scale.copyFrom(entry.sprite.scale)
+    outgoingSprite.x = entry.sprite.x
+    outgoingSprite.y = entry.sprite.y
+    outgoingSprite.tint = entry.sprite.tint
+    outgoingSprite.zIndex = entry.sprite.zIndex
+    outgoingSprite.alpha = targetAlpha
+    this.container.addChild(outgoingSprite)
+
+    // Transfer ownership of outgoing GPU textures so composeCharacterTexture allocates fresh targets.
+    const outgoingRenderTexture = entry.renderTexture
+    const outgoingCroppedTexture = entry.croppedTexture
+    entry.renderTexture = null
+    entry.croppedTexture = null
+
+    entry.charaGraphId = charaGraphId
+    entry.sourceTexture = texture
+    entry.svtScript = svtScript
+    entry.face = face
+    this.composeCharacterTexture(entry)
+    this.layoutCharacterSprite(entry)
+    this.applyCharaTalkToEntry(entry)
+    entry.sprite.visible = true
+    entry.sprite.alpha = transition === 'fade' ? 0 : targetAlpha
+    if (transition === 'blink') {
+      entry.sprite.visible = false
+      outgoingSprite.visible = true
+    }
+
+    let resolveFn!: () => void
+    const promise = new Promise<void>((resolve) => {
+      resolveFn = resolve
+    })
+
+    const changeTween: ActiveCharaChangeTween = {
+      slot,
+      transition,
+      targetAlpha,
+      durationSec: safeDuration,
+      elapsedSec: 0,
+      outgoingSprite,
+      outgoingRenderTexture,
+      outgoingCroppedTexture,
+      resolve: resolveFn,
+      settled: false,
+    }
+    entry.changeTween = changeTween
+
+    return {
+      promise,
+      settleNow: () => {
+        const current = this.characterSprites.get(slot)
+        if (current && current.changeTween === changeTween) {
+          this.finishChangeTween(current, changeTween)
+        }
+      },
+    }
+  }
+
+  private cancelChangeTween(entry: CharacterSpriteEntry): void {
+    const ch = entry.changeTween
+    if (!ch) return
+    this.finishChangeTween(entry, ch)
+  }
+
+  private finishChangeTween(
+    entry: CharacterSpriteEntry,
+    ch: ActiveCharaChangeTween,
+  ): void {
+    if (ch.settled) return
+    ch.settled = true
+    entry.changeTween = null
+    if (ch.outgoingSprite.parent) {
+      ch.outgoingSprite.parent.removeChild(ch.outgoingSprite)
+    }
+    ch.outgoingSprite.destroy()
+    ch.outgoingRenderTexture?.destroy(true)
+    ch.outgoingCroppedTexture?.destroy(false)
+    entry.sprite.alpha = ch.targetAlpha
+    entry.sprite.visible = ch.targetAlpha > 0
+    ch.resolve()
+  }
+
   setCharacterShadow(slot: string, shadow: boolean): void {
     this.characterShadows.set(slot, shadow)
     const entry = this.characterSprites.get(slot)
@@ -1002,19 +1149,26 @@ export class CharacterLayer {
       const tween = entry.tween
       const moveTween = entry.moveTween
       const fxTween = entry.specialEffectTween
+      const changeTween = entry.changeTween
       const alphaTransitioning = Boolean(tween && !tween.settled)
       const moveTransitioning = Boolean(moveTween && !moveTween.settled)
       const fxTransitioning = Boolean(fxTween && !fxTween.settled)
+      const changeTransitioning = Boolean(changeTween && !changeTween.settled)
       const transitioning =
-        alphaTransitioning || moveTransitioning || fxTransitioning
+        alphaTransitioning ||
+        moveTransitioning ||
+        fxTransitioning ||
+        changeTransitioning
       const progress =
-        fxTransitioning && fxTween && fxTween.durationSec > 0
-          ? Math.min(1, fxTween.elapsedSec / fxTween.durationSec)
-          : moveTransitioning && moveTween && moveTween.durationSec > 0
-            ? Math.min(1, moveTween.elapsedSec / moveTween.durationSec)
-            : tween && tween.durationSec > 0
-              ? Math.min(1, tween.elapsedSec / tween.durationSec)
-              : 1
+        changeTransitioning && changeTween && changeTween.durationSec > 0
+          ? Math.min(1, changeTween.elapsedSec / changeTween.durationSec)
+          : fxTransitioning && fxTween && fxTween.durationSec > 0
+            ? Math.min(1, fxTween.elapsedSec / fxTween.durationSec)
+            : moveTransitioning && moveTween && moveTween.durationSec > 0
+              ? Math.min(1, moveTween.elapsedSec / moveTween.durationSec)
+              : tween && tween.durationSec > 0
+                ? Math.min(1, tween.elapsedSec / tween.durationSec)
+                : 1
       out[slot] = {
         slot,
         charaGraphId: entry.charaGraphId,
@@ -1141,6 +1295,23 @@ export class CharacterLayer {
           this.applySpecialEffectVisual(entry, fxTween, progress)
         }
       }
+
+      const changeTween = entry.changeTween
+      if (changeTween && !changeTween.settled) {
+        changeTween.elapsedSec += dtSec
+        const t = Math.min(1, changeTween.elapsedSec / changeTween.durationSec)
+        if (t >= 1) {
+          this.finishChangeTween(entry, changeTween)
+        } else if (changeTween.transition === 'fade') {
+          entry.sprite.alpha = changeTween.targetAlpha * t
+          changeTween.outgoingSprite.alpha = changeTween.targetAlpha * (1 - t)
+        } else if (changeTween.transition === 'blink') {
+          const stepIdx = Math.floor(t * CHARA_CHANGE_BLINK_STEPS)
+          const showNew = stepIdx % 2 === 1
+          entry.sprite.visible = showNew
+          changeTween.outgoingSprite.visible = !showNew
+        }
+      }
     }
   }
 
@@ -1192,6 +1363,7 @@ export class CharacterLayer {
       }
       this.stopEntryShake(entry)
       this.cancelSpecialEffectTween(entry)
+      this.cancelChangeTween(entry)
       if (entry.colorFilter) {
         entry.sprite.filters = null
         entry.colorFilter.destroy()

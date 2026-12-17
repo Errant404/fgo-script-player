@@ -397,6 +397,19 @@ export interface StageCharacterSpecialEffectOptions {
   instant?: boolean
 }
 
+export type CharacterChangeTransition = 'fade' | 'normal' | 'blink'
+
+export interface StageCharacterChangeOptions {
+  slot: string
+  charaGraphId: string
+  texture: import('pixi.js').Texture
+  svtScript?: SvtScriptMeta | null
+  face: number
+  transition: CharacterChangeTransition
+  durationSec: number
+  instant?: boolean
+}
+
 export interface StageCharacterSpriteState {
   slot: string
   charaGraphId: string
@@ -437,6 +450,7 @@ export interface StageController {
   setCharacterFilter?(slot: string, filter: CharacterFilterSpec | null): void
   fadeInCharacter?(options: StageCharacterFadeInOptions): WaitHandle
   fadeOutCharacter?(options: StageCharacterFadeOutOptions): WaitHandle
+  changeCharacter?(options: StageCharacterChangeOptions): WaitHandle
   moveCharacter?(options: StageCharacterMoveOptions): WaitHandle
   shakeCharacter?(options: StageCharacterShakeOptions): WaitHandle
   stopCharacterShake?(slot?: string): void
