@@ -218,6 +218,15 @@ export interface StageCharacterFadeOutOptions {
   instant?: boolean
 }
 
+export interface StageCharacterMoveOptions {
+  slot: string
+  toX: number
+  toY: number
+  durationSec: number
+  easing?: string
+  instant?: boolean
+}
+
 export interface StageCharacterSpriteState {
   slot: string
   charaGraphId: string
@@ -242,6 +251,7 @@ export interface StageController {
   setCharacterFace?(slot: string, face: number): void
   fadeInCharacter?(options: StageCharacterFadeInOptions): WaitHandle
   fadeOutCharacter?(options: StageCharacterFadeOutOptions): WaitHandle
+  moveCharacter?(options: StageCharacterMoveOptions): WaitHandle
   getCharacterSprites?(): Record<string, StageCharacterSpriteState>
   getCharacterAlpha?(slot: string): number | undefined
   setWipeFilter?(pattern: string, range: number, softness: number): void

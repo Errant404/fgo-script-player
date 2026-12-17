@@ -8,6 +8,7 @@ import type {
   StageBackgroundOptions,
   StageCharacterFadeInOptions,
   StageCharacterFadeOutOptions,
+  StageCharacterMoveOptions,
   StageCharacterSpriteState,
   StageController,
   StageFadeOptions,
@@ -76,6 +77,51 @@ interface ActiveCharaTween {
   settled: boolean
 }
 
+interface ActiveCharaMoveTween {
+  slot: string
+  fromX: number
+  fromY: number
+  toX: number
+  toY: number
+  durationSec: number
+  elapsedSec: number
+  easing?: string
+  resolve: () => void
+  settled: boolean
+}
+
+function evaluateEasing(name: string | undefined, t: number): number {
+  if (!name || t <= 0 || t >= 1) return t
+  switch (name) {
+    case 'easeInSine':
+      return 1 - Math.cos((t * Math.PI) / 2)
+    case 'easeOutSine':
+      return Math.sin((t * Math.PI) / 2)
+    case 'easeInOutSine':
+      return -(Math.cos(Math.PI * t) - 1) / 2
+    case 'easeInQuad':
+      return t * t
+    case 'easeOutQuad':
+      return 1 - (1 - t) * (1 - t)
+    case 'easeInOutQuad':
+      return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2
+    case 'easeInCubic':
+      return t * t * t
+    case 'easeOutCubic':
+      return 1 - Math.pow(1 - t, 3)
+    case 'easeInOutCubic':
+      return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2
+    case 'easeInQuart':
+      return t * t * t * t
+    case 'easeOutQuart':
+      return 1 - Math.pow(1 - t, 4)
+    case 'easeInOutQuart':
+      return t < 0.5 ? 8 * t * t * t * t : 1 - Math.pow(-2 * t + 2, 4) / 2
+    default:
+      return t
+  }
+}
+
 interface CharacterSpriteEntry {
   slot: string
   charaGraphId: string
@@ -85,6 +131,7 @@ interface CharacterSpriteEntry {
   scale: number
   depth: number
   tween: ActiveCharaTween | null
+  moveTween: ActiveCharaMoveTween | null
 }
 /**
  * PixiJS v8 (WebGL2) stage renderer:
@@ -318,6 +365,11 @@ export class PixiStage implements StageController {
         entry.tween.resolve()
         entry.tween = null
       }
+      if (entry.moveTween && !entry.moveTween.settled) {
+        entry.moveTween.settled = true
+        entry.moveTween.resolve()
+        entry.moveTween = null
+      }
       fromAlpha = entry.sprite.visible ? entry.sprite.alpha : 0
       if (entry.sprite.texture !== texture) {
         entry.sprite.texture = texture
@@ -340,6 +392,7 @@ export class PixiStage implements StageController {
         scale,
         depth,
         tween: null,
+        moveTween: null,
       }
       this.characterSprites.set(slot, entry)
     }
@@ -384,18 +437,114 @@ export class PixiStage implements StageController {
     }
   }
 
+  moveCharacter(options: StageCharacterMoveOptions): WaitHandle {
+    const {
+      slot,
+      toX,
+      toY,
+      durationSec,
+      easing,
+      instant = false,
+    } = options
+    const safeDuration = Math.max(0, Number.isFinite(durationSec) ? durationSec : 0)
+    const entry = this.characterSprites.get(slot)
+    if (!entry) {
+      return {
+        promise: Promise.resolve(),
+        settleNow: () => {},
+      }
+    }
+
+    if (entry.moveTween && !entry.moveTween.settled) {
+      entry.moveTween.settled = true
+      entry.moveTween.resolve()
+      entry.moveTween = null
+    }
+
+    if (instant || safeDuration <= 0) {
+      entry.x = toX
+      entry.y = toY
+      entry.sprite.x = this._logicalWidth / 2 + toX
+      entry.sprite.y = -toY
+      return {
+        promise: Promise.resolve(),
+        settleNow: () => {},
+      }
+    }
+
+    const fromX = entry.x
+    const fromY = entry.y
+    let resolveFn!: () => void
+    const promise = new Promise<void>((resolve) => {
+      resolveFn = resolve
+    })
+
+    const moveTween: ActiveCharaMoveTween = {
+      slot,
+      fromX,
+      fromY,
+      toX,
+      toY,
+      durationSec: safeDuration,
+      elapsedSec: 0,
+      easing,
+      resolve: resolveFn,
+      settled: false,
+    }
+    entry.moveTween = moveTween
+
+    return {
+      promise,
+      settleNow: () => {
+        const current = this.characterSprites.get(slot)
+        if (current && current.moveTween === moveTween) {
+          this.finishCharacterMoveTween(current, moveTween)
+        }
+      },
+    }
+  }
+
   private updateCharacterTweens(dtSec: number): void {
     for (const entry of this.characterSprites.values()) {
       const tween = entry.tween
-      if (!tween || tween.settled) continue
-      tween.elapsedSec += dtSec
-      const progress = Math.min(1, tween.elapsedSec / tween.durationSec)
-      entry.sprite.alpha =
-        tween.fromAlpha + (tween.toAlpha - tween.fromAlpha) * progress
-      if (progress >= 1) {
-        this.finishCharacterTween(entry, tween)
+      if (tween && !tween.settled) {
+        tween.elapsedSec += dtSec
+        const progress = Math.min(1, tween.elapsedSec / tween.durationSec)
+        entry.sprite.alpha =
+          tween.fromAlpha + (tween.toAlpha - tween.fromAlpha) * progress
+        if (progress >= 1) {
+          this.finishCharacterTween(entry, tween)
+        }
+      }
+
+      const moveTween = entry.moveTween
+      if (moveTween && !moveTween.settled) {
+        moveTween.elapsedSec += dtSec
+        const rawProgress = Math.min(1, moveTween.elapsedSec / moveTween.durationSec)
+        const eased = evaluateEasing(moveTween.easing, rawProgress)
+        entry.x = moveTween.fromX + (moveTween.toX - moveTween.fromX) * eased
+        entry.y = moveTween.fromY + (moveTween.toY - moveTween.fromY) * eased
+        entry.sprite.x = this._logicalWidth / 2 + entry.x
+        entry.sprite.y = -entry.y
+        if (rawProgress >= 1) {
+          this.finishCharacterMoveTween(entry, moveTween)
+        }
       }
     }
+  }
+
+  private finishCharacterMoveTween(
+    entry: CharacterSpriteEntry,
+    moveTween: ActiveCharaMoveTween,
+  ): void {
+    if (moveTween.settled) return
+    moveTween.settled = true
+    entry.x = moveTween.toX
+    entry.y = moveTween.toY
+    entry.sprite.x = this._logicalWidth / 2 + moveTween.toX
+    entry.sprite.y = -moveTween.toY
+    entry.moveTween = null
+    moveTween.resolve()
   }
 
   private finishCharacterTween(
@@ -414,11 +563,16 @@ export class PixiStage implements StageController {
     const out: Record<string, StageCharacterSpriteState> = {}
     for (const [slot, entry] of this.characterSprites.entries()) {
       const tween = entry.tween
-      const transitioning = Boolean(tween && !tween.settled)
+      const moveTween = entry.moveTween
+      const alphaTransitioning = Boolean(tween && !tween.settled)
+      const moveTransitioning = Boolean(moveTween && !moveTween.settled)
+      const transitioning = alphaTransitioning || moveTransitioning
       const progress =
-        tween && tween.durationSec > 0
-          ? Math.min(1, tween.elapsedSec / tween.durationSec)
-          : 1
+        moveTransitioning && moveTween && moveTween.durationSec > 0
+          ? Math.min(1, moveTween.elapsedSec / moveTween.durationSec)
+          : tween && tween.durationSec > 0
+            ? Math.min(1, tween.elapsedSec / tween.durationSec)
+            : 1
       out[slot] = {
         slot,
         charaGraphId: entry.charaGraphId,
@@ -1134,6 +1288,11 @@ export class PixiStage implements StageController {
         entry.tween.settled = true
         entry.tween.resolve()
         entry.tween = null
+      }
+      if (entry.moveTween && !entry.moveTween.settled) {
+        entry.moveTween.settled = true
+        entry.moveTween.resolve()
+        entry.moveTween = null
       }
       this.characterLayer.removeChild(entry.sprite)
       entry.sprite.destroy()
