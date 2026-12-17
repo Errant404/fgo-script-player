@@ -1,5 +1,6 @@
 import type { ScriptCommand, StageState } from '../types';
 import {
+  allocEffectNonce,
   normalizeColor,
   parseColorWithAlpha,
   parseNum,
@@ -314,7 +315,7 @@ export function executeOverlayCommand(cmd: ScriptCommand, state: StageState): bo
           durationSec: cmd.durationSec,
           staticProgress: cmd.staticProgress,
           feather: cmd.feather,
-          nonce: (state.wipeOverlay?.nonce ?? 0) + 1,
+          nonce: allocEffectNonce(state),
         };
       }
       return true;
@@ -330,7 +331,7 @@ export function executeOverlayCommand(cmd: ScriptCommand, state: StageState): bo
                 alpha: 0,
                 inSec: 0,
                 outSec: cmd.outSec,
-                nonce: state.flash.nonce + 1,
+                nonce: allocEffectNonce(state),
               }
             : null;
       } else {
@@ -342,7 +343,7 @@ export function executeOverlayCommand(cmd: ScriptCommand, state: StageState): bo
           alpha2: cmd.alpha2 ?? 0,
           inSec: cmd.inSec,
           outSec: cmd.outSec,
-          nonce: (state.flash?.nonce ?? 0) + 1,
+          nonce: allocEffectNonce(state),
         };
       }
       return true;
@@ -362,7 +363,7 @@ export function executeOverlayCommand(cmd: ScriptCommand, state: StageState): bo
               powerX: cmd.powerX,
               powerY: cmd.powerY,
               durationSec: cmd.durationSec,
-              nonce: (state.messageShake?.nonce ?? 0) + 1,
+              nonce: allocEffectNonce(state),
             };
       } else {
         state.stageShake = cmd.stop
@@ -372,7 +373,7 @@ export function executeOverlayCommand(cmd: ScriptCommand, state: StageState): bo
               powerX: cmd.powerX,
               powerY: cmd.powerY,
               durationSec: cmd.durationSec,
-              nonce: (state.stageShake?.nonce ?? 0) + 1,
+              nonce: allocEffectNonce(state),
             };
       }
       return true;

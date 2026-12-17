@@ -19,6 +19,24 @@ export const CHARA_FIGURE_DEFAULT_SIZE = 1024;
 export const CHARA_FACE_DEFAULT_SIZE = 256;
 export const CHARA_FACE_PAGE_SIZE = 1024;
 
+/**
+ * Default scale for `[imageSet <code> <name> <pos> 1]` under `[enableFullScreen]`.
+ * Subsequent `[charaScale]` commands overwrite `slot.scale` normally.
+ */
+export const IMAGE_FULLSCREEN_DEFAULT_SCALE =
+  STAGE_WIDTH_FULLSCREEN / CHARA_FIGURE_DEFAULT_SIZE;
+
+/**
+ * Explicit logical dimensions for `Image/` curtain assets under `[enableFullScreen]`.
+ * Atlas Academy CDN exports bare 1024x1024 Texture2D PNGs without Unity `UIImageM`
+ * prefab dimensions; solid black/white curtains span the widescreen width (1344px)
+ * while preserving 1024px vertical height for cinema-bar offsets (`y = ±730..±760`).
+ */
+export const IMAGE_FULLSCREEN_LOGICAL_SIZE: Record<string, { width: number; height: number }> = {
+  back10000: { width: STAGE_WIDTH_FULLSCREEN, height: CHARA_FIGURE_DEFAULT_SIZE },
+  back10001: { width: STAGE_WIDTH_FULLSCREEN, height: CHARA_FIGURE_DEFAULT_SIZE },
+};
+
 // Equip (Craft Essence) slot layout
 export const EQUIP_DISPLAY_WIDTH = 280;
 export const EQUIP_DEFAULT_TOP = 60;
@@ -36,8 +54,9 @@ export const SCENE_SET_DEFAULT_DEPTH = -5;
 export const SLOT_Z_INDEX_BASE = 10;
 export const SLOT_Z_INDEX_DEPTH_STEP = 10;
 export const SLOT_Z_INDEX_TALKING_BOOST = 2;
-export const SLOT_Z_INDEX_EQUIP_OFFSET = 20;
-export const SLOT_Z_INDEX_IMAGE_OFFSET = 15;
+// Tie-breaker offsets strictly < SLOT_Z_INDEX_DEPTH_STEP so explicit [charaDepth] always wins
+export const SLOT_Z_INDEX_IMAGE_OFFSET = 4;
+export const SLOT_Z_INDEX_EQUIP_OFFSET = 6;
 export const SLOT_CHILD_DEPTH_OFFSET = 0.1;
 
 export const DIMMED_CHARACTER_BRIGHTNESS = 0.62;

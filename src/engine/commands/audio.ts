@@ -1,6 +1,7 @@
 import {
   getBgmAssetUrl,
   getSoundEffectUrl,
+  getTVoiceAssetUrl,
   getVoiceAssetUrl,
 } from '../../services/atlasApi';
 import type { AudioSideEffect } from '../runtime';
@@ -147,6 +148,25 @@ export const audioCommandGroups: CommandGroup[] = [
     }),
   },
   {
+    names: ['tVoice'],
+    parse: (_cmd, params, _raw, lineNumber, ctx) => ({
+      type: 'VOICE',
+      lineNumber,
+      fileName: params[2] ?? params[1] ?? '',
+      assetUrl: getTVoiceAssetUrl(ctx.region, params[1] ?? '', params[2] ?? ''),
+    }),
+  },
+  {
+    names: ['tVoiceUser'],
+    parse: (_cmd, params, _raw, lineNumber, ctx) => ({
+      type: 'VOICE',
+      lineNumber,
+      fileName: params[2] ?? params[1] ?? '',
+      assetUrl: getTVoiceAssetUrl(ctx.region, params[1] ?? '', params[2] ?? ''),
+      femaleAssetUrl: getTVoiceAssetUrl(ctx.region, params[3] ?? params[1] ?? '', params[4] ?? params[2] ?? ''),
+    }),
+  },
+  {
     names: ['voiceStop'],
     parse: (_cmd, params, _raw, lineNumber) => ({
       type: 'VOICE_STOP',
@@ -175,7 +195,8 @@ export const audioCommandGroups: CommandGroup[] = [
 export function executeAudioCommand(
   cmd: ScriptCommand,
   state: StageState,
-  audioEffects: AudioSideEffect[]
+  audioEffects: AudioSideEffect[],
+  masterGender: 'male' | 'female' = 'male'
 ): boolean {
   switch (cmd.type) {
     case 'BGM':
@@ -201,6 +222,10 @@ export function executeAudioCommand(
       audioEffects.push({ type: 'bgmVolume', volume: cmd.volume, fadeSec: cmd.durationSec });
       return true;
     case 'SE':
+      if (cmd.loop && cmd.fileName) {
+        if (!state.activeLoopSe) state.activeLoopSe = {};
+        state.activeLoopSe[cmd.fileName] = { url: cmd.assetUrl, volume: 1 };
+      }
       audioEffects.push({
         type: 'se',
         fileName: cmd.fileName,
@@ -209,9 +234,22 @@ export function executeAudioCommand(
       });
       return true;
     case 'SE_STOP':
+      if (state.activeLoopSe) {
+        if (cmd.fileName) {
+          delete state.activeLoopSe[cmd.fileName];
+        } else {
+          state.activeLoopSe = {};
+        }
+      }
       audioEffects.push({ type: 'seStop', fileName: cmd.fileName, fadeSec: cmd.fadeoutSec });
       return true;
     case 'SE_VOLUME':
+      if (state.activeLoopSe && cmd.fileName && state.activeLoopSe[cmd.fileName]) {
+        state.activeLoopSe[cmd.fileName] = {
+          ...state.activeLoopSe[cmd.fileName],
+          volume: cmd.volume,
+        };
+      }
       audioEffects.push({
         type: 'seVolume',
         fileName: cmd.fileName,
@@ -219,14 +257,17 @@ export function executeAudioCommand(
         fadeSec: cmd.durationSec,
       });
       return true;
-    case 'VOICE':
-      audioEffects.push({ type: 'voice', fileName: cmd.fileName, assetUrl: cmd.assetUrl });
+    case 'VOICE': {
+      const url = masterGender === 'female' && cmd.femaleAssetUrl ? cmd.femaleAssetUrl : cmd.assetUrl;
+      audioEffects.push({ type: 'voice', fileName: cmd.fileName, assetUrl: url });
       return true;
+    }
     case 'VOICE_STOP':
       audioEffects.push({ type: 'voiceStop', fileName: cmd.fileName });
       return true;
     case 'SOUND_STOP_ALL':
       state.bgm = null;
+      state.activeLoopSe = {};
       audioEffects.push({ type: 'soundStopAll' });
       return true;
     default:

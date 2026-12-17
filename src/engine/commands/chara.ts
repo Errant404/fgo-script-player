@@ -9,10 +9,12 @@ import {
   COMM_CHARA_TRANSITION_SEC,
   COMM_CHARA_VERTICAL_OFFSET,
   EQUIP_DEFAULT_DEPTH,
+  IMAGE_FULLSCREEN_DEFAULT_SCALE,
   removeTalkingSlot,
 } from '../constants';
-import type { ScriptCommand, StageState } from '../types';
+import type { CharacterSlotState, LoopMoveWaypoint, ScriptCommand, StageState } from '../types';
 import {
+  allocEffectNonce,
   applyFsOffset,
   getOrCreateSlot,
   parseFsOffset,
@@ -20,6 +22,27 @@ import {
   parsePosition,
   type CommandGroup,
 } from './helpers';
+
+const RESET_LAYER_KEYWORDS = new Set(['normal', 'main', 'nomal', 'nnormal', 'noraml']);
+
+function hideSlot(
+  state: StageState,
+  slot: CharacterSlotState,
+  durationSec: number,
+  clearProcedural = false
+): void {
+  slot.visible = false;
+  slot.alpha = 0;
+  slot.opacityTransitionSec = durationSec;
+  slot.fadeLoop = undefined;
+  if (clearProcedural) {
+    slot.loopMove = undefined;
+    slot.moveReturn = undefined;
+    slot.shake = null;
+    slot.cutin = undefined;
+  }
+  state.talkingCode = removeTalkingSlot(state.talkingCode, slot.code);
+}
 
 export const charaCommandGroups: CommandGroup[] = [
   {
@@ -33,7 +56,7 @@ export const charaCommandGroups: CommandGroup[] = [
         code: params[1] ?? '',
         charaGraphId,
         assetUrl: getCharaFigureMergedUrl(ctx.region, params[2] ?? '0'),
-        baseFace: parseInt(params[3] ?? '1', 10) || 0,
+        basePosition: parsePosition(params[3]),
         baseName: params[4] ?? '',
       };
     },
@@ -53,7 +76,7 @@ export const charaCommandGroups: CommandGroup[] = [
         assetUrl: getCharaFigureMergedUrl(ctx.region, params[2] ?? '0'),
         femaleCharaGraphId: femaleId,
         femaleAssetUrl: getCharaFigureMergedUrl(ctx.region, params[3] ?? params[2] ?? '0'),
-        baseFace: parseInt(params[4] ?? '0', 10) || 0,
+        basePosition: parsePosition(params[4]),
         baseName: params[5] ?? '',
       };
     },
@@ -81,8 +104,11 @@ export const charaCommandGroups: CommandGroup[] = [
           : cmd === 'horizontalImageSet'
             ? 'horizontal'
             : 'normal';
+      const isMaster = cmd === 'masterImageSet';
       const imageName = params[2] ?? '';
-      const femaleImageName = cmd === 'masterImageSet' ? params[3] : undefined;
+      const femaleImageName = isMaster ? params[3] : undefined;
+      const posToken = isMaster ? params[4] : params[3];
+      const fsFlagToken = isMaster ? params[5] : params[4];
       return {
         type: 'IMAGE_SET',
         lineNumber,
@@ -91,6 +117,8 @@ export const charaCommandGroups: CommandGroup[] = [
         assetUrl: getImageAssetUrl(ctx.region, imageName),
         femaleAssetUrl: femaleImageName ? getImageAssetUrl(ctx.region, femaleImageName) : undefined,
         variant,
+        basePosition: parsePosition(posToken),
+        fullScreenScale: variant === 'normal' && fsFlagToken === '1',
       };
     },
   },
@@ -102,7 +130,7 @@ export const charaCommandGroups: CommandGroup[] = [
       code: params[1] ?? '',
       equipId: params[2] ?? '',
       assetUrl: getEquipAssetUrl(ctx.region, params[2] ?? ''),
-      baseFace: parseInt(params[3] ?? '0', 10) || 0,
+      basePosition: parsePosition(params[3]),
       baseName: params[4] ?? '',
     }),
   },
@@ -141,10 +169,12 @@ export const charaCommandGroups: CommandGroup[] = [
   {
     names: ['charaTalk'],
     parse: (_cmd, params, _raw, lineNumber) => {
-      const target = params[1] ?? '';
-      if (target === 'on' || target === 'off' || target === 'depthOn' || target === 'depthOff') {
-        return { type: 'CHARA_TALK_TOGGLE', lineNumber, toggle: target };
-      }
+      const target = (params[1] ?? '').trim();
+      const low = target.toLowerCase();
+      if (low === 'on') return { type: 'CHARA_TALK_TOGGLE', lineNumber, toggle: 'on' };
+      if (low === 'off') return { type: 'CHARA_TALK_TOGGLE', lineNumber, toggle: 'off' };
+      if (low === 'depthon') return { type: 'CHARA_TALK_TOGGLE', lineNumber, toggle: 'depthOn' };
+      if (low === 'depthoff') return { type: 'CHARA_TALK_TOGGLE', lineNumber, toggle: 'depthOff' };
       return { type: 'CHARA_TALK', lineNumber, code: target };
     },
   },
@@ -248,7 +278,7 @@ export const charaCommandGroups: CommandGroup[] = [
       lineNumber,
       code: params[1] ?? '',
       durationSec: parseNum(params[2]),
-      alpha: parseNum(params[3], 1),
+      alpha: Math.max(0, Math.min(1, parseNum(params[3], 1))),
     }),
   },
   {
@@ -441,21 +471,61 @@ export const charaCommandGroups: CommandGroup[] = [
   {
     names: ['charaRelativeLoopMove', 'charaRelativeLoopMoveEase'],
     parse: (cmd, params, _raw, lineNumber) => {
-      // [charaRelativeLoopMove <code> <loops> <dx1,dy1> <dx2,dy2> <dur1> <dur2> <wait> [easing]]
-      const p1 = parsePosition(params[3]);
-      const p2 = parsePosition(params[4]);
+      // Real FGO format: [charaRelativeLoopMove(Ease) <code> <N> <dx1,dy1>..<dxN,dyN> <dur1>..<durN> <loops> [easing]]
+      const rawN = params[2];
+      const isExplicitCount = rawN !== undefined && /^\d+$/.test(rawN) && parseInt(rawN, 10) >= 1;
+      if (isExplicitCount) {
+        const n = parseInt(rawN, 10);
+        const waypoints: LoopMoveWaypoint[] = [];
+        for (let i = 0; i < n; i++) {
+          const pt = parsePosition(params[3 + i]);
+          const dur = parseNum(params[3 + n + i]);
+          waypoints.push({ dx: pt.x, dy: pt.y, durationSec: dur });
+        }
+        const loopsToken = params[3 + 2 * n];
+        const isLoopsNum = loopsToken !== undefined && /^-?\d+$/.test(loopsToken);
+        const loops = isLoopsNum ? parseInt(loopsToken, 10) || 0 : 0;
+        const easing =
+          cmd === 'charaRelativeLoopMoveEase'
+            ? isLoopsNum
+              ? params[4 + 2 * n]
+              : loopsToken
+            : undefined;
+        const w0 = waypoints[0] ?? { dx: 0, dy: 0, durationSec: 0 };
+        const w1 = waypoints[1] ?? { dx: 0, dy: 0, durationSec: 0 };
+        return {
+          type: 'CHARA_LOOP_MOVE',
+          lineNumber,
+          code: params[1] ?? '',
+          loops,
+          dx1: w0.dx,
+          dy1: w0.dy,
+          dx2: w1.dx,
+          dy2: w1.dy,
+          dur1Sec: w0.durationSec,
+          dur2Sec: w1.durationSec,
+          waypoints,
+          easing,
+        };
+      }
+      // Fallback for short/malformed forms like [charaRelativeLoopMove A 0,10 0.2]
+      const p1 = parsePosition(params[2]);
+      const dur1 = parseNum(params[3], 0.2);
       return {
         type: 'CHARA_LOOP_MOVE',
         lineNumber,
         code: params[1] ?? '',
-        loops: parseInt(params[2] ?? '0', 10) || 0,
+        loops: 0,
         dx1: p1.x,
         dy1: p1.y,
-        dx2: p2.x,
-        dy2: p2.y,
-        dur1Sec: parseNum(params[5]),
-        dur2Sec: parseNum(params[6]),
-        easing: cmd === 'charaRelativeLoopMoveEase' ? params[8] ?? params[7] : undefined,
+        dx2: 0,
+        dy2: 0,
+        dur1Sec: dur1,
+        dur2Sec: dur1,
+        waypoints: [
+          { dx: p1.x, dy: p1.y, durationSec: dur1 },
+          { dx: 0, dy: 0, durationSec: dur1 },
+        ],
       };
     },
   },
@@ -492,18 +562,25 @@ export const charaCommandGroups: CommandGroup[] = [
   {
     names: ['charaLayer'],
     parse: (_cmd, params, _raw, lineNumber) => {
-      const isSubCameraLayer = params[2] === 'sub' || params.some((p) => p.startsWith('#'));
-      const isNormalLayer = params[2] === 'normal';
+      const arg2Low = (params[2] ?? '').toLowerCase();
+      // Check reset keywords BEFORE checking '#' so e.g. [charaLayer M normal #A] resets cleanly
+      const isNormalLayer = RESET_LAYER_KEYWORDS.has(arg2Low);
+      const isSubCameraLayer =
+        !isNormalLayer && (arg2Low === 'sub' || params.some((p) => p.startsWith('#')));
+      const isSingleArgReset = !isNormalLayer && !isSubCameraLayer && !params[2];
       const subTarget = isSubCameraLayer
         ? (params.find((p) => p.startsWith('#')) ?? '#A')
-        : isNormalLayer
+        : isNormalLayer || isSingleArgReset
           ? ''
           : undefined;
       return {
         type: 'CHARA_LAYER',
         lineNumber,
         parentCode: !isSubCameraLayer && !isNormalLayer && params[2] ? params[1] : undefined,
-        childCode: isSubCameraLayer || isNormalLayer ? (params[1] ?? '') : (params[2] ?? params[1] ?? ''),
+        childCode:
+          isSubCameraLayer || isNormalLayer || isSingleArgReset
+            ? (params[1] ?? '')
+            : (params[2] ?? params[1] ?? ''),
         subCameraLayer: subTarget,
       };
     },
@@ -592,7 +669,7 @@ export const charaCommandGroups: CommandGroup[] = [
         charaGraphId,
         assetUrl: getCharaFigureMergedUrl(ctx.region, params[1] ?? '0'),
         position: params[2] !== undefined ? parsePosition(params[2]) : { x: 0, y: 0 },
-        face: parseInt(params[3] ?? '0', 10) || 0,
+        face: parseInt((params.length >= 6 ? params[5] : params[3]) ?? '0', 10) || 0,
       };
     },
   },
@@ -630,13 +707,13 @@ export function executeCharaCommand(
         charaGraphId: useFemale ? cmd.femaleCharaGraphId : cmd.charaGraphId,
         assetUrl: useFemale && cmd.femaleAssetUrl ? cmd.femaleAssetUrl : cmd.assetUrl,
         baseName: cmd.baseName,
-        face: cmd.baseFace,
+        face: 0,
         faceTransitionSec: 0,
         crossFadeSec: 0,
         visible: false,
         alpha: 1,
-        x: prev?.x ?? 0,
-        y: prev?.y ?? 0,
+        x: cmd.basePosition.x,
+        y: cmd.basePosition.y,
         scale: 1,
         depth: prev?.depth ?? 0,
         filter: 'normal',
@@ -647,6 +724,7 @@ export function executeCharaCommand(
         transitionSec: 0,
         scaleTransitionSec: 0,
         rotationTransitionSec: 0,
+        rotationXTransitionSec: 0,
         opacityTransitionSec: 0,
         shake: null,
         activeEffects: [],
@@ -657,9 +735,10 @@ export function executeCharaCommand(
     case 'IMAGE_CHANGE': {
       const slot = getOrCreateSlot(state.characters, cmd.code);
       slot.assetType = 'image';
+      slot.charaGraphId = undefined;
       slot.assetUrl = cmd.assetUrl;
       slot.baseName = cmd.imageName;
-      slot.transitionSec = cmd.durationSec;
+      slot.crossFadeSec = cmd.durationSec;
       return true;
     }
 
@@ -677,9 +756,9 @@ export function executeCharaCommand(
         crossFadeSec: 0,
         visible: false,
         alpha: 1,
-        x: 0,
-        y: 0,
-        scale: 1,
+        x: cmd.basePosition.x,
+        y: cmd.basePosition.y,
+        scale: cmd.fullScreenScale && state.fullScreen ? IMAGE_FULLSCREEN_DEFAULT_SCALE : 1,
         depth: 0,
         filter: 'normal',
         flipX: false,
@@ -689,6 +768,7 @@ export function executeCharaCommand(
         transitionSec: 0,
         scaleTransitionSec: 0,
         rotationTransitionSec: 0,
+        rotationXTransitionSec: 0,
         opacityTransitionSec: 0,
         shake: null,
         activeEffects: [],
@@ -702,13 +782,13 @@ export function executeCharaCommand(
         assetType: 'equip',
         assetUrl: cmd.assetUrl,
         baseName: cmd.baseName,
-        face: cmd.baseFace,
+        face: 0,
         faceTransitionSec: 0,
         crossFadeSec: 0,
         visible: false,
         alpha: 1,
-        x: 0,
-        y: 0,
+        x: cmd.basePosition.x,
+        y: cmd.basePosition.y,
         scale: 1,
         depth: EQUIP_DEFAULT_DEPTH,
         filter: 'normal',
@@ -719,6 +799,7 @@ export function executeCharaCommand(
         transitionSec: 0,
         scaleTransitionSec: 0,
         rotationTransitionSec: 0,
+        rotationXTransitionSec: 0,
         opacityTransitionSec: 0,
         shake: null,
         activeEffects: [],
@@ -737,7 +818,7 @@ export function executeCharaCommand(
     }
 
     case 'CHARA_TALK':
-      state.talkingCode = cmd.code;
+      state.talkingCode = cmd.code ? cmd.code : null;
       return true;
 
     case 'CHARA_TALK_TOGGLE':
@@ -768,9 +849,8 @@ export function executeCharaCommand(
       slot.visible = true;
       slot.alpha = 1;
       slot.opacityTransitionSec = cmd.durationSec;
-      if (cmd.overlay) {
-        slot.isOverlay = true;
-      }
+      slot.fadeLoop = undefined;
+      slot.isOverlay = Boolean(cmd.overlay);
       if (cmd.position) {
         slot.x = applyFsOffset(cmd.position.x, cmd.fsOffset);
         slot.y = cmd.position.y;
@@ -781,26 +861,29 @@ export function executeCharaCommand(
 
     case 'CHARA_FADE_OUT': {
       const slot = getOrCreateSlot(state.characters, cmd.code);
-      slot.visible = false;
-      slot.alpha = 0;
-      slot.opacityTransitionSec = cmd.durationSec;
+      hideSlot(state, slot, cmd.durationSec, false);
       if (cmd.cutStyle) {
         slot.cutin = {
           direction: 'out',
           style: cmd.cutStyle,
           durationSec: cmd.durationSec,
-          nonce: (slot.cutin?.nonce ?? 0) + 1,
+          nonce: allocEffectNonce(state),
         };
       }
-      state.talkingCode = removeTalkingSlot(state.talkingCode, cmd.code);
       return true;
     }
 
     case 'CHARA_FADE_TIME': {
       const slot = getOrCreateSlot(state.characters, cmd.code);
-      slot.alpha = cmd.alpha;
-      if (cmd.alpha > 0) slot.visible = true;
-      slot.opacityTransitionSec = cmd.durationSec;
+      const clampedAlpha = Math.max(0, Math.min(1, cmd.alpha));
+      if (clampedAlpha <= 0) {
+        hideSlot(state, slot, cmd.durationSec, false);
+      } else {
+        slot.fadeLoop = undefined;
+        slot.visible = true;
+        slot.alpha = clampedAlpha;
+        slot.opacityTransitionSec = cmd.durationSec;
+      }
       return true;
     }
 
@@ -814,9 +897,10 @@ export function executeCharaCommand(
           dy: targetY - slot.y,
           durationSec: cmd.durationSec,
           easing: cmd.easing,
-          nonce: (slot.moveReturn?.nonce ?? 0) + 1,
+          nonce: allocEffectNonce(state),
         };
       } else {
+        slot.moveReturn = undefined;
         slot.x = targetX;
         slot.y = targetY;
         slot.transitionSec = cmd.durationSec;
@@ -837,9 +921,10 @@ export function executeCharaCommand(
           dy2: cmd.dy2,
           dur1Sec: cmd.dur1Sec,
           dur2Sec: cmd.dur2Sec,
+          waypoints: cmd.waypoints ? cmd.waypoints.map((w) => ({ ...w })) : undefined,
           loops: cmd.loops,
           easing: cmd.easing,
-          nonce: (slot.loopMove?.nonce ?? 0) + 1,
+          nonce: allocEffectNonce(state),
         };
       }
       return true;
@@ -857,7 +942,7 @@ export function executeCharaCommand(
           dur1Sec: cmd.dur1Sec,
           dur2Sec: cmd.dur2Sec,
           loops: cmd.loops,
-          nonce: (slot.fadeLoop?.nonce ?? 0) + 1,
+          nonce: allocEffectNonce(state),
         };
       }
       return true;
@@ -900,13 +985,16 @@ export function executeCharaCommand(
         slot.rotation = 0;
         slot.rotationX = 0;
         slot.rotationPivot = undefined;
+        slot.rotationTransitionSec = cmd.durationSec;
+        slot.rotationXTransitionSec = cmd.durationSec;
       } else if (cmd.axis === 'x') {
         slot.rotationX = cmd.angle;
+        slot.rotationXTransitionSec = cmd.durationSec;
       } else {
         slot.rotation = cmd.relative ? (slot.rotation + cmd.angle) % 360 : cmd.angle;
         slot.rotationPivot = cmd.pivot ?? 'slot';
+        slot.rotationTransitionSec = cmd.durationSec;
       }
-      slot.rotationTransitionSec = cmd.durationSec;
       return true;
     }
 
@@ -920,7 +1008,7 @@ export function executeCharaCommand(
           powerX: cmd.powerX,
           powerY: cmd.powerY,
           durationSec: cmd.durationSec,
-          nonce: (slot.shake?.nonce ?? 0) + 1,
+          nonce: allocEffectNonce(state),
         };
       }
       return true;
@@ -929,10 +1017,10 @@ export function executeCharaCommand(
     case 'CHARA_CLEAR': {
       const slot = state.characters[cmd.code];
       if (slot) {
-        slot.visible = false;
-        slot.alpha = 0;
+        hideSlot(state, slot, 0, true);
+      } else {
+        state.talkingCode = removeTalkingSlot(state.talkingCode, cmd.code);
       }
-      state.talkingCode = removeTalkingSlot(state.talkingCode, cmd.code);
       return true;
     }
 
@@ -941,8 +1029,7 @@ export function executeCharaCommand(
       if (cmd.action === 'clear') {
         const slot = state.characters[commCode];
         if (slot) {
-          slot.visible = false;
-          slot.alpha = 0;
+          hideSlot(state, slot, 0, true);
         }
       } else if (cmd.action === 'face') {
         const slot = getOrCreateSlot(state.characters, commCode);
@@ -971,6 +1058,7 @@ export function executeCharaCommand(
           transitionSec: COMM_CHARA_TRANSITION_SEC,
           scaleTransitionSec: 0,
           rotationTransitionSec: 0,
+          rotationXTransitionSec: 0,
           opacityTransitionSec: COMM_CHARA_TRANSITION_SEC,
           shake: null,
           activeEffects: ['communication'],
@@ -983,26 +1071,30 @@ export function executeCharaCommand(
       const slot = getOrCreateSlot(state.characters, cmd.childCode);
       if (cmd.subCameraLayer !== undefined) {
         slot.subCameraLayer = cmd.subCameraLayer || undefined;
+        slot.layerParent = undefined;
       } else {
         slot.layerParent = cmd.parentCode;
+        slot.subCameraLayer = undefined;
       }
       return true;
     }
 
     case 'CHARA_SPECIAL_EFFECT': {
       const slot = getOrCreateSlot(state.characters, cmd.code);
-      const eff = cmd.effect.toLowerCase();
+      const effRaw = cmd.effect;
+      const eff = effRaw.toLowerCase();
+      const isReverse = eff.includes('reverse') || effRaw.endsWith('Re') || eff.endsWith('_re');
       if (eff.includes('disappear') || eff.includes('erasure') || eff.includes('wipe')) {
-        if (!eff.includes('reverse') && !eff.endsWith('re')) {
-          slot.visible = false;
-          slot.alpha = 0;
-          slot.opacityTransitionSec = cmd.durationSec;
+        if (!isReverse) {
+          hideSlot(state, slot, cmd.durationSec, false);
         } else {
+          slot.fadeLoop = undefined;
           slot.visible = true;
           slot.alpha = 1;
           slot.opacityTransitionSec = cmd.durationSec;
         }
       } else if (eff.includes('appear')) {
+        slot.fadeLoop = undefined;
         slot.visible = true;
         slot.alpha = 1;
         slot.opacityTransitionSec = cmd.durationSec;
@@ -1010,13 +1102,14 @@ export function executeCharaCommand(
       slot.specialEffect = {
         name: cmd.effect,
         durationSec: cmd.durationSec,
-        nonce: (slot.specialEffect?.nonce ?? 0) + 1,
+        nonce: allocEffectNonce(state),
       };
       return true;
     }
 
     case 'CHARA_CUT_IN': {
       const slot = getOrCreateSlot(state.characters, cmd.code);
+      slot.fadeLoop = undefined;
       slot.visible = true;
       slot.alpha = 1;
       slot.opacityTransitionSec = 0;
@@ -1024,7 +1117,7 @@ export function executeCharaCommand(
         direction: 'in',
         style: cmd.effect,
         durationSec: cmd.durationSec,
-        nonce: (slot.cutin?.nonce ?? 0) + 1,
+        nonce: allocEffectNonce(state),
       };
       return true;
     }

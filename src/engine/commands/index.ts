@@ -54,6 +54,7 @@ export interface CommandExecutionOutcome {
   handled: boolean;
   jumpPc?: number;
   waitMs?: number;
+  waitChannel?: { channel: string; targetCode?: string };
   waitVoice?: boolean;
   waitSe?: string;
   stop?: boolean;
@@ -70,6 +71,6 @@ export function executeRegisteredCommand(
   if (executeCharaCommand(cmd, state, masterGender)) return { handled: true };
   if (executeCameraCommand(cmd, state)) return { handled: true };
   if (executeOverlayCommand(cmd, state)) return { handled: true };
-  if (executeAudioCommand(cmd, state, audioEffects)) return { handled: true };
+  if (executeAudioCommand(cmd, state, audioEffects, masterGender)) return { handled: true };
   return executeFlowCommand(cmd, state, script, masterGender);
 }

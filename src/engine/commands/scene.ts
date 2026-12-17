@@ -5,7 +5,7 @@ import {
 } from '../../services/atlasApi';
 import { SCENE_SET_DEFAULT_DEPTH } from '../constants';
 import type { ScriptCommand, StageState } from '../types';
-import { normalizeColor, parseNum, type CommandGroup } from './helpers';
+import { normalizeColor, parseNum, parsePosition, type CommandGroup } from './helpers';
 
 export const sceneCommandGroups: CommandGroup[] = [
   {
@@ -19,12 +19,20 @@ export const sceneCommandGroups: CommandGroup[] = [
     names: ['scene'],
     parse: (_cmd, params, _raw, lineNumber, ctx) => {
       const bgId = params[1] ?? '';
+      const p2 = params[2];
+      const p3 = params[3];
+      let crossFadeSec: number | undefined;
+      if (p2 !== undefined && Number.isFinite(parseFloat(p2))) {
+        crossFadeSec = parseNum(p2);
+      } else if (p3 !== undefined && Number.isFinite(parseFloat(p3))) {
+        crossFadeSec = parseNum(p3);
+      }
       return {
         type: 'SCENE',
         lineNumber,
         bgId,
         assetUrl: getBackgroundAssetUrl(ctx.region, bgId, ctx.enableFullScreen),
-        crossFadeSec: params[3] !== undefined ? parseNum(params[3]) : undefined,
+        crossFadeSec,
       };
     },
   },
@@ -72,7 +80,7 @@ export const sceneCommandGroups: CommandGroup[] = [
         code: params[1] ?? '',
         bgId,
         assetUrl: getBackgroundAssetUrl(ctx.region, bgId, ctx.enableFullScreen),
-        baseFace: parseInt(params[3] ?? '1', 10) || 1,
+        basePosition: parsePosition(params[3]),
       };
     },
   },
@@ -120,13 +128,13 @@ export function executeSceneCommand(
         assetType: 'scene',
         assetUrl: cmd.assetUrl,
         baseName: cmd.bgId,
-        face: cmd.baseFace,
+        face: 0,
         faceTransitionSec: 0,
         crossFadeSec: 0,
         visible: false,
         alpha: 1,
-        x: 0,
-        y: 0,
+        x: cmd.basePosition.x,
+        y: cmd.basePosition.y,
         scale: 1,
         depth: SCENE_SET_DEFAULT_DEPTH,
         filter: 'normal',
@@ -137,6 +145,7 @@ export function executeSceneCommand(
         transitionSec: 0,
         scaleTransitionSec: 0,
         rotationTransitionSec: 0,
+        rotationXTransitionSec: 0,
         opacityTransitionSec: 0,
         shake: null,
         activeEffects: [],

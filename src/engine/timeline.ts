@@ -149,17 +149,19 @@ interface ActiveMoveReturn {
 
 interface ActiveLoopMove {
   nonce: number;
-  dx1: number;
-  dy1: number;
-  dx2: number;
-  dy2: number;
-  dur1Ms: number;
-  dur2Ms: number;
+  waypoints: Array<{ dx: number; dy: number; durMs: number }>;
+  totalCycleMs: number;
   loops: number; // 0 = infinite
   elapsedMs: number;
   easing?: string;
   offsetX: number;
   offsetY: number;
+}
+
+interface ActiveSpecialEffect {
+  nonce: number;
+  durationMs: number;
+  elapsedMs: number;
 }
 
 interface ActiveFadeLoop {
@@ -252,6 +254,8 @@ interface SlotTrack {
   lastShakeNonce: number;
   cutin: ActiveCutin | null;
   lastCutinNonce: number;
+  specialEffect: ActiveSpecialEffect | null;
+  lastSpecialEffectNonce: number;
 }
 
 interface SubCameraTrack {
@@ -272,6 +276,7 @@ interface SubCameraTrack {
   cameraScale: NumericTween;
   cameraRotation: NumericTween;
   blurAmount: NumericTween;
+  lastMoveFromNonce: number;
   shake: ActiveShake | null;
   lastShakeNonce: number;
 }
@@ -280,6 +285,7 @@ export interface AnimatedSlotFrame {
   code: string;
   assetType: CharacterSlotState['assetType'];
   imageVariant?: CharacterSlotState['imageVariant'];
+  imageName?: string;
   charaGraphId?: number;
   assetUrl: string;
   prevAssetUrl?: string;
@@ -464,8 +470,12 @@ export class StageTimeline {
     this.charaTalkDepthOn = state.charaTalkDepthOn;
 
     // Background + cross-fade
-    if (state.backgroundUrl !== this.backgroundUrl) {
-      if (!instant && this.backgroundUrl && state.backgroundUrl && state.backgroundCrossFadeSec > 0) {
+    if (instant) {
+      this.prevBackgroundUrl = null;
+      this.backgroundUrl = state.backgroundUrl;
+      this.backgroundCrossFade = createTween(1);
+    } else if (state.backgroundUrl !== this.backgroundUrl) {
+      if (this.backgroundUrl && state.backgroundUrl && state.backgroundCrossFadeSec > 0) {
         this.prevBackgroundUrl = this.backgroundUrl;
         this.backgroundUrl = state.backgroundUrl;
         this.backgroundCrossFade = createTween(0);
@@ -477,13 +487,14 @@ export class StageTimeline {
       }
     }
 
-    // Main camera
+    // Main camera (move/zoom duration & easing decoupled from roll duration)
     const camDur = state.camera.durationSec;
     const camEase = state.camera.easing;
+    const camRollDur = state.camera.rollDurationSec;
     setTweenTarget(this.camX, state.camera.x, camDur, camEase, instant);
     setTweenTarget(this.camY, state.camera.y, camDur, camEase, instant);
     setTweenTarget(this.camScale, state.camera.scale || 1, camDur, camEase, instant);
-    setTweenTarget(this.camRotation, state.camera.rotation || 0, camDur, camEase, instant);
+    setTweenTarget(this.camRotation, state.camera.rotation || 0, camRollDur, undefined, instant);
 
     // Blur
     setTweenTarget(this.blurAmount, state.blurAmount, state.blurTransitionSec, 'linear', instant);
@@ -637,6 +648,7 @@ export class StageTimeline {
 
   private syncSlot(code: string, slot: CharacterSlotState, state: StageState, instant: boolean): void {
     const isDimmed =
+      code !== '_COMM' &&
       slot.assetType === 'chara' &&
       !slot.subCameraLayer &&
       state.charaTalkOn &&
@@ -650,6 +662,9 @@ export class StageTimeline {
       const startAlpha = instant ? targetAlpha : slot.visible && slot.opacityTransitionSec > 0 ? 0 : targetAlpha;
       const startX = !instant && slot.moveFrom ? slot.moveFrom.x : slot.x;
       const startY = !instant && slot.moveFrom ? slot.moveFrom.y : slot.y;
+      const startScale = !instant && slot.scaleTransitionSec > 0 ? 1 : slot.scale;
+      const startRotation = !instant && slot.rotationTransitionSec > 0 ? 0 : slot.rotation;
+      const startRotationX = !instant && slot.rotationXTransitionSec > 0 ? 0 : slot.rotationX;
       track = {
         code,
         assetType: slot.assetType,
@@ -672,9 +687,9 @@ export class StageTimeline {
         faceFade: createTween(1),
         x: createTween(startX),
         y: createTween(startY),
-        scale: createTween(slot.scale),
-        rotation: createTween(slot.rotation),
-        rotationX: createTween(slot.rotationX),
+        scale: createTween(startScale),
+        rotation: createTween(startRotation),
+        rotationX: createTween(startRotationX),
         alpha: createTween(startAlpha),
         brightness: createTween(targetBrightness),
         lastMoveFromNonce: slot.moveFrom?.nonce ?? 0,
@@ -688,6 +703,8 @@ export class StageTimeline {
         lastShakeNonce: 0,
         cutin: null,
         lastCutinNonce: 0,
+        specialEffect: null,
+        lastSpecialEffectNonce: 0,
       };
       this.slots.set(code, track);
       if (!instant && slot.visible && slot.opacityTransitionSec > 0) {
@@ -697,10 +714,40 @@ export class StageTimeline {
         setTweenTarget(track.x, slot.x, slot.transitionSec, slot.moveEasing, false, slot.moveFrom.x);
         setTweenTarget(track.y, slot.y, slot.transitionSec, slot.moveEasing, false, slot.moveFrom.y);
       }
+      if (!instant && slot.scaleTransitionSec > 0) {
+        setTweenTarget(track.scale, slot.scale, slot.scaleTransitionSec, slot.scaleEasing, false);
+      }
+      if (!instant && slot.rotationTransitionSec > 0) {
+        setTweenTarget(track.rotation, slot.rotation, slot.rotationTransitionSec, 'linear', false);
+      }
+      if (!instant && slot.rotationXTransitionSec > 0) {
+        setTweenTarget(track.rotationX, slot.rotationX, slot.rotationXTransitionSec, 'linear', false);
+      }
     } else {
-      // Asset cross-fade detection
-      if (slot.assetUrl !== track.assetUrl) {
-        if (!instant && track.assetUrl && slot.assetUrl && slot.crossFadeSec > 0) {
+      // Asset cross-fade & face-fade detection (instant=true unconditionally clears ghost layers)
+      if (instant) {
+        track.prevAssetUrl = undefined;
+        track.prevCharaGraphId = undefined;
+        track.prevFace = undefined;
+        track.crossFade = createTween(1);
+        track.prevFaceOnly = undefined;
+        track.faceFade = createTween(1);
+        if (slot.assetUrl !== track.assetUrl) {
+          track.lastMoveFromNonce = 0;
+          track.lastMoveReturnNonce = 0;
+          track.lastLoopMoveNonce = 0;
+          track.lastFadeLoopNonce = 0;
+          track.lastShakeNonce = 0;
+          track.lastCutinNonce = 0;
+          track.lastSpecialEffectNonce = 0;
+        }
+        track.assetUrl = slot.assetUrl;
+        track.charaGraphId = slot.charaGraphId;
+        track.assetType = slot.assetType;
+        track.imageVariant = slot.imageVariant;
+        track.face = slot.face;
+      } else if (slot.assetUrl !== track.assetUrl) {
+        if (track.assetUrl && slot.assetUrl && slot.crossFadeSec > 0) {
           track.prevAssetUrl = track.assetUrl;
           track.prevCharaGraphId = track.charaGraphId;
           track.prevFace = track.face;
@@ -726,8 +773,9 @@ export class StageTimeline {
         track.lastFadeLoopNonce = 0;
         track.lastShakeNonce = 0;
         track.lastCutinNonce = 0;
+        track.lastSpecialEffectNonce = 0;
       } else if (slot.face !== track.face) {
-        if (!instant && slot.faceTransitionSec > 0) {
+        if (slot.faceTransitionSec > 0) {
           track.prevFaceOnly = track.face;
           track.faceFade = createTween(0);
           setTweenTarget(track.faceFade, 1, slot.faceTransitionSec, 'linear', false, 0);
@@ -770,7 +818,7 @@ export class StageTimeline {
 
       setTweenTarget(track.scale, slot.scale, slot.scaleTransitionSec, slot.scaleEasing, instant);
       setTweenTarget(track.rotation, slot.rotation, slot.rotationTransitionSec, 'linear', instant);
-      setTweenTarget(track.rotationX, slot.rotationX, slot.rotationTransitionSec, 'linear', instant);
+      setTweenTarget(track.rotationX, slot.rotationX, slot.rotationXTransitionSec, 'linear', instant);
       setTweenTarget(track.alpha, targetAlpha, slot.opacityTransitionSec, 'linear', instant);
       setTweenTarget(track.brightness, targetBrightness, FILTER_TRANSITION_SEC, 'linear', instant);
     }
@@ -796,29 +844,39 @@ export class StageTimeline {
             };
     }
 
-    // loopMove
+    // loopMove (supports arbitrary N >= 1 waypoints)
     if (!slot.loopMove) {
       track.loopMove = null;
       track.lastLoopMoveNonce = 0;
     } else if (instant || slot.loopMove.nonce !== track.lastLoopMoveNonce) {
       track.lastLoopMoveNonce = slot.loopMove.nonce;
-      track.loopMove =
-        instant && slot.loopMove.loops > 0
-          ? null
-          : {
-              nonce: slot.loopMove.nonce,
-              dx1: slot.loopMove.dx1,
-              dy1: slot.loopMove.dy1,
-              dx2: slot.loopMove.dx2,
-              dy2: slot.loopMove.dy2,
-              dur1Ms: Math.max(16, Math.round((slot.loopMove.dur1Sec || 0.2) * 1000)),
-              dur2Ms: Math.max(16, Math.round((slot.loopMove.dur2Sec || 0.2) * 1000)),
-              loops: slot.loopMove.loops,
-              elapsedMs: 0,
-              easing: slot.loopMove.easing,
-              offsetX: 0,
-              offsetY: 0,
-            };
+      if (instant && slot.loopMove.loops > 0) {
+        track.loopMove = null;
+      } else {
+        const rawWaypoints =
+          slot.loopMove.waypoints && slot.loopMove.waypoints.length > 0
+            ? slot.loopMove.waypoints
+            : [
+                { dx: slot.loopMove.dx1, dy: slot.loopMove.dy1, durationSec: slot.loopMove.dur1Sec },
+                { dx: slot.loopMove.dx2, dy: slot.loopMove.dy2, durationSec: slot.loopMove.dur2Sec },
+              ];
+        const waypoints = rawWaypoints.map((w) => ({
+          dx: w.dx,
+          dy: w.dy,
+          durMs: Math.max(16, Math.round((w.durationSec || 0.2) * 1000)),
+        }));
+        const totalCycleMs = waypoints.reduce((sum, w) => sum + w.durMs, 0);
+        track.loopMove = {
+          nonce: slot.loopMove.nonce,
+          waypoints,
+          totalCycleMs: Math.max(16, totalCycleMs),
+          loops: slot.loopMove.loops,
+          elapsedMs: 0,
+          easing: slot.loopMove.easing,
+          offsetX: 0,
+          offsetY: 0,
+        };
+      }
     }
 
     // fadeLoop
@@ -871,6 +929,23 @@ export class StageTimeline {
         };
       }
     }
+
+    // specialEffect timer (for live [wait charaSpecialEffect] tracking)
+    if (!slot.specialEffect || !slot.specialEffect.name) {
+      track.specialEffect = null;
+      track.lastSpecialEffectNonce = 0;
+    } else if (instant || slot.specialEffect.nonce !== track.lastSpecialEffectNonce) {
+      track.lastSpecialEffectNonce = slot.specialEffect.nonce;
+      const durMs = Math.max(0, Math.round(slot.specialEffect.durationSec * 1000));
+      track.specialEffect =
+        instant || durMs === 0
+          ? null
+          : {
+              nonce: slot.specialEffect.nonce,
+              durationMs: durMs,
+              elapsedMs: 0,
+            };
+    }
   }
 
   private syncSubCamera(id: string, sub: SubCameraState, instant: boolean): void {
@@ -878,6 +953,16 @@ export class StageTimeline {
     let track = this.subCameras.get(id);
     if (!track) {
       const startAlpha = instant ? targetAlpha : sub.visible && sub.opacityTransitionSec > 0 ? 0 : targetAlpha;
+      const startX = !instant && sub.moveFrom ? sub.moveFrom.x : !instant && sub.transitionSec > 0 ? 0 : sub.x;
+      const startY = !instant && sub.moveFrom ? sub.moveFrom.y : !instant && sub.transitionSec > 0 ? 0 : sub.y;
+      const startScale = !instant && sub.scaleTransitionSec > 0 ? 1 : sub.scale;
+      const startStretchX = !instant && sub.stretchTransitionSec > 0 ? 1 : sub.stretchX;
+      const startStretchY = !instant && sub.stretchTransitionSec > 0 ? 1 : sub.stretchY;
+      const startCamX = !instant && sub.cameraDurationSec > 0 ? 0 : sub.cameraX;
+      const startCamY = !instant && sub.cameraDurationSec > 0 ? 0 : sub.cameraY;
+      const startCamScale = !instant && sub.cameraDurationSec > 0 ? 1 : sub.cameraScale;
+      const startCamRot = !instant && sub.cameraRollDurationSec > 0 ? 0 : sub.cameraRotation;
+      const startBlur = !instant && sub.blurTransitionSec > 0 ? 0 : sub.blurAmount;
       track = {
         id,
         depth: sub.depth,
@@ -886,22 +971,47 @@ export class StageTimeline {
         edgeColor: sub.edgeColor,
         filter: sub.filter,
         alpha: createTween(startAlpha),
-        x: createTween(sub.x),
-        y: createTween(sub.y),
-        scale: createTween(sub.scale),
-        stretchX: createTween(sub.stretchX),
-        stretchY: createTween(sub.stretchY),
-        cameraX: createTween(sub.cameraX),
-        cameraY: createTween(sub.cameraY),
-        cameraScale: createTween(sub.cameraScale),
-        cameraRotation: createTween(sub.cameraRotation),
-        blurAmount: createTween(sub.blurAmount),
+        x: createTween(startX),
+        y: createTween(startY),
+        scale: createTween(startScale),
+        stretchX: createTween(startStretchX),
+        stretchY: createTween(startStretchY),
+        cameraX: createTween(startCamX),
+        cameraY: createTween(startCamY),
+        cameraScale: createTween(startCamScale),
+        cameraRotation: createTween(startCamRot),
+        blurAmount: createTween(startBlur),
+        lastMoveFromNonce: sub.moveFrom?.nonce ?? 0,
         shake: null,
         lastShakeNonce: 0,
       };
       this.subCameras.set(id, track);
-      if (!instant && sub.visible && sub.opacityTransitionSec > 0) {
-        setTweenTarget(track.alpha, targetAlpha, sub.opacityTransitionSec, 'linear', false);
+      if (!instant) {
+        if (sub.visible && sub.opacityTransitionSec > 0) {
+          setTweenTarget(track.alpha, targetAlpha, sub.opacityTransitionSec, 'linear', false);
+        }
+        if (sub.transitionSec > 0) {
+          setTweenTarget(track.x, sub.x, sub.transitionSec, sub.moveEasing, false, startX);
+          setTweenTarget(track.y, sub.y, sub.transitionSec, sub.moveEasing, false, startY);
+        }
+        if (sub.scaleTransitionSec > 0) {
+          setTweenTarget(track.scale, sub.scale, sub.scaleTransitionSec, sub.scaleEasing, false);
+        }
+        if (sub.stretchTransitionSec > 0) {
+          setTweenTarget(track.stretchX, sub.stretchX, sub.stretchTransitionSec, undefined, false);
+          setTweenTarget(track.stretchY, sub.stretchY, sub.stretchTransitionSec, undefined, false);
+        }
+        if (sub.cameraDurationSec > 0) {
+          setTweenTarget(track.cameraX, sub.cameraX, sub.cameraDurationSec, sub.cameraEasing, false);
+          setTweenTarget(track.cameraY, sub.cameraY, sub.cameraDurationSec, sub.cameraEasing, false);
+          setTweenTarget(track.cameraScale, sub.cameraScale, sub.cameraDurationSec, sub.cameraEasing, false);
+        }
+        if (sub.cameraRollDurationSec > 0) {
+          setTweenTarget(track.cameraRotation, sub.cameraRotation, sub.cameraRollDurationSec, undefined, false);
+        }
+        if (sub.blurTransitionSec > 0) {
+          setTweenTarget(track.blurAmount, sub.blurAmount, sub.blurTransitionSec, 'linear', false);
+        }
       }
     } else {
       track.depth = sub.depth;
@@ -910,15 +1020,29 @@ export class StageTimeline {
       track.edgeColor = sub.edgeColor;
       track.filter = sub.filter;
       setTweenTarget(track.alpha, targetAlpha, sub.opacityTransitionSec, 'linear', instant);
-      setTweenTarget(track.x, sub.x, sub.transitionSec, sub.moveEasing, instant);
-      setTweenTarget(track.y, sub.y, sub.transitionSec, sub.moveEasing, instant);
-      setTweenTarget(track.scale, sub.scale, sub.transitionSec, sub.moveEasing, instant);
-      setTweenTarget(track.stretchX, sub.stretchX, sub.transitionSec, sub.moveEasing, instant);
-      setTweenTarget(track.stretchY, sub.stretchY, sub.transitionSec, sub.moveEasing, instant);
+      if (!sub.moveFrom) {
+        track.lastMoveFromNonce = 0;
+      }
+      const hasNewMoveFrom =
+        !instant && sub.moveFrom && sub.moveFrom.nonce !== track.lastMoveFromNonce;
+      if (hasNewMoveFrom && sub.moveFrom) {
+        track.lastMoveFromNonce = sub.moveFrom.nonce;
+        setTweenTarget(track.x, sub.x, sub.transitionSec, sub.moveEasing, false, sub.moveFrom.x);
+        setTweenTarget(track.y, sub.y, sub.transitionSec, sub.moveEasing, false, sub.moveFrom.y);
+      } else {
+        if (instant) {
+          track.lastMoveFromNonce = sub.moveFrom?.nonce ?? 0;
+        }
+        setTweenTarget(track.x, sub.x, sub.transitionSec, sub.moveEasing, instant);
+        setTweenTarget(track.y, sub.y, sub.transitionSec, sub.moveEasing, instant);
+      }
+      setTweenTarget(track.scale, sub.scale, sub.scaleTransitionSec, sub.scaleEasing, instant);
+      setTweenTarget(track.stretchX, sub.stretchX, sub.stretchTransitionSec, undefined, instant);
+      setTweenTarget(track.stretchY, sub.stretchY, sub.stretchTransitionSec, undefined, instant);
       setTweenTarget(track.cameraX, sub.cameraX, sub.cameraDurationSec, sub.cameraEasing, instant);
       setTweenTarget(track.cameraY, sub.cameraY, sub.cameraDurationSec, sub.cameraEasing, instant);
       setTweenTarget(track.cameraScale, sub.cameraScale, sub.cameraDurationSec, sub.cameraEasing, instant);
-      setTweenTarget(track.cameraRotation, sub.cameraRotation, sub.cameraDurationSec, sub.cameraEasing, instant);
+      setTweenTarget(track.cameraRotation, sub.cameraRotation, sub.cameraRollDurationSec, undefined, instant);
       setTweenTarget(track.blurAmount, sub.blurAmount, sub.blurTransitionSec, 'linear', instant);
     }
 
@@ -1049,23 +1173,28 @@ export class StageTimeline {
         }
       }
 
-      // loopMove: (0,0) -> (dx1,dy1) -> (dx2,dy2)
+      // loopMove: (0,0) -> w[0] -> w[1] -> ... -> w[N-1]
       if (track.loopMove) {
         const lm = track.loopMove;
         lm.elapsedMs += dt;
-        const cycle = lm.dur1Ms + lm.dur2Ms;
+        const cycle = lm.totalCycleMs;
         if (lm.loops > 0 && lm.elapsedMs >= cycle * lm.loops) {
           track.loopMove = null;
         } else {
-          const local = lm.elapsedMs % cycle;
-          if (local <= lm.dur1Ms) {
-            const p = evaluateEasing(lm.easing, local / lm.dur1Ms);
-            lm.offsetX = lm.dx1 * p;
-            lm.offsetY = lm.dy1 * p;
-          } else {
-            const p = evaluateEasing(lm.easing, (local - lm.dur1Ms) / lm.dur2Ms);
-            lm.offsetX = lm.dx1 + (lm.dx2 - lm.dx1) * p;
-            lm.offsetY = lm.dy1 + (lm.dy2 - lm.dy1) * p;
+          let local = lm.elapsedMs % cycle;
+          let prevX = 0;
+          let prevY = 0;
+          for (let wi = 0; wi < lm.waypoints.length; wi++) {
+            const w = lm.waypoints[wi];
+            if (local <= w.durMs || wi === lm.waypoints.length - 1) {
+              const p = evaluateEasing(lm.easing, local / w.durMs);
+              lm.offsetX = prevX + (w.dx - prevX) * p;
+              lm.offsetY = prevY + (w.dy - prevY) * p;
+              break;
+            }
+            local -= w.durMs;
+            prevX = w.dx;
+            prevY = w.dy;
           }
         }
       }
@@ -1097,6 +1226,13 @@ export class StageTimeline {
           track.cutin = null;
         } else {
           track.cutin.progress = track.cutin.elapsedMs / track.cutin.durationMs;
+        }
+      }
+
+      if (track.specialEffect) {
+        track.specialEffect.elapsedMs += dt;
+        if (track.specialEffect.elapsedMs >= track.specialEffect.durationMs) {
+          track.specialEffect = null;
         }
       }
     }
@@ -1172,6 +1308,7 @@ export class StageTimeline {
       if (track.fadeLoop && track.fadeLoop.loops > 0) track.fadeLoop = null;
       if (track.shake && track.shake.durationMs > 0) track.shake = null;
       track.cutin = null;
+      track.specialEffect = null;
     }
 
     for (const sub of this.subCameras.values()) {
@@ -1217,22 +1354,24 @@ export class StageTimeline {
           ? Math.max(0, this.wipe.durationMs - this.wipe.elapsedMs)
           : 0;
       case 'camera':
-      case 'cameraMove':
-      case 'cameraHome':
-      case 'cameraRoll':
         return Math.max(
           tweenRemainingMs(this.camX),
           tweenRemainingMs(this.camY),
           tweenRemainingMs(this.camScale),
           tweenRemainingMs(this.camRotation)
         );
+      case 'cameraMove':
+      case 'cameraHome':
+        return Math.max(
+          tweenRemainingMs(this.camX),
+          tweenRemainingMs(this.camY),
+          tweenRemainingMs(this.camScale)
+        );
+      case 'cameraRoll':
+        return tweenRemainingMs(this.camRotation);
       case 'blur':
         return tweenRemainingMs(this.blurAmount);
       case 'subCamera':
-      case 'subCameraMove':
-      case 'subCameraHome':
-      case 'subCameraRoll':
-      case 'subCameraRollMove':
         return subList.reduce(
           (max, s) =>
             Math.max(
@@ -1244,10 +1383,22 @@ export class StageTimeline {
             ),
           0
         );
+      case 'subCameraMove':
+      case 'subCameraHome':
+        return subList.reduce(
+          (max, s) =>
+            Math.max(
+              max,
+              tweenRemainingMs(s.cameraX),
+              tweenRemainingMs(s.cameraY),
+              tweenRemainingMs(s.cameraScale)
+            ),
+          0
+        );
+      case 'subCameraRoll':
+      case 'subCameraRollMove':
+        return subList.reduce((max, s) => Math.max(max, tweenRemainingMs(s.cameraRotation)), 0);
       case 'subRender':
-      case 'subRenderMove':
-      case 'subStretch':
-      case 'subStretchout':
         return subList.reduce(
           (max, s) =>
             Math.max(
@@ -1258,6 +1409,17 @@ export class StageTimeline {
               tweenRemainingMs(s.stretchX),
               tweenRemainingMs(s.stretchY)
             ),
+          0
+        );
+      case 'subRenderMove':
+        return subList.reduce(
+          (max, s) => Math.max(max, tweenRemainingMs(s.x), tweenRemainingMs(s.y)),
+          0
+        );
+      case 'subStretch':
+      case 'subStretchout':
+        return subList.reduce(
+          (max, s) => Math.max(max, tweenRemainingMs(s.stretchX), tweenRemainingMs(s.stretchY)),
           0
         );
       case 'subRenderFade':
@@ -1315,6 +1477,24 @@ export class StageTimeline {
             Math.max(max, s.cutin ? Math.max(0, s.cutin.durationMs - s.cutin.elapsedMs) : 0),
           0
         );
+      case 'charaSpecialEffect':
+        return slotList.reduce(
+          (max, s) =>
+            Math.max(
+              max,
+              s.specialEffect ? Math.max(0, s.specialEffect.durationMs - s.specialEffect.elapsedMs) : 0
+            ),
+          0
+        );
+      case 'communicationChara': {
+        const comm = this.slots.get('_COMM');
+        if (!comm) return 0;
+        return Math.max(
+          tweenRemainingMs(comm.alpha),
+          tweenRemainingMs(comm.x),
+          tweenRemainingMs(comm.y)
+        );
+      }
       default:
         return 0;
     }
@@ -1332,6 +1512,7 @@ export class StageTimeline {
         code,
         assetType: t.assetType,
         imageVariant: t.imageVariant,
+        imageName: t.assetType === 'image' ? t.baseName : undefined,
         charaGraphId: t.charaGraphId,
         assetUrl: t.assetUrl,
         prevAssetUrl: t.prevAssetUrl,

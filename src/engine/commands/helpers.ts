@@ -1,6 +1,12 @@
 import type { Region } from '../../types/atlas';
 import { FS_SIDE_OFFSET_X } from '../constants';
-import type { CharacterSlotState, ScriptCommand, ScriptPosition, SubCameraState } from '../types';
+import type { CharacterSlotState, ScriptCommand, ScriptPosition, StageState, SubCameraState } from '../types';
+
+export function allocEffectNonce(state: StageState): number {
+  const n = state.nextEffectNonce > 0 ? state.nextEffectNonce : 1;
+  state.nextEffectNonce = n + 1;
+  return n;
+}
 
 export interface ParseContext {
   region: Region;
@@ -121,6 +127,7 @@ export function getOrCreateSlot(
       transitionSec: 0,
       scaleTransitionSec: 0,
       rotationTransitionSec: 0,
+      rotationXTransitionSec: 0,
       opacityTransitionSec: 0,
       shake: null,
       activeEffects: [],
@@ -146,11 +153,14 @@ export function getOrCreateSubCamera(
       stretchY: 1,
       depth: 0,
       transitionSec: 0,
+      scaleTransitionSec: 0,
+      stretchTransitionSec: 0,
       cameraX: 0,
       cameraY: 0,
       cameraScale: 1,
       cameraDurationSec: 0,
       cameraRotation: 0,
+      cameraRollDurationSec: 0,
       blurAmount: 0,
       blurTransitionSec: 0,
       edgeWidth: 0,

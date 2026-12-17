@@ -287,6 +287,7 @@ done
       scale: 1.25,
       rotation: 0,
       durationSec: 0.4,
+      rollDurationSec: 0,
       easing: undefined,
     });
     expect(t1.waitMs).toBe(400);
@@ -297,7 +298,8 @@ done
       y: -30,
       scale: 1.4,
       rotation: 15,
-      durationSec: 0.5,
+      durationSec: 1.5,
+      rollDurationSec: 0.5,
       easing: 'easeOutQuad',
     });
     expect(t2.state.characters.A.rotation).toBe(-40);
