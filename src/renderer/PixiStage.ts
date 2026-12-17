@@ -4,12 +4,14 @@ import type {
   CharacterTalkState,
   CharacterTalkVisual,
   FadeState,
+  MaskState,
   StageBackgroundOptions,
   StageCharacterFadeInOptions,
   StageCharacterFadeOutOptions,
   StageCharacterSpriteState,
   StageController,
   StageFadeOptions,
+  StageMaskOptions,
   StageWipeOptions,
   WaitHandle,
   WipeState,
@@ -31,6 +33,16 @@ interface ActiveFadeTween {
   elapsedSec: number
   color: number
   withFrameFade: boolean
+  resolve: () => void
+  settled: boolean
+}
+
+interface ActiveMaskTween {
+  fromAlpha: number
+  toAlpha: number
+  durationSec: number
+  elapsedSec: number
+  color: number
   resolve: () => void
   settled: boolean
 }
@@ -95,6 +107,7 @@ export class PixiStage implements StageController {
   readonly fadeLayer = new Container({ label: 'fadeLayer' })
 
   private fadeSprite: Sprite | null = null
+  private maskSprite: Sprite | null = null
   private currentBgSprite: Sprite | null = null
   private readonly characterFaces = new Map<string, number>()
   private readonly characterSprites = new Map<string, CharacterSpriteEntry>()
@@ -130,7 +143,15 @@ export class PixiStage implements StageController {
     softness: 0,
   }
 
+  private maskState: MaskState = {
+    color: 0x000000,
+    alpha: 0,
+    active: false,
+    progress: 1,
+  }
+
   private activeFadeTween: ActiveFadeTween | null = null
+  private activeMaskTween: ActiveMaskTween | null = null
   private activeBgTween: ActiveBgTween | null = null
   private activeWipeTween: ActiveWipeTween | null = null
 
@@ -139,6 +160,7 @@ export class PixiStage implements StageController {
     this.updateBgTween(dtSec)
     this.updateCharacterTweens(dtSec)
     this.updateWipeTween(dtSec)
+    this.updateMaskTween(dtSec)
     this.updateFadeTween(dtSec)
   }
 
@@ -203,6 +225,16 @@ export class PixiStage implements StageController {
     this.effectLayer.addChild(wipeOverlay.mesh)
     this.wipeOverlay = wipeOverlay
 
+    const maskSprite = new Sprite(Texture.WHITE)
+    maskSprite.label = 'maskOverlay'
+    maskSprite.width = this._logicalWidth
+    maskSprite.height = this._logicalHeight
+    maskSprite.tint = this.maskState.color
+    maskSprite.alpha = this.maskState.alpha
+    maskSprite.visible = this.maskState.alpha > 0
+    this.fadeLayer.addChild(maskSprite)
+    this.maskSprite = maskSprite
+
     const fadeSprite = new Sprite(Texture.WHITE)
     fadeSprite.label = 'fadeOverlay'
     fadeSprite.width = this._logicalWidth
@@ -230,6 +262,10 @@ export class PixiStage implements StageController {
 
     if (this.initialized) {
       this.app.renderer.resize(this._logicalWidth, this._logicalHeight)
+    }
+    if (this.maskSprite) {
+      this.maskSprite.width = this._logicalWidth
+      this.maskSprite.height = this._logicalHeight
     }
     if (this.fadeSprite) {
       this.fadeSprite.width = this._logicalWidth
@@ -670,6 +706,125 @@ export class PixiStage implements StageController {
     return { ...this.fadeState }
   }
 
+  startMask(options: StageMaskOptions): WaitHandle {
+    const {
+      color,
+      fromAlpha,
+      toAlpha,
+      durationSec,
+      instant = false,
+    } = options
+
+    const safeDuration = Math.max(0, Number.isFinite(durationSec) ? durationSec : 0)
+    const clampedTo = Math.max(0, Math.min(1, toAlpha))
+    const clampedFrom =
+      fromAlpha !== undefined
+        ? Math.max(0, Math.min(1, fromAlpha))
+        : this.maskState.alpha
+
+    this.cancelMaskTween()
+
+    if (instant || safeDuration <= 0) {
+      this.applyMaskVisual(color, clampedTo)
+      this.maskState = {
+        color,
+        alpha: clampedTo,
+        active: false,
+        progress: 1,
+      }
+      return {
+        promise: Promise.resolve(),
+        settleNow: () => {},
+      }
+    }
+
+    this.applyMaskVisual(color, clampedFrom)
+    this.maskState = {
+      color,
+      alpha: clampedFrom,
+      active: true,
+      progress: 0,
+    }
+
+    let resolveFn!: () => void
+    const promise = new Promise<void>((resolve) => {
+      resolveFn = resolve
+    })
+
+    const tween: ActiveMaskTween = {
+      fromAlpha: clampedFrom,
+      toAlpha: clampedTo,
+      durationSec: safeDuration,
+      elapsedSec: 0,
+      color,
+      resolve: resolveFn,
+      settled: false,
+    }
+    this.activeMaskTween = tween
+
+    return {
+      promise,
+      settleNow: () => {
+        if (this.activeMaskTween === tween) {
+          this.finishMaskTween(tween)
+        }
+      },
+    }
+  }
+
+  private updateMaskTween(dtSec: number): void {
+    const tween = this.activeMaskTween
+    if (!tween || tween.settled) return
+    tween.elapsedSec += dtSec
+    const progress = Math.min(1, tween.elapsedSec / tween.durationSec)
+    const alpha =
+      tween.fromAlpha + (tween.toAlpha - tween.fromAlpha) * progress
+    this.applyMaskVisual(tween.color, alpha)
+    this.maskState = {
+      color: tween.color,
+      alpha,
+      active: progress < 1,
+      progress,
+    }
+    if (progress >= 1) {
+      this.finishMaskTween(tween)
+    }
+  }
+
+  private finishMaskTween(tween: ActiveMaskTween): void {
+    if (tween.settled) return
+    tween.settled = true
+    this.applyMaskVisual(tween.color, tween.toAlpha)
+    this.activeMaskTween = null
+    this.maskState = {
+      color: tween.color,
+      alpha: tween.toAlpha,
+      active: false,
+      progress: 1,
+    }
+    tween.resolve()
+  }
+
+  private cancelMaskTween(): void {
+    if (this.activeMaskTween) {
+      const tween = this.activeMaskTween
+      tween.settled = true
+      this.activeMaskTween = null
+      tween.resolve()
+    }
+  }
+
+  private applyMaskVisual(color: number, alpha: number): void {
+    if (!this.maskSprite) return
+    this.maskSprite.tint = color
+    this.maskSprite.alpha = alpha
+    this.maskSprite.visible = alpha > 0
+  }
+
+  getMaskState(): MaskState {
+    return { ...this.maskState }
+  }
+
   setCharacterFace(slot: string, face: number): void {
     this.characterFaces.set(slot, face)
   }
@@ -971,6 +1126,7 @@ export class PixiStage implements StageController {
   clearSceneAndOverlays(): void {
     this.cancelBgTween()
     this.cancelWipeTween()
+    this.cancelMaskTween()
     this.cancelFadeTween()
     this.characterFaces.clear()
     for (const entry of this.characterSprites.values()) {
@@ -1000,6 +1156,13 @@ export class PixiStage implements StageController {
       transitioning: false,
       progress: 1,
     }
+    this.applyMaskVisual(0x000000, 0)
+    this.maskState = {
+      color: 0x000000,
+      alpha: 0,
+      active: false,
+      progress: 1,
+    }
     this.applyFadeVisual(0x000000, 0)
     this.fadeState = {
       color: 0x000000,
@@ -1015,6 +1178,7 @@ export class PixiStage implements StageController {
     this.destroyed = true
     this.cancelBgTween()
     this.cancelWipeTween()
+    this.cancelMaskTween()
     this.cancelFadeTween()
     if (this.wipeOverlay) {
       this.wipeOverlay.destroy()

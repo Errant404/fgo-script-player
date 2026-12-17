@@ -76,6 +76,13 @@ export interface WipeState {
   progress?: number
 }
 
+export interface MaskState {
+  color: number
+  alpha: number
+  active: boolean
+  progress: number
+}
+
 export interface DialogueState {
   visible: boolean
   speaker: string
@@ -176,6 +183,14 @@ export interface StageWipeOptions {
   instant?: boolean
 }
 
+export interface StageMaskOptions {
+  color: number
+  fromAlpha?: number
+  toAlpha: number
+  durationSec: number
+  instant?: boolean
+}
+
 export interface StageBackgroundOptions {
   bgId: string
   texture: import('pixi.js').Texture
@@ -222,6 +237,8 @@ export interface StageController {
   startFade(options: StageFadeOptions): WaitHandle
   waitFade(): Promise<void>
   getFadeState(): FadeState
+  startMask?(options: StageMaskOptions): WaitHandle
+  getMaskState?(): MaskState
   setCharacterFace?(slot: string, face: number): void
   fadeInCharacter?(options: StageCharacterFadeInOptions): WaitHandle
   fadeOutCharacter?(options: StageCharacterFadeOutOptions): WaitHandle
