@@ -2,6 +2,7 @@ import { Application, Container, type Ticker } from 'pixi.js'
 import type {
   ActiveEffectState,
   BackgroundState,
+  CameraState,
   CharacterFilterSpec,
   CharacterTalkState,
   CharacterTalkVisual,
@@ -11,6 +12,7 @@ import type {
   MaskState,
   ShakeState,
   StageBackgroundOptions,
+  StageCameraMoveOptions,
   StageCharacterFadeInOptions,
   StageCharacterFadeOutOptions,
   StageCharacterMoveOptions,
@@ -94,7 +96,11 @@ export class PixiStage implements StageController {
     )
     this.backgroundLayer = this.background.container
     this.characterLayer = this.characters.container
-    this.camera = new CameraController([this.backgroundLayer, this.characterLayer])
+    this.camera = new CameraController(
+      [this.backgroundLayer, this.characterLayer],
+      this._logicalWidth,
+      this._logicalHeight,
+    )
   }
 
   private readonly onTick = (ticker: Ticker): void => {
@@ -201,6 +207,7 @@ export class PixiStage implements StageController {
     this.wipe.resize(this._logicalWidth, this._logicalHeight)
     this.effectOverlay?.resize(this._logicalWidth, this._logicalHeight)
     this.communication.resize(this._logicalWidth)
+    this.camera.resize(this._logicalWidth, this._logicalHeight)
     this.background.resize(this._logicalWidth, this._logicalHeight)
     this.characters.resize(this._logicalWidth)
   }
@@ -400,6 +407,14 @@ export class PixiStage implements StageController {
 
   getShakeState(): ShakeState {
     return this.camera.getShakeState()
+  }
+
+  moveCamera(options: StageCameraMoveOptions): WaitHandle {
+    return this.camera.moveCamera(options)
+  }
+
+  getCameraState(): CameraState {
+    return this.camera.getCameraState()
   }
 
   // --- Forwarding helpers for deterministic unit-test stepping ---

@@ -1,6 +1,8 @@
 import type { Container } from 'pixi.js'
 import type {
+  CameraState,
   ShakeState,
+  StageCameraMoveOptions,
   StageShakeOptions,
   WaitHandle,
 } from '../../core/types.ts'
@@ -10,6 +12,10 @@ import type {
  * `cycleSec <= 0` (e.g. `JP/9110070111:L30`), preventing division by zero.
  */
 export const MIN_SHAKE_CYCLE_SEC = 1 / 60
+
+// Default FGO 16:9 logical stage dimensions (1024x576) for camera center pivot.
+const DEFAULT_STAGE_WIDTH = 1024
+const DEFAULT_STAGE_HEIGHT = 576
 
 interface ActiveShakeTween {
   cycleSec: number
@@ -21,12 +27,34 @@ interface ActiveShakeTween {
   settled: boolean
 }
 
+interface ActiveCameraMoveTween {
+  fromX: number
+  fromY: number
+  fromScale: number
+  toX: number
+  toY: number
+  toScale: number
+  durationSec: number
+  elapsedSec: number
+  resolve: () => void
+  settled: boolean
+}
+
 /**
- * Drives stage-level camera transforms (`[shake]` / `[shakeStop]`) across the
- * background and character containers, restoring `(0, 0)` on settle or stop.
+ * Drives stage-level camera transforms (`[cameraMove]`, `[shake]`, `[shakeStop]`)
+ * across the background and character containers, composing pan/zoom cleanly with
+ * shake offsets and restoring identity on clear.
  */
 export class CameraController {
   private readonly targets: readonly Container[]
+  private logicalWidth: number
+  private logicalHeight: number
+
+  private cameraX = 0
+  private cameraY = 0
+  private cameraScale = 1
+  private activeMoveTween: ActiveCameraMoveTween | null = null
+
   private activeShakeTween: ActiveShakeTween | null = null
   private shakeState: ShakeState = {
     active: false,
@@ -38,8 +66,95 @@ export class CameraController {
     offsetY: 0,
   }
 
-  constructor(targets: readonly Container[]) {
+  constructor(
+    targets: readonly Container[],
+    logicalWidth = DEFAULT_STAGE_WIDTH,
+    logicalHeight = DEFAULT_STAGE_HEIGHT,
+  ) {
     this.targets = targets
+    this.logicalWidth = logicalWidth
+    this.logicalHeight = logicalHeight
+  }
+
+  resize(width: number, height: number): void {
+    this.logicalWidth = width
+    this.logicalHeight = height
+    this.applyTransform()
+  }
+
+  moveCamera(options: StageCameraMoveOptions): WaitHandle {
+    const { x, y, scale, durationSec, instant = false } = options
+    const targetX = Number.isFinite(x) ? x : this.cameraX
+    const targetY = Number.isFinite(y) ? y : this.cameraY
+    const targetScale =
+      scale !== undefined && Number.isFinite(scale) && scale > 0
+        ? scale
+        : this.cameraScale
+    const safeDuration = Math.max(
+      0,
+      Number.isFinite(durationSec) ? durationSec : 0,
+    )
+
+    if (this.activeMoveTween && !this.activeMoveTween.settled) {
+      this.activeMoveTween.settled = true
+      this.activeMoveTween.resolve()
+      this.activeMoveTween = null
+    }
+
+    if (instant || safeDuration <= 0) {
+      this.cameraX = targetX
+      this.cameraY = targetY
+      this.cameraScale = targetScale
+      this.applyTransform()
+      return {
+        promise: Promise.resolve(),
+        settleNow: () => {},
+      }
+    }
+
+    let resolveFn!: () => void
+    const promise = new Promise<void>((resolve) => {
+      resolveFn = resolve
+    })
+
+    const tween: ActiveCameraMoveTween = {
+      fromX: this.cameraX,
+      fromY: this.cameraY,
+      fromScale: this.cameraScale,
+      toX: targetX,
+      toY: targetY,
+      toScale: targetScale,
+      durationSec: safeDuration,
+      elapsedSec: 0,
+      resolve: resolveFn,
+      settled: false,
+    }
+    this.activeMoveTween = tween
+
+    return {
+      promise,
+      settleNow: () => {
+        if (this.activeMoveTween === tween) {
+          this.finishMoveTween(tween)
+        }
+      },
+    }
+  }
+
+  getCameraState(): CameraState {
+    const tween = this.activeMoveTween
+    const transitioning = Boolean(tween && !tween.settled)
+    const progress =
+      transitioning && tween && tween.durationSec > 0
+        ? Math.min(1, tween.elapsedSec / tween.durationSec)
+        : 1
+    return {
+      x: this.cameraX,
+      y: this.cameraY,
+      scale: this.cameraScale,
+      transitioning,
+      progress,
+    }
   }
 
   startShake(options: StageShakeOptions): WaitHandle {
@@ -96,9 +211,6 @@ export class CameraController {
       prev.settled = true
       prev.resolve()
     }
-    for (const target of this.targets) {
-      target.position.set(0, 0)
-    }
     this.shakeState = {
       active: false,
       cycleSec: 0,
@@ -108,6 +220,7 @@ export class CameraController {
       offsetX: 0,
       offsetY: 0,
     }
+    this.applyTransform()
   }
 
   getShakeState(): ShakeState {
@@ -115,6 +228,21 @@ export class CameraController {
   }
 
   update(dtSec: number): void {
+    const moveTween = this.activeMoveTween
+    if (moveTween && !moveTween.settled) {
+      moveTween.elapsedSec += dtSec
+      const t = Math.min(1, moveTween.elapsedSec / moveTween.durationSec)
+      this.cameraX = moveTween.fromX + (moveTween.toX - moveTween.fromX) * t
+      this.cameraY = moveTween.fromY + (moveTween.toY - moveTween.fromY) * t
+      this.cameraScale =
+        moveTween.fromScale + (moveTween.toScale - moveTween.fromScale) * t
+      if (t >= 1) {
+        this.finishMoveTween(moveTween)
+      } else {
+        this.applyTransform()
+      }
+    }
+
     const tween = this.activeShakeTween
     if (!tween) return
     tween.elapsedSec += dtSec
@@ -135,14 +263,22 @@ export class CameraController {
     this.applyShakeOffset(offsetX, offsetY, tween)
   }
 
+  private finishMoveTween(tween: ActiveCameraMoveTween): void {
+    if (tween.settled) return
+    tween.settled = true
+    this.activeMoveTween = null
+    this.cameraX = tween.toX
+    this.cameraY = tween.toY
+    this.cameraScale = tween.toScale
+    this.applyTransform()
+    tween.resolve()
+  }
+
   private applyShakeOffset(
     offsetX: number,
     offsetY: number,
     tween: ActiveShakeTween,
   ): void {
-    for (const target of this.targets) {
-      target.position.set(offsetX, offsetY)
-    }
     this.shakeState = {
       active: true,
       cycleSec: tween.cycleSec,
@@ -152,13 +288,45 @@ export class CameraController {
       offsetX,
       offsetY,
     }
+    this.applyTransform()
+  }
+
+  private applyTransform(): void {
+    const sx = this.shakeState.offsetX
+    const sy = this.shakeState.offsetY
+    const isIdentityCamera =
+      this.cameraX === 0 && this.cameraY === 0 && this.cameraScale === 1
+    if (isIdentityCamera) {
+      for (const target of this.targets) {
+        target.pivot.set(0, 0)
+        target.scale.set(1, 1)
+        target.position.set(sx, sy)
+      }
+      return
+    }
+    const cx = this.logicalWidth / 2
+    const cy = this.logicalHeight / 2
+    for (const target of this.targets) {
+      target.pivot.set(cx, cy)
+      target.scale.set(this.cameraScale, this.cameraScale)
+      // FGO Unity coords: +X right, +Y up (invert Y for PixiJS screen space).
+      target.position.set(cx + this.cameraX + sx, cy - this.cameraY + sy)
+    }
   }
 
   clear(): void {
+    if (this.activeMoveTween && !this.activeMoveTween.settled) {
+      this.activeMoveTween.settled = true
+      this.activeMoveTween.resolve()
+      this.activeMoveTween = null
+    }
+    this.cameraX = 0
+    this.cameraY = 0
+    this.cameraScale = 1
     this.stopShake()
   }
 
   destroy(): void {
-    this.stopShake()
+    this.clear()
   }
 }

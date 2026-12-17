@@ -117,6 +117,14 @@ export interface ShakeState {
   offsetY: number
 }
 
+export interface CameraState {
+  x: number
+  y: number
+  scale: number
+  transitioning: boolean
+  progress: number
+}
+
 export interface DialogueState {
   visible: boolean
   speaker: string
@@ -265,6 +273,14 @@ export interface StageShakeOptions {
   cycleSec: number
   xAmp: number
   yAmp: number
+  durationSec: number
+  instant?: boolean
+}
+
+export interface StageCameraMoveOptions {
+  x: number
+  y: number
+  scale?: number
   durationSec: number
   instant?: boolean
 }
@@ -437,6 +453,8 @@ export interface StageController {
   startShake?(options: StageShakeOptions): WaitHandle
   stopShake?(): void
   getShakeState?(): ShakeState
+  moveCamera?(options: StageCameraMoveOptions): WaitHandle
+  getCameraState?(): CameraState
   setCharaTalk?(state: CharacterTalkState): void
   getCharaTalkState?(): CharacterTalkState
   computeCharaTalkVisual?(slot: string, baseDepth?: number): CharacterTalkVisual
