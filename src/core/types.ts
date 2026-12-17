@@ -150,6 +150,18 @@ export interface AudioTelemetry {
   prefetchedBgmNames: string[]
 }
 
+export interface ActiveEffectState {
+  name: string
+  family: string
+  x: number
+  y: number
+  flipX: boolean
+  flipY: boolean
+  scale: number
+  looping: boolean
+  progress: number
+}
+
 export interface GapRecord {
   line: number
   command: string
@@ -172,6 +184,7 @@ export interface RuntimeState {
   flash?: FlashState
   wipe: WipeState
   shake: ShakeState
+  effects?: ActiveEffectState[]
   characters: Record<string, CharacterSlotState>
   charaTalk: CharacterTalkState
   dialogue: DialogueState
@@ -228,6 +241,16 @@ export interface StageFlashOptions {
   peakAlpha: number
   endColor: number
   endAlpha: number
+  instant?: boolean
+}
+
+export interface StageEffectOptions {
+  name: string
+  x?: number
+  y?: number
+  flipX?: boolean
+  flipY?: boolean
+  scale?: number
   instant?: boolean
 }
 
@@ -324,6 +347,10 @@ export interface StageController {
   setCharaTalk?(state: CharacterTalkState): void
   getCharaTalkState?(): CharacterTalkState
   computeCharaTalkVisual?(slot: string, baseDepth?: number): CharacterTalkVisual
+  playEffect?(options: StageEffectOptions): WaitHandle
+  stopEffect?(name?: string): void
+  destroyEffect?(name?: string): void
+  getEffectsState?(): ActiveEffectState[]
   clearSceneAndOverlays(): void
 }
 

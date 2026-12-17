@@ -174,6 +174,7 @@ export class ScriptRuntime {
         offsetX: 0,
         offsetY: 0,
       },
+      effects: this.stage?.getEffectsState?.() ?? [],
       characters: Object.fromEntries(
         Object.entries(this.characters).map(([k, v]) => [k, { ...v }]),
       ),

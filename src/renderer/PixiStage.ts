@@ -8,6 +8,7 @@ import {
   type Ticker,
 } from 'pixi.js'
 import type {
+  ActiveEffectState,
   BackgroundState,
   CharacterTalkState,
   CharacterTalkVisual,
@@ -21,6 +22,7 @@ import type {
   StageCharacterMoveOptions,
   StageCharacterSpriteState,
   StageController,
+  StageEffectOptions,
   StageFadeOptions,
   StageMaskOptions,
   StageWipeOptions,
@@ -30,6 +32,7 @@ import type {
   WaitHandle,
   WipeState,
 } from '../core/types.ts'
+import { EffectOverlay } from './EffectOverlay.ts'
 import { WipeOverlay } from './WipeOverlay.ts'
 
 export const STAGE_WIDTH_STANDARD = 1024
@@ -223,6 +226,7 @@ export class PixiStage implements StageController {
   private readonly characterFaces = new Map<string, number>()
   private readonly characterSprites = new Map<string, CharacterSpriteEntry>()
   private wipeOverlay: WipeOverlay | null = null
+  private effectOverlay: EffectOverlay | null = null
   private charaTalkState: CharacterTalkState = {
     enabled: true,
     depthEnabled: true,
@@ -296,6 +300,7 @@ export class PixiStage implements StageController {
     this.updateFlashTween(dtSec)
     this.updateFadeTween(dtSec)
     this.updateShakeTween(dtSec)
+    this.effectOverlay?.update(dtSec)
   }
 
   get logicalWidth(): number {
@@ -347,6 +352,10 @@ export class PixiStage implements StageController {
       this.effectLayer,
       this.fadeLayer,
     )
+
+    const effectOverlay = new EffectOverlay(this._logicalWidth, this._logicalHeight)
+    this.effectLayer.addChild(effectOverlay.container)
+    this.effectOverlay = effectOverlay
 
     const wipeOverlay = new WipeOverlay(this._logicalWidth, this._logicalHeight)
     if (this.wipeState.active && this.wipeState.pattern) {
@@ -421,6 +430,9 @@ export class PixiStage implements StageController {
     }
     if (this.wipeOverlay) {
       this.wipeOverlay.resize(this._logicalWidth, this._logicalHeight)
+    }
+    if (this.effectOverlay) {
+      this.effectOverlay.resize(this._logicalWidth, this._logicalHeight)
     }
     if (this.currentBgSprite) {
       this.layoutBackgroundSprite(this.currentBgSprite, this.bgState.fullWidth)
@@ -1809,6 +1821,25 @@ export class PixiStage implements StageController {
     this.flashSprite.visible = alpha > 0
   }
 
+  playEffect(options: StageEffectOptions): WaitHandle {
+    if (!this.effectOverlay) {
+      return { promise: Promise.resolve(), settleNow: () => {} }
+    }
+    return this.effectOverlay.play(options)
+  }
+
+  stopEffect(name?: string): void {
+    this.effectOverlay?.stop(name)
+  }
+
+  destroyEffect(name?: string): void {
+    this.effectOverlay?.destroyEffect(name)
+  }
+
+  getEffectsState(): ActiveEffectState[] {
+    return this.effectOverlay ? this.effectOverlay.getActiveEffects() : []
+  }
+
   clearSceneAndOverlays(): void {
     this.cancelBgTween()
     this.cancelWipeTween()
@@ -1816,6 +1847,7 @@ export class PixiStage implements StageController {
     this.cancelFadeTween()
     this.stopShake()
     this.stopFlash()
+    this.effectOverlay?.clear()
     this.characterFaces.clear()
     for (const entry of this.characterSprites.values()) {
       if (entry.tween && !entry.tween.settled) {
@@ -1881,6 +1913,10 @@ export class PixiStage implements StageController {
     if (this.wipeOverlay) {
       this.wipeOverlay.destroy()
       this.wipeOverlay = null
+    }
+    if (this.effectOverlay) {
+      this.effectOverlay.destroy()
+      this.effectOverlay = null
     }
     if (this.initialized) {
       this.app.ticker.remove(this.onTick)

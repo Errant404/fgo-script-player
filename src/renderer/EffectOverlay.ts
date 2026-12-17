@@ -1,0 +1,503 @@
+import { Container, Graphics } from 'pixi.js'
+import type {
+  ActiveEffectState,
+  StageEffectOptions,
+  WaitHandle,
+} from '../core/types.ts'
+
+export type EffectFamily =
+  | 'sepia'
+  | 'speedlines'
+  | 'snow'
+  | 'rain'
+  | 'aura'
+  | 'noise'
+  | 'blood_stay'
+  | 'slash'
+  | 'impact'
+  | 'explosion'
+  | 'burst'
+
+export interface EffectClassification {
+  family: EffectFamily
+  looping: boolean
+  durationSec: number
+}
+
+export function classifyEffectFamily(name: string): EffectClassification {
+  const lower = name.toLowerCase()
+  if (lower.includes('sepia')) {
+    return { family: 'sepia', looping: true, durationSec: 0 }
+  }
+  if (lower.startsWith('bit_talk_41') || lower.startsWith('bit_talk_42')) {
+    return { family: 'speedlines', looping: true, durationSec: 0 }
+  }
+  if (lower.includes('snow')) {
+    return { family: 'snow', looping: true, durationSec: 0 }
+  }
+  if (lower.includes('rain')) {
+    return { family: 'rain', looping: true, durationSec: 0 }
+  }
+  if (lower.includes('blood_stay')) {
+    return { family: 'blood_stay', looping: true, durationSec: 0 }
+  }
+  if (lower.includes('noise')) {
+    return { family: 'noise', looping: true, durationSec: 0 }
+  }
+  if (
+    lower.startsWith('bit_talk_06') ||
+    lower.startsWith('bit_talk_36') ||
+    lower.includes('np_buf') ||
+    lower.includes('aura') ||
+    lower.includes('petal') ||
+    lower.includes('cherry') ||
+    lower.includes('ember') ||
+    lower.includes('mist') ||
+    lower.includes('fire')
+  ) {
+    return { family: 'aura', looping: true, durationSec: 0 }
+  }
+  if (
+    lower.includes('slash') ||
+    lower.includes('kengeki') ||
+    lower.includes('claw')
+  ) {
+    return { family: 'slash', looping: false, durationSec: 0.65 }
+  }
+  if (
+    lower.startsWith('bit_talk_14') ||
+    lower.startsWith('bit_talk_13') ||
+    lower.startsWith('bit_talk_12') ||
+    lower.includes('impact') ||
+    lower.includes('blow') ||
+    lower.includes('rubble') ||
+    lower.includes('voice')
+  ) {
+    return { family: 'impact', looping: false, durationSec: 0.7 }
+  }
+  if (
+    lower.includes('explosion') ||
+    lower.includes('shot') ||
+    lower.includes('beam') ||
+    lower.includes('magic') ||
+    lower.includes('pon') ||
+    lower.includes('lightning') ||
+    lower.includes('thunder') ||
+    lower.includes('blood_splash') ||
+    lower.startsWith('bit_talk_07') ||
+    lower.startsWith('bit_talk_20') ||
+    lower.startsWith('bit_talk_29') ||
+    lower.startsWith('bit_talk_35')
+  ) {
+    return { family: 'explosion', looping: false, durationSec: 0.8 }
+  }
+  return { family: 'burst', looping: false, durationSec: 0.7 }
+}
+
+interface EffectInstance {
+  name: string
+  family: EffectFamily
+  looping: boolean
+  durationSec: number
+  elapsedSec: number
+  x: number
+  y: number
+  flipX: boolean
+  flipY: boolean
+  scale: number
+  graphics: Graphics
+  resolve: () => void
+  settled: boolean
+}
+
+function hashSeed(index: number, salt: number): number {
+  const s = Math.sin(index * 127.1 + salt * 311.7) * 43758.5453123
+  return s - Math.floor(s)
+}
+
+/**
+ * PixiJS v8 procedural visual effect layer mounted inside `effectLayer`
+ * (above background/characters, below `WipeOverlay`, `flashSprite`, and `fadeLayer`).
+ */
+export class EffectOverlay {
+  readonly container = new Container({ label: 'effectOverlay' })
+  private width: number
+  private height: number
+  private readonly instances: EffectInstance[] = []
+
+  constructor(width: number, height: number) {
+    this.width = width
+    this.height = height
+  }
+
+  resize(width: number, height: number): void {
+    this.width = width
+    this.height = height
+    for (const inst of this.instances) {
+      this.positionInstance(inst)
+      this.drawInstance(inst)
+    }
+  }
+
+  play(options: StageEffectOptions): WaitHandle {
+    const {
+      name,
+      x = 0,
+      y = 0,
+      flipX = false,
+      flipY = false,
+      scale = 1,
+      instant = false,
+    } = options
+    const { family, looping, durationSec } = classifyEffectFamily(name)
+
+    if (instant && !looping) {
+      return { promise: Promise.resolve(), settleNow: () => {} }
+    }
+
+    // Replace existing looping instance with the same name to prevent duplicate stacking.
+    if (looping) {
+      this.removeByName(name)
+    }
+
+    const graphics = new Graphics()
+    graphics.label = `effect:${name}`
+    this.container.addChild(graphics)
+
+    let resolveFn!: () => void
+    const promise = new Promise<void>((resolve) => {
+      resolveFn = resolve
+    })
+
+    const inst: EffectInstance = {
+      name,
+      family,
+      looping,
+      durationSec,
+      elapsedSec: instant ? 0.5 : 0,
+      x,
+      y,
+      flipX,
+      flipY,
+      scale: Number.isFinite(scale) && scale > 0 ? scale : 1,
+      graphics,
+      resolve: resolveFn,
+      settled: false,
+    }
+
+    this.positionInstance(inst)
+    this.drawInstance(inst)
+    this.instances.push(inst)
+
+    if (looping) {
+      inst.settled = true
+      resolveFn()
+      return {
+        promise: Promise.resolve(),
+        settleNow: () => {},
+      }
+    }
+
+    return {
+      promise,
+      settleNow: () => {
+        this.finishInstance(inst)
+      },
+    }
+  }
+
+  update(dtSec: number): void {
+    if (this.instances.length === 0) return
+    const safeDt = Math.max(0, Math.min(0.1, dtSec))
+    for (let i = this.instances.length - 1; i >= 0; i -= 1) {
+      const inst = this.instances[i]
+      inst.elapsedSec += safeDt
+      if (!inst.looping && inst.elapsedSec >= inst.durationSec) {
+        this.finishInstance(inst)
+        continue
+      }
+      this.drawInstance(inst)
+    }
+  }
+
+  stop(name?: string): void {
+    if (name) {
+      this.removeByName(name)
+    } else {
+      this.clear()
+    }
+  }
+
+  destroyEffect(name?: string): void {
+    this.stop(name)
+  }
+
+  clear(): void {
+    for (let i = this.instances.length - 1; i >= 0; i -= 1) {
+      this.finishInstance(this.instances[i])
+    }
+  }
+
+  getActiveEffects(): ActiveEffectState[] {
+    return this.instances.map((inst) => ({
+      name: inst.name,
+      family: inst.family,
+      x: inst.x,
+      y: inst.y,
+      flipX: inst.flipX,
+      flipY: inst.flipY,
+      scale: inst.scale,
+      looping: inst.looping,
+      progress: inst.looping
+        ? 1
+        : Math.min(1, inst.durationSec > 0 ? inst.elapsedSec / inst.durationSec : 1),
+    }))
+  }
+
+  destroy(): void {
+    this.clear()
+    this.container.destroy({ children: true })
+  }
+
+  private removeByName(name: string): void {
+    for (let i = this.instances.length - 1; i >= 0; i -= 1) {
+      if (this.instances[i].name === name) {
+        this.finishInstance(this.instances[i])
+      }
+    }
+  }
+
+  private finishInstance(inst: EffectInstance): void {
+    const idx = this.instances.indexOf(inst)
+    if (idx !== -1) {
+      this.instances.splice(idx, 1)
+    }
+    if (inst.graphics.parent) {
+      inst.graphics.parent.removeChild(inst.graphics)
+    }
+    inst.graphics.destroy()
+    if (!inst.settled) {
+      inst.settled = true
+      inst.resolve()
+    }
+  }
+
+  private positionInstance(inst: EffectInstance): void {
+    const isFullScreenFamily =
+      inst.family === 'sepia' ||
+      inst.family === 'speedlines' ||
+      inst.family === 'snow' ||
+      inst.family === 'rain' ||
+      inst.family === 'noise' ||
+      inst.family === 'blood_stay'
+
+    if (isFullScreenFamily) {
+      inst.graphics.x = this.width / 2
+      inst.graphics.y = this.height / 2
+    } else {
+      inst.graphics.x = this.width / 2 + inst.x
+      inst.graphics.y = this.height / 2 - inst.y
+    }
+    inst.graphics.scale.set(
+      inst.scale * (inst.flipX ? -1 : 1),
+      inst.scale * (inst.flipY ? -1 : 1),
+    )
+  }
+
+  private drawInstance(inst: EffectInstance): void {
+    const g = inst.graphics
+    g.clear()
+
+    const w = this.width
+    const h = this.height
+    const hw = w / 2
+    const hh = h / 2
+    const t = inst.looping
+      ? inst.elapsedSec
+      : Math.min(1, inst.durationSec > 0 ? inst.elapsedSec / inst.durationSec : 1)
+
+    switch (inst.family) {
+      case 'sepia': {
+        g.rect(-hw, -hh, w, h).fill({ color: 0x704214, alpha: 0.32 })
+        // Subtle animated film grain specks
+        for (let i = 0; i < 24; i += 1) {
+          const px = (hashSeed(i, Math.floor(t * 12)) - 0.5) * w
+          const py = (hashSeed(i + 99, Math.floor(t * 12)) - 0.5) * h
+          g.circle(px, py, 1.5).fill({ color: 0xf5deb3, alpha: 0.14 })
+        }
+        break
+      }
+      case 'speedlines': {
+        const isHorizontal = inst.name.toLowerCase().startsWith('bit_talk_42')
+        const phase = Math.floor(t * 18)
+        if (isHorizontal) {
+          for (let i = 0; i < 28; i += 1) {
+            const y = (hashSeed(i, phase) - 0.5) * h
+            const len = 140 + hashSeed(i + 31, phase) * 260
+            const x = ((hashSeed(i + 71, 1) * w + t * 1400) % (w + len)) - hw - len
+            g.moveTo(x, y)
+              .lineTo(x + len, y)
+              .stroke({ color: 0xffffff, width: 2 + (i % 3), alpha: 0.55 })
+          }
+        } else {
+          for (let i = 0; i < 40; i += 1) {
+            const angle = (i / 40) * Math.PI * 2 + hashSeed(i, phase) * 0.06
+            const innerR = 200 + hashSeed(i + 17, phase) * 110
+            const outerR = Math.hypot(hw, hh) + 20
+            g.moveTo(Math.cos(angle) * innerR, Math.sin(angle) * innerR)
+              .lineTo(Math.cos(angle) * outerR, Math.sin(angle) * outerR)
+              .stroke({ color: 0xffffff, width: 2 + (i % 3), alpha: 0.65 })
+          }
+        }
+        break
+      }
+      case 'snow': {
+        for (let i = 0; i < 65; i += 1) {
+          const speed = 90 + hashSeed(i, 2) * 130
+          const px =
+            ((hashSeed(i, 1) * w + t * (40 + (i % 3) * 25)) % w) - hw
+          const py = ((hashSeed(i, 3) * h + t * speed) % h) - hh
+          const r = 1.5 + hashSeed(i, 4) * 3.5
+          g.circle(px, py, r).fill({ color: 0xffffff, alpha: 0.72 })
+        }
+        break
+      }
+      case 'rain': {
+        for (let i = 0; i < 70; i += 1) {
+          const px = ((hashSeed(i, 5) * w + t * 180) % w) - hw
+          const py = ((hashSeed(i, 6) * h + t * 880) % h) - hh
+          g.moveTo(px, py)
+            .lineTo(px - 10, py + 28)
+            .stroke({ color: 0xc8e4ff, width: 1.5, alpha: 0.5 })
+        }
+        break
+      }
+      case 'noise': {
+        const frame = Math.floor(t * 20)
+        for (let i = 0; i < 22; i += 1) {
+          const y = (hashSeed(i, frame) - 0.5) * h
+          const barH = 2 + hashSeed(i + 7, frame) * 10
+          g.rect(-hw, y, w, barH).fill({
+            color: i % 2 === 0 ? 0xffffff : 0x60a5fa,
+            alpha: 0.18 + hashSeed(i + 19, frame) * 0.16,
+          })
+        }
+        break
+      }
+      case 'blood_stay': {
+        g.rect(-hw, -hh, w, 46).fill({ color: 0x7f1d1d, alpha: 0.42 })
+        g.rect(-hw, hh - 46, w, 46).fill({ color: 0x7f1d1d, alpha: 0.42 })
+        for (let i = 0; i < 14; i += 1) {
+          const px = (hashSeed(i, 11) - 0.5) * w * 0.9
+          const py = (hashSeed(i, 12) - 0.5) * h * 0.9
+          const r = 10 + hashSeed(i, 13) * 26
+          g.circle(px, py, r).fill({ color: 0x991b1b, alpha: 0.28 })
+        }
+        break
+      }
+      case 'aura': {
+        const isFire = inst.name.toLowerCase().includes('fire') || inst.name.toLowerCase().includes('ember')
+        const primary = isFire ? 0xff7b29 : 0xffe066
+        const secondary = isFire ? 0xffd166 : 0x7dd3fc
+        for (let i = 0; i < 36; i += 1) {
+          const x = (hashSeed(i, 21) - 0.5) * w * 0.85
+          const y = hh - ((hashSeed(i, 22) * h + t * (90 + (i % 5) * 35)) % h)
+          const r = 3 + hashSeed(i, 23) * 6
+          const alpha = 0.35 + 0.35 * Math.sin(t * 4 + i)
+          g.circle(x, y, r).fill({
+            color: i % 3 === 0 ? secondary : primary,
+            alpha,
+          })
+        }
+        break
+      }
+      case 'slash': {
+        const lower = inst.name.toLowerCase()
+        const alpha = t < 0.2 ? t / 0.2 : Math.max(0, 1 - (t - 0.2) / 0.8)
+        const reach = 120 + 260 * Math.min(1, t * 2.2)
+        const isClaw = lower.includes('claw')
+        const isCross = lower.includes('x_slash') || lower.includes('kengeki')
+        const isHoriz = lower.includes('h_slash')
+        const color = isClaw ? 0xef4444 : 0xe0f2fe
+        const drawBlade = (x1: number, y1: number, x2: number, y2: number) => {
+          g.moveTo(x1, y1).lineTo(x2, y2).stroke({
+            color,
+            width: 24 * (1 - t * 0.6),
+            alpha: alpha * 0.55,
+          })
+          g.moveTo(x1, y1).lineTo(x2, y2).stroke({
+            color: 0xffffff,
+            width: 8 * (1 - t * 0.5),
+            alpha,
+          })
+        }
+        if (isCross) {
+          drawBlade(-reach, -reach * 0.6, reach, reach * 0.6)
+          drawBlade(reach, -reach * 0.6, -reach, reach * 0.6)
+        } else if (isHoriz) {
+          drawBlade(-reach, 0, reach, 0)
+        } else if (isClaw) {
+          drawBlade(-reach * 0.7, -reach * 0.6 - 30, reach * 0.7, reach * 0.6 - 30)
+          drawBlade(-reach * 0.7, -reach * 0.6, reach * 0.7, reach * 0.6)
+          drawBlade(-reach * 0.7, -reach * 0.6 + 30, reach * 0.7, reach * 0.6 + 30)
+        } else {
+          drawBlade(-reach * 0.5, -reach * 0.8, reach * 0.5, reach * 0.8)
+        }
+        g.circle(0, 0, 28 + 45 * t).fill({ color: 0xffffff, alpha: alpha * 0.45 })
+        break
+      }
+      case 'impact': {
+        const alpha = Math.max(0, 1 - t)
+        const radius = 24 + 210 * t
+        g.circle(0, 0, radius).stroke({
+          color: 0xffedd5,
+          width: 14 * (1 - t * 0.7),
+          alpha: alpha * 0.85,
+        })
+        g.circle(0, 0, radius * 0.55).fill({
+          color: 0xffffff,
+          alpha: alpha * 0.6,
+        })
+        for (let i = 0; i < 12; i += 1) {
+          const angle = (i / 12) * Math.PI * 2 + 0.15
+          const r0 = radius * 0.45
+          const r1 = radius * (1.05 + (i % 3) * 0.18)
+          g.moveTo(Math.cos(angle) * r0, Math.sin(angle) * r0)
+            .lineTo(Math.cos(angle) * r1, Math.sin(angle) * r1)
+            .stroke({ color: 0xfef08a, width: 5 * alpha, alpha })
+        }
+        break
+      }
+      case 'explosion': {
+        const isBlood = inst.name.toLowerCase().includes('blood')
+        const coreColor = isBlood ? 0xdc2626 : 0xffffff
+        const outerColor = isBlood ? 0x7f1d1d : 0xf97316
+        const alpha = t < 0.25 ? t / 0.25 : Math.max(0, 1 - (t - 0.25) / 0.75)
+        const radius = 36 + 240 * t
+        g.circle(0, 0, radius).fill({ color: outerColor, alpha: alpha * 0.5 })
+        g.circle(0, 0, radius * 0.65).fill({ color: coreColor, alpha: alpha * 0.75 })
+        g.circle(0, 0, radius * 1.15).stroke({
+          color: outerColor,
+          width: 8 * alpha,
+          alpha: alpha * 0.7,
+        })
+        break
+      }
+      case 'burst':
+      default: {
+        const alpha = Math.max(0, 1 - t)
+        const radius = 20 + 180 * t
+        g.circle(0, 0, radius).stroke({
+          color: 0xfde68a,
+          width: 10 * alpha,
+          alpha: alpha * 0.8,
+        })
+        g.circle(0, 0, radius * 0.45).fill({
+          color: 0xffffff,
+          alpha: alpha * 0.5,
+        })
+        break
+      }
+    }
+  }
+}
