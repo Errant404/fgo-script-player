@@ -164,6 +164,13 @@ export interface StageCharacterFadeInOptions {
   instant?: boolean
 }
 
+export interface StageCharacterFadeOutOptions {
+  slot: string
+  fromAlpha?: number
+  durationSec: number
+  instant?: boolean
+}
+
 export interface StageCharacterSpriteState {
   slot: string
   charaGraphId: string
@@ -174,7 +181,6 @@ export interface StageCharacterSpriteState {
   transitioning: boolean
   progress: number
 }
-
 export interface StageController {
   readonly logicalWidth: number
   readonly logicalHeight: number
@@ -186,7 +192,9 @@ export interface StageController {
   getFadeState(): FadeState
   setCharacterFace?(slot: string, face: number): void
   fadeInCharacter?(options: StageCharacterFadeInOptions): WaitHandle
+  fadeOutCharacter?(options: StageCharacterFadeOutOptions): WaitHandle
   getCharacterSprites?(): Record<string, StageCharacterSpriteState>
+  getCharacterAlpha?(slot: string): number | undefined
   clearSceneAndOverlays(): void
 }
 

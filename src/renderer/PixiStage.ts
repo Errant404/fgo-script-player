@@ -4,6 +4,7 @@ import type {
   FadeState,
   StageBackgroundOptions,
   StageCharacterFadeInOptions,
+  StageCharacterFadeOutOptions,
   StageCharacterSpriteState,
   StageController,
   StageFadeOptions,
@@ -55,7 +56,6 @@ interface CharacterSpriteEntry {
   depth: number
   tween: ActiveCharaTween | null
 }
-
 /**
  * PixiJS v8 (WebGL2) stage renderer:
  * - Logical coordinates: 1024x576 (16:9) or 1344x576 (21:9 when `[enableFullScreen]` is active).
@@ -628,6 +628,72 @@ export class PixiStage implements StageController {
 
   getCharacterFace(slot: string): number | undefined {
     return this.characterFaces.get(slot)
+  }
+
+  getCharacterAlpha(slot: string): number | undefined {
+    return this.characterSprites.get(slot)?.sprite.alpha
+  }
+
+  fadeOutCharacter(options: StageCharacterFadeOutOptions): WaitHandle {
+    const { slot, fromAlpha, durationSec, instant = false } = options
+    const safeDuration = Math.max(0, Number.isFinite(durationSec) ? durationSec : 0)
+
+    const entry = this.characterSprites.get(slot)
+    if (!entry) {
+      return {
+        promise: Promise.resolve(),
+        settleNow: () => {},
+      }
+    }
+
+    if (entry.tween && !entry.tween.settled) {
+      entry.tween.settled = true
+      entry.tween.resolve()
+      entry.tween = null
+    }
+
+    const startAlpha =
+      fromAlpha !== undefined
+        ? Math.max(0, Math.min(1, fromAlpha))
+        : entry.sprite.alpha
+
+    if (instant || safeDuration <= 0 || startAlpha <= 0) {
+      entry.sprite.alpha = 0
+      entry.sprite.visible = false
+      return {
+        promise: Promise.resolve(),
+        settleNow: () => {},
+      }
+    }
+
+    entry.sprite.alpha = startAlpha
+    entry.sprite.visible = true
+
+    let resolveFn!: () => void
+    const promise = new Promise<void>((resolve) => {
+      resolveFn = resolve
+    })
+
+    const tween: ActiveCharaTween = {
+      slot,
+      fromAlpha: startAlpha,
+      toAlpha: 0,
+      durationSec: safeDuration,
+      elapsedSec: 0,
+      resolve: resolveFn,
+      settled: false,
+    }
+    entry.tween = tween
+
+    return {
+      promise,
+      settleNow: () => {
+        const current = this.characterSprites.get(slot)
+        if (current && current.tween === tween) {
+          this.finishCharacterTween(current, tween)
+        }
+      },
+    }
   }
 
   clearSceneAndOverlays(): void {
