@@ -4,6 +4,7 @@ import type {
   BackgroundState,
   CharacterTalkState,
   CharacterTalkVisual,
+  CommunicationCharaState,
   FadeState,
   FlashState,
   MaskState,
@@ -13,6 +14,7 @@ import type {
   StageCharacterFadeOutOptions,
   StageCharacterMoveOptions,
   StageCharacterSpriteState,
+  StageCommunicationCharaOptions,
   StageController,
   StageEffectOptions,
   StageFadeOptions,
@@ -31,6 +33,7 @@ import {
   CHARA_TALK_HIGHLIGHT_TINT,
   CharacterLayer,
 } from './layers/Character.ts'
+import { CommunicationLayer } from './layers/Communication.ts'
 import { EffectOverlay } from './layers/Effect.ts'
 import { OverlayLayer } from './layers/Overlay.ts'
 import { WipeLayer } from './layers/Wipe.ts'
@@ -65,6 +68,7 @@ export class PixiStage implements StageController {
 
   private readonly background: BackgroundLayer
   private readonly characters: CharacterLayer
+  private readonly communication: CommunicationLayer
   private effectOverlay: EffectOverlay | null = null
   private readonly wipe = new WipeLayer()
   private readonly overlays = new OverlayLayer()
@@ -78,6 +82,9 @@ export class PixiStage implements StageController {
   constructor() {
     this.background = new BackgroundLayer(this._logicalWidth, this._logicalHeight)
     this.characters = new CharacterLayer(this._logicalWidth, () =>
+      this.initialized ? this.app.renderer : null,
+    )
+    this.communication = new CommunicationLayer(this._logicalWidth, () =>
       this.initialized ? this.app.renderer : null,
     )
     this.backgroundLayer = this.background.container
@@ -95,6 +102,7 @@ export class PixiStage implements StageController {
     this.overlays.updateFadeTween(dtSec)
     this.updateShakeTween(dtSec)
     this.effectOverlay?.update(dtSec)
+    this.communication.update(dtSec)
   }
 
   get logicalWidth(): number {
@@ -153,6 +161,7 @@ export class PixiStage implements StageController {
     )
     this.effectLayer.addChild(effectOverlay.container)
     this.effectOverlay = effectOverlay
+    this.effectLayer.addChild(this.communication.container)
 
     this.wipe.mount(this.effectLayer, this._logicalWidth, this._logicalHeight)
     this.overlays.mount(
@@ -183,6 +192,7 @@ export class PixiStage implements StageController {
     this.overlays.resize(this._logicalWidth, this._logicalHeight)
     this.wipe.resize(this._logicalWidth, this._logicalHeight)
     this.effectOverlay?.resize(this._logicalWidth, this._logicalHeight)
+    this.communication.resize(this._logicalWidth)
     this.background.resize(this._logicalWidth, this._logicalHeight)
     this.characters.resize(this._logicalWidth)
   }
@@ -316,6 +326,24 @@ export class PixiStage implements StageController {
     return this.effectOverlay ? this.effectOverlay.getActiveEffects() : []
   }
 
+  // --- Communication Chara (Hologram) ---
+
+  showCommunicationChara(options: StageCommunicationCharaOptions): WaitHandle {
+    return this.communication.show(options)
+  }
+
+  setCommunicationCharaFace(face: number): void {
+    this.communication.setFace(face)
+  }
+
+  clearCommunicationChara(): void {
+    this.communication.clear()
+  }
+
+  getCommunicationCharaState(): CommunicationCharaState {
+    return this.communication.getState()
+  }
+
   // --- Camera (Shake) ---
 
   startShake(options: StageShakeOptions): WaitHandle {
@@ -346,6 +374,7 @@ export class PixiStage implements StageController {
     this.background.clear()
     this.characters.clear()
     this.effectOverlay?.clear()
+    this.communication.clear()
     this.wipe.clear()
     this.overlays.clear()
     this.camera.clear()
@@ -360,6 +389,7 @@ export class PixiStage implements StageController {
       this.effectOverlay.destroy()
       this.effectOverlay = null
     }
+    this.communication.destroy()
     this.wipe.destroy()
     this.overlays.destroy()
     this.camera.destroy()

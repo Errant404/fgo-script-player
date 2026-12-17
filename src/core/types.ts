@@ -162,6 +162,19 @@ export interface ActiveEffectState {
   progress: number
 }
 
+export interface CommunicationCharaState {
+  active: boolean
+  charaGraphId: string | null
+  positionIndex: number
+  x: number
+  effectType: number
+  variant: number
+  face: number
+  alpha: number
+  transitioning: boolean
+  progress: number
+}
+
 export interface GapRecord {
   line: number
   command: string
@@ -186,6 +199,7 @@ export interface RuntimeState {
   wipe: WipeState
   shake: ShakeState
   effects?: ActiveEffectState[]
+  communicationChara?: CommunicationCharaState
   characters: Record<string, CharacterSlotState>
   charaTalk: CharacterTalkState
   dialogue: DialogueState
@@ -252,6 +266,18 @@ export interface StageEffectOptions {
   flipX?: boolean
   flipY?: boolean
   scale?: number
+  instant?: boolean
+}
+
+export interface StageCommunicationCharaOptions {
+  charaGraphId: string
+  texture: import('pixi.js').Texture
+  svtScript?: SvtScriptMeta | null
+  positionIndex: number
+  effectType: number
+  variant: number
+  face: number
+  durationSec?: number
   instant?: boolean
 }
 
@@ -352,6 +378,10 @@ export interface StageController {
   stopEffect?(name?: string): void
   destroyEffect?(name?: string): void
   getEffectsState?(): ActiveEffectState[]
+  showCommunicationChara?(options: StageCommunicationCharaOptions): WaitHandle
+  setCommunicationCharaFace?(face: number): void
+  clearCommunicationChara?(): void
+  getCommunicationCharaState?(): CommunicationCharaState
   clearSceneAndOverlays(): void
 }
 

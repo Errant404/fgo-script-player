@@ -177,6 +177,18 @@ export class ScriptRuntime {
         offsetY: 0,
       },
       effects: this.stage?.getEffectsState?.() ?? [],
+      communicationChara: this.stage?.getCommunicationCharaState?.() ?? {
+        active: false,
+        charaGraphId: null,
+        positionIndex: 1,
+        x: 0,
+        effectType: 5,
+        variant: 0,
+        face: 0,
+        alpha: 0,
+        transitioning: false,
+        progress: 1,
+      },
       characters: Object.fromEntries(
         Object.entries(this.characters).map(([k, v]) => [k, { ...v }]),
       ),
