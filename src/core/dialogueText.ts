@@ -1,4 +1,16 @@
-export type DialogueFontSize = 'normal' | 'large' | 'small'
+export type DialogueFontSize =
+  | 'x-small'
+  | 'small'
+  | 'normal'
+  | 'large'
+  | 'x-large'
+
+export type DialogueVerticalAlign = 'top' | 'middle' | 'bottom'
+
+export interface ParsedFontSizeDirective {
+  fontSize: DialogueFontSize
+  verticalAlign?: DialogueVerticalAlign
+}
 
 export type DialogueToken =
   | {
@@ -6,6 +18,7 @@ export type DialogueToken =
       text: string
       color?: string
       fontSize: DialogueFontSize
+      verticalAlign?: DialogueVerticalAlign
       speedCps?: number
       emphasis?: boolean
     }
@@ -15,6 +28,7 @@ export type DialogueToken =
       ruby: string
       color?: string
       fontSize: DialogueFontSize
+      verticalAlign?: DialogueVerticalAlign
       speedCps?: number
     }
   | {
@@ -65,12 +79,84 @@ export function parseLineCount(rawArg: string | undefined): number {
 }
 
 /**
+ * Parses `[fontSize <size> [align]]` (and `[f <size> [align]]`) inline dialogue tags.
+ *
+ * ## JP Corpus Specification (8,897 JP scripts scanned)
+ * - **Coverage**: 119 / 8,897 JP scripts (1.3%), 199 total occurrences
+ *   (100% inline inside dialogue lines, 0 standalone; 100% exact case `fontSize`).
+ * - **Eras**: Part 1 (`01*`: 10 scripts), Part 2 Finale (`05*`: 1),
+ *   Interludes (`91*`: 24), Events (`94*`: 84).
+ * - **Arities**:
+ *   - 1-arg `[fontSize <size>]` (191 hits): `large` (114), `x-large` (51),
+ *     `-` (15, reset to `medium`/`normal`), `small` (13), `medium` (4), `x-small` (2).
+ *   - 2-arg `[fontSize <size> <align>]` (8 hits): optional vertical alignment
+ *     `center` (`middle`, 7 hits) or `bottom` (`bottom`, 1 hit), e.g.
+ *     `JP/9404011911:L176` (`[fontSize small bottom]`),
+ *     `JP/9406040941:L229` (`[fontSize x-small center]`),
+ *     `JP/9414020130:L1042` (`[fontSize medium center]` / `[fontSize large center]`).
+ * - **Scope & Resets**: Active within the current dialogue block until reset by
+ *   `[fontSize -]`, `[f -]` (e.g. `JP/9406040941:L229`), bare `[-]` when no color
+ *   span is open (`JP/9110260130:L164`), or implicitly at `[k]`.
+ *
+ * ## Classic Real JP Script Examples
+ * - `JP/0100020220:L123` — `[fontSize x-large]す べ て を[fontSize -]` (Part 1 Septem)
+ * - `JP/0100041330:L36` — `[fontSize x-large][#黄金衝撃:ゴールデンスパーク]！` (Part 1 London, with ruby)
+ * - `JP/0500010130:L1340,L1375` — `[fontSize large]本当に！` / `[fontSize x-large]だ！！` (Part 2 Finale)
+ * - `JP/9110260130:L164` — `[fontSize x-large]……粛正と、死を……！！[-]` (Interlude, bare `[-]` reset)
+ * - `JP/9404011911:L176` — `あぁぁぁぁ[fontSize small bottom]あぁぁぁぁぁ……。[fontSize -]` (Event, 2-arg align)
+ */
+export function parseFontSizeDirective(args: string[]): ParsedFontSizeDirective {
+  const rawSize = (args[0] ?? '').trim().toLowerCase()
+  const rawAlign = (args[1] ?? '').trim().toLowerCase()
+
+  let fontSize: DialogueFontSize = 'normal'
+  switch (rawSize) {
+    case 'x-small':
+      fontSize = 'x-small'
+      break
+    case 'small':
+      fontSize = 'small'
+      break
+    case 'large':
+    case 'big':
+      fontSize = 'large'
+      break
+    case 'x-large':
+      fontSize = 'x-large'
+      break
+    case 'medium':
+    case 'default':
+    case '-':
+    case '':
+      fontSize = 'normal'
+      break
+    default:
+      fontSize = 'normal'
+      break
+  }
+
+  let verticalAlign: DialogueVerticalAlign | undefined
+  if (rawSize !== '-' && rawSize !== 'default') {
+    if (rawAlign === 'center' || rawAlign === 'middle') {
+      verticalAlign = 'middle'
+    } else if (rawAlign === 'bottom') {
+      verticalAlign = 'bottom'
+    } else if (rawAlign === 'top') {
+      verticalAlign = 'top'
+    }
+  }
+
+  return verticalAlign ? { fontSize, verticalAlign } : { fontSize }
+}
+
+/**
  * Parses an FGO dialogue string (or speaker string) into renderable
  * typewriter units, handling `[r]`, `[#kanji:ruby]` (furigana), `[#text]`
  * (single-part bouten / emphasis dots: 3,923 / 8,897 JP scripts, 11,980 hits,
  * e.g. `JP/0400020660:L50` `[8F8CD8][line 3][#自分は]、[#何者か]。[-]`),
  * `[RRGGBB]...[-]`, `[line N]`, `[%1]`, `[&male:female]`,
- * `[f large|small|medium|-]`, and `[s N]` / `[speed N]`.
+ * `[fontSize x-small|small|medium|large|x-large|- [bottom|center]]`,
+ * `[f ...]`, and `[s N]` / `[speed N]`.
  *
  * Unknown bracketed command tags (such as unimplemented inline commands)
  * are omitted from the visible display output.
@@ -85,6 +171,7 @@ export function parseDialogueTokens(
   const tokens: DialogueToken[] = []
   const colorStack: string[] = []
   let fontSize: DialogueFontSize = 'normal'
+  let verticalAlign: DialogueVerticalAlign | undefined
   let speedCps: number | undefined
 
   const pushText = (str: string, emphasis = false) => {
@@ -98,6 +185,7 @@ export function parseDialogueTokens(
           text: ch,
           color,
           fontSize,
+          ...(verticalAlign ? { verticalAlign } : {}),
           speedCps,
           ...(emphasis ? { emphasis: true } : {}),
         })
@@ -134,6 +222,9 @@ export function parseDialogueTokens(
     if (inner === '-') {
       if (colorStack.length > 0) {
         colorStack.pop()
+      } else if (fontSize !== 'normal' || verticalAlign !== undefined) {
+        fontSize = 'normal'
+        verticalAlign = undefined
       }
       continue
     }
@@ -155,6 +246,7 @@ export function parseDialogueTokens(
           ruby,
           color,
           fontSize,
+          ...(verticalAlign ? { verticalAlign } : {}),
           speedCps,
         })
         continue
@@ -194,14 +286,9 @@ export function parseDialogueTokens(
     }
 
     if (cmd === 'f' || cmd === 'fontSize') {
-      const arg = (parts[1] ?? '').toLowerCase()
-      if (arg === 'large' || arg === 'big') {
-        fontSize = 'large'
-      } else if (arg === 'small') {
-        fontSize = 'small'
-      } else {
-        fontSize = 'normal'
-      }
+      const parsed = parseFontSizeDirective(parts.slice(1))
+      fontSize = parsed.fontSize
+      verticalAlign = parsed.verticalAlign
       continue
     }
 

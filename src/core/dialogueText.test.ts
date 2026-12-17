@@ -1,8 +1,14 @@
+import { isValidElement, type CSSProperties } from 'react'
 import { describe, expect, it } from 'vitest'
 import '../commands/index.ts'
+import {
+  DIALOGUE_FONT_SIZE_EM,
+  renderDialogueTokens,
+} from '../components/dialogueRender.tsx'
 import { AudioEngine } from './audio.ts'
 import {
   parseDialogueTokens,
+  parseFontSizeDirective,
   parseLineCount,
   tokensToPlainText,
 } from './dialogueText.ts'
@@ -110,5 +116,126 @@ describe('[#text] single-part emphasis (bouten) and [#base:ruby] tags', () => {
     const trailing = parseDialogueTokens('[#君:]')
     expect(tokensToPlainText(trailing)).toBe('君')
     expect(trailing[0]).toMatchObject({ kind: 'ruby', base: '君', ruby: '' })
+  })
+})
+
+describe('[fontSize] inline dialogue tag', () => {
+  it('parses all W3C CSS Fonts Level 4 size keywords, resets, and optional vertical alignment', () => {
+    expect(parseFontSizeDirective(['x-small'])).toEqual({ fontSize: 'x-small' })
+    expect(parseFontSizeDirective(['small'])).toEqual({ fontSize: 'small' })
+    expect(parseFontSizeDirective(['medium'])).toEqual({ fontSize: 'normal' })
+    expect(parseFontSizeDirective(['large'])).toEqual({ fontSize: 'large' })
+    expect(parseFontSizeDirective(['x-large'])).toEqual({ fontSize: 'x-large' })
+    expect(parseFontSizeDirective(['-'])).toEqual({ fontSize: 'normal' })
+    expect(parseFontSizeDirective(['default'])).toEqual({ fontSize: 'normal' })
+    expect(parseFontSizeDirective(['small', 'bottom'])).toEqual({
+      fontSize: 'small',
+      verticalAlign: 'bottom',
+    })
+    expect(parseFontSizeDirective(['x-small', 'center'])).toEqual({
+      fontSize: 'x-small',
+      verticalAlign: 'middle',
+    })
+    expect(parseFontSizeDirective(['large', 'center'])).toEqual({
+      fontSize: 'large',
+      verticalAlign: 'middle',
+    })
+  })
+
+  it('applies [fontSize] spans, resets via [fontSize -] / [f -] / bare [-], and preserves ruby', () => {
+    const t1 = parseDialogueTokens('[fontSize x-large]す　べ　て　を[fontSize -]通常')
+    expect(tokensToPlainText(t1)).toBe('す　べ　て　を通常')
+    expect(t1[0]).toMatchObject({ kind: 'char', text: 'す', fontSize: 'x-large' })
+    expect(t1[7]).toMatchObject({ kind: 'char', text: '通', fontSize: 'normal' })
+
+    // Cross-tag reset: `[fontSize x-small center]...[f -]` (`JP/9406040941:L229`)
+    const t2 = parseDialogueTokens('前[fontSize x-small center]マスター[f -]後')
+    expect(tokensToPlainText(t2)).toBe('前マスター後')
+    expect(t2[1]).toMatchObject({
+      kind: 'char',
+      text: 'マ',
+      fontSize: 'x-small',
+      verticalAlign: 'middle',
+    })
+    expect(t2[5]).toMatchObject({ kind: 'char', text: '後', fontSize: 'normal' })
+    expect(t2[5].kind === 'char' ? t2[5].verticalAlign : undefined).toBeUndefined()
+
+    // Bare `[-]` resets `[fontSize]` when no color span is open (`JP/9110260130:L164`)
+    const t3 = parseDialogueTokens('[fontSize x-large]死を[-]通常')
+    expect(t3[0]).toMatchObject({ kind: 'char', text: '死', fontSize: 'x-large' })
+    expect(t3[2]).toMatchObject({ kind: 'char', text: '通', fontSize: 'normal' })
+
+    // Combined `[fontSize x-large][#黄金衝撃:ゴールデンスパーク]！` (`JP/0100041330:L36`)
+    const t4 = parseDialogueTokens('[fontSize x-large][#黄金衝撃:ゴールデンスパーク]！')
+    expect(t4[0]).toMatchObject({
+      kind: 'ruby',
+      base: '黄金衝撃',
+      ruby: 'ゴールデンスパーク',
+      fontSize: 'x-large',
+    })
+  })
+
+  it('renders W3C CSS Fonts Level 4 §3.5 em ratios and vertical alignment via renderDialogueTokens', () => {
+    expect(DIALOGUE_FONT_SIZE_EM).toEqual({
+      'x-small': '0.75em',
+      small: '0.89em',
+      normal: undefined,
+      large: '1.2em',
+      'x-large': '1.5em',
+    })
+
+    const tokens = parseDialogueTokens(
+      '[fontSize x-large]大[fontSize small bottom]小[fontSize -]並',
+    )
+    const nodes = renderDialogueTokens(tokens, 10)
+    expect(nodes).toHaveLength(3)
+    expect(isValidElement<{ style?: CSSProperties }>(nodes[0])).toBe(true)
+    expect(isValidElement<{ style?: CSSProperties }>(nodes[1])).toBe(true)
+    if (isValidElement<{ style?: CSSProperties }>(nodes[0])) {
+      expect(nodes[0].props.style?.fontSize).toBe('1.5em')
+    }
+    if (isValidElement<{ style?: CSSProperties }>(nodes[1])) {
+      expect(nodes[1].props.style?.fontSize).toBe('0.89em')
+      expect(nodes[1].props.style?.verticalAlign).toBe('bottom')
+    }
+    expect(nodes[2]).toBe('並')
+  })
+
+  it('resets fontSize cleanly across [k] boundaries and records zero gaps in ScriptRuntime', async () => {
+    const loader = new AssetLoader()
+    const audio = new AudioEngine(loader, 'JP')
+    const runtime = new ScriptRuntime(audio, loader)
+
+    const sample = [
+      '＠ネロ',
+      '[fontSize x-large]す　べ　て　を[fontSize -]',
+      '[k]',
+      '＠ネロ',
+      '通常サイズに戻る。',
+      '[k]',
+      '[end]',
+    ].join('\n')
+
+    runtime.loadParsedScript(parseScript(sample, 'JP', '0100020220'))
+
+    const s1 = await runtime.nextStep()
+    expect(s1.gaps).toHaveLength(0)
+    expect(s1.dialogue.rawText).toContain('[fontSize x-large]')
+    const s1Tokens = parseDialogueTokens(s1.dialogue.rawText)
+    expect(s1Tokens[0]).toMatchObject({ kind: 'char', fontSize: 'x-large' })
+
+    const s2 = await runtime.nextStep()
+    expect(s2.gaps).toHaveLength(0)
+    const s2Tokens = parseDialogueTokens(s2.dialogue.rawText)
+    expect(s2Tokens[0]).toMatchObject({ kind: 'char', fontSize: 'normal' })
+
+    const rb1 = await runtime.prevStep()
+    expect(parseDialogueTokens(rb1.dialogue.rawText)[0]).toMatchObject({
+      kind: 'char',
+      fontSize: 'x-large',
+    })
+
+    runtime.dispose()
+    audio.dispose()
   })
 })

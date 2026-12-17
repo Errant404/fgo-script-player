@@ -40,7 +40,14 @@ export function parseCommandTag(
  */
 const STANDALONE_TAGS_RE = /^(\[[^[\]]+\]\s*)+$/
 const INLINE_FORMAT_PREFIX_RE = /^(?:[#&%-]|[0-9a-fA-F]{6}$)/
-const INLINE_TEXT_ONLY_COMMANDS = new Set(['r', 'line', 'f', 's', 'speed'])
+const INLINE_TEXT_ONLY_COMMANDS = new Set([
+  'r',
+  'line',
+  'f',
+  'fontSize',
+  's',
+  'speed',
+])
 
 /**
  * Matches all FGO choice-block directive lines observed across the 8,897-script JP corpus:
