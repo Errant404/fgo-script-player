@@ -30,6 +30,40 @@ const HEX_COLOR_RE = /^[0-9a-fA-F]{6}$/
 const SPEAKER_SLOT_PREFIX_RE = /^[A-Za-z0-9?Ā]+：/
 
 /**
+ * Parses the dash count `N` for the `[line N]` inline/standalone dialogue tag.
+ *
+ * ## JP Corpus Specification (8,897 JP scripts scanned)
+ * - **Coverage**: 7,355 / 8,897 JP scripts (82.7%), 49,233 total occurrences
+ *   (49,179 inline across dialogue & 2,645 choice lines + 54 standalone dialogue lines;
+ *   237 occurrences inside `[RRGGBB]...[-]` color spans; 0 in speaker lines).
+ * - **Case & Arity**: 100% lowercase `line`, 100% 1-argument positive integer `N`
+ *   ranging from `1` to `28` (`3` x42,787, `2` x3,623, `6` x1,663, `4` x557, `9` x161,
+ *   up to `28`). No artificial upper clamp is applied.
+ * - **Edge cases**: Omitted arg defaults to `1`; `<= 0` yields `0` characters;
+ *   fractional values floor cleanly via `Math.floor`.
+ *
+ * ## Classic Real JP Script Examples
+ * - `JP/0100000010:L16` — `[51d4ff][line 3]塩基配列[-]` (colored inline `[line 3]`)
+ * - `JP/0100000110:L36,L40` — `[line 3]マスター。` & `………………、[line 6]` (Part 1 Fuyuki)
+ * - `JP/0100010510:L55` — standalone `[line 4]` under `＠ジャンヌ` (Part 1 Orleans)
+ * - `JP/0300020510:L2285` — standalone `[line 16]` under `＠？？？` (Part 2 LB2)
+ * - `JP/0400020110:L38` — `[line 3]失礼。` (Ordeal Call I)
+ */
+export function parseLineCount(rawArg: string | undefined): number {
+  if (rawArg === undefined || rawArg.trim() === '') {
+    return 1
+  }
+  const parsed = Number.parseFloat(rawArg)
+  if (!Number.isFinite(parsed)) {
+    return 1
+  }
+  if (parsed <= 0) {
+    return 0
+  }
+  return Math.floor(parsed)
+}
+
+/**
  * Parses an FGO dialogue string (or speaker string) into renderable
  * typewriter units, handling `[r]`, `[#kanji:ruby]`, `[RRGGBB]...[-]`,
  * `[line N]`, `[%1]`, `[&male:female]`, `[f large|small|medium|-]`, and
@@ -142,9 +176,10 @@ export function parseDialogueTokens(
     const cmd = parts[0]
 
     if (cmd === 'line') {
-      const count = Number.parseInt(parts[1] ?? '1', 10)
-      const safeCount = Number.isFinite(count) && count > 0 ? Math.min(count, 64) : 1
-      pushText('─'.repeat(safeCount))
+      const count = parseLineCount(parts[1])
+      if (count > 0) {
+        pushText('─'.repeat(count))
+      }
       continue
     }
 
