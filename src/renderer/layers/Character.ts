@@ -20,6 +20,8 @@ import type {
 
 export const CHARA_TALK_HIGHLIGHT_TINT = 0xffffff
 export const CHARA_TALK_DIM_TINT = 0x808080
+/** Pure black RGB tint (0, 0, 0) for `[charaShadow <slot> true]` silhouette rendering. */
+export const CHARA_SHADOW_TINT = 0x000000
 export const CHARA_TALK_DEPTH_BOOST = 1000
 
 const BASE_STAGE_WIDTH = 1024
@@ -74,6 +76,7 @@ interface CharacterSpriteEntry {
   shakeOffsetY: number
   scale: number
   depth: number
+  shadow: boolean
   tween: ActiveCharaTween | null
   moveTween: ActiveCharaMoveTween | null
   shakeTween: ActiveCharaShakeTween | null
@@ -121,6 +124,7 @@ export class CharacterLayer {
   private logicalWidth: number
   private readonly getRenderer: () => Renderer | null
   private readonly characterFaces = new Map<string, number>()
+  private readonly characterShadows = new Map<string, boolean>()
   private readonly characterSprites = new Map<string, CharacterSpriteEntry>()
   private charaTalkState: CharacterTalkState = {
     enabled: true,
@@ -282,10 +286,13 @@ export class CharacterLayer {
       instant = false,
       face,
       svtScript = null,
+      shadow,
     } = options
     const safeDuration = Math.max(0, Number.isFinite(durationSec) ? durationSec : 0)
     const resolvedFace = face ?? this.characterFaces.get(slot) ?? 0
     this.characterFaces.set(slot, resolvedFace)
+    const resolvedShadow = shadow ?? this.characterShadows.get(slot) ?? false
+    this.characterShadows.set(slot, resolvedShadow)
 
     let entry = this.characterSprites.get(slot)
     let fromAlpha = 0
@@ -311,6 +318,7 @@ export class CharacterLayer {
       entry.y = y
       entry.scale = scale
       entry.depth = depth
+      entry.shadow = resolvedShadow
     } else {
       const sprite = new Sprite(texture)
       sprite.label = `chara:${slot}`
@@ -330,6 +338,7 @@ export class CharacterLayer {
         shakeOffsetY: 0,
         scale,
         depth,
+        shadow: resolvedShadow,
         tween: null,
         moveTween: null,
         shakeTween: null,
@@ -625,6 +634,19 @@ export class CharacterLayer {
     }
   }
 
+  setCharacterShadow(slot: string, shadow: boolean): void {
+    this.characterShadows.set(slot, shadow)
+    const entry = this.characterSprites.get(slot)
+    if (entry && entry.shadow !== shadow) {
+      entry.shadow = shadow
+      this.applyCharaTalkToEntry(entry)
+    }
+  }
+
+  getCharacterShadow(slot: string): boolean {
+    return this.characterShadows.get(slot) ?? false
+  }
+
   getCharacterFace(slot: string): number | undefined {
     return this.characterFaces.get(slot)
   }
@@ -659,6 +681,8 @@ export class CharacterLayer {
         transitioning,
         progress,
         face: entry.face,
+        shadow: entry.shadow,
+        tint: Number(entry.sprite.tint),
         shakeActive: Boolean(entry.shakeTween && !entry.shakeTween.settled),
         shakeOffsetX: entry.shakeOffsetX,
         shakeOffsetY: entry.shakeOffsetY,
@@ -702,7 +726,7 @@ export class CharacterLayer {
 
   private applyCharaTalkToEntry(entry: CharacterSpriteEntry): void {
     const visual = this.computeCharaTalkVisual(entry.slot, entry.depth)
-    entry.sprite.tint = visual.tint
+    entry.sprite.tint = entry.shadow ? CHARA_SHADOW_TINT : visual.tint
     entry.sprite.zIndex = visual.zIndex
   }
 
@@ -786,6 +810,7 @@ export class CharacterLayer {
 
   clear(): void {
     this.characterFaces.clear()
+    this.characterShadows.clear()
     for (const entry of this.characterSprites.values()) {
       if (entry.tween && !entry.tween.settled) {
         entry.tween.settled = true

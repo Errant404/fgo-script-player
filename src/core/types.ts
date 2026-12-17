@@ -37,6 +37,7 @@ export interface CharacterSlotState {
   scale: number
   x?: number
   y?: number
+  shadow?: boolean
 }
 
 export interface CharacterTalkState {
@@ -317,6 +318,7 @@ export interface StageCharacterFadeInOptions {
   instant?: boolean
   face?: number
   svtScript?: SvtScriptMeta | null
+  shadow?: boolean
 }
 
 export interface StageCharacterFadeOutOptions {
@@ -356,6 +358,8 @@ export interface StageCharacterSpriteState {
   transitioning: boolean
   progress: number
   face?: number
+  shadow?: boolean
+  tint?: number
   shakeActive?: boolean
   shakeOffsetX?: number
   shakeOffsetY?: number
@@ -376,6 +380,7 @@ export interface StageController {
   getFlashState?(): FlashState
   setCharacterFace?(slot: string, face: number): void
   setCharacterDepth?(slot: string, depth: number): void
+  setCharacterShadow?(slot: string, shadow: boolean): void
   fadeInCharacter?(options: StageCharacterFadeInOptions): WaitHandle
   fadeOutCharacter?(options: StageCharacterFadeOutOptions): WaitHandle
   moveCharacter?(options: StageCharacterMoveOptions): WaitHandle

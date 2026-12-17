@@ -241,6 +241,10 @@ export class PixiStage implements StageController {
     this.characters.setCharacterDepth(slot, depth)
   }
 
+  setCharacterShadow(slot: string, shadow: boolean): void {
+    this.characters.setCharacterShadow(slot, shadow)
+  }
+
   getCharacterFace(slot: string): number | undefined {
     return this.characters.getCharacterFace(slot)
   }
