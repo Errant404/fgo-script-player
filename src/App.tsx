@@ -753,6 +753,7 @@ export function App() {
             <DialogueBox
               ref={dialogueBoxRef}
               dialogue={state.dialogue}
+              region={activeRegion}
               awaitingAdvance={state.paused && state.pauseReason === 'k'}
               ended={isEnded}
               waitingTouch={isWaitingTouch}
@@ -909,6 +910,7 @@ export function App() {
       {showHistory && (
         <HistoryDrawer
           entries={state.history}
+          region={activeRegion}
           onRollback={handleRollback}
           onClose={() => setShowHistory(false)}
           labels={{

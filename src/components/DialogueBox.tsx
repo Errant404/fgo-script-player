@@ -11,7 +11,7 @@ import {
   parseDialogueTokens,
   parseSpeakerTokens,
 } from '../core/dialogueText.ts'
-import type { DialogueState } from '../core/types.ts'
+import type { DialogueState, Region } from '../core/types.ts'
 import { renderDialogueTokens } from './dialogueRender.tsx'
 
 export interface DialogueBoxHandle {
@@ -21,6 +21,7 @@ export interface DialogueBoxHandle {
 
 export interface DialogueBoxProps {
   dialogue: DialogueState
+  region?: Region
   awaitingAdvance: boolean
   ended?: boolean
   waitingTouch?: boolean
@@ -42,6 +43,7 @@ export const DialogueBox = forwardRef<DialogueBoxHandle, DialogueBoxProps>(
   function DialogueBox(
     {
       dialogue,
+      region = 'JP',
       awaitingAdvance,
       ended = false,
       waitingTouch = false,
@@ -206,9 +208,11 @@ export const DialogueBox = forwardRef<DialogueBoxHandle, DialogueBoxProps>(
 
     const renderedSpeaker =
       speakerTokens.length > 0
-        ? renderDialogueTokens(speakerTokens, countRevealUnits(speakerTokens))
+        ? renderDialogueTokens(speakerTokens, countRevealUnits(speakerTokens), {
+            region,
+          })
         : null
-    const renderedBody = renderDialogueTokens(tokens, revealedCount)
+    const renderedBody = renderDialogueTokens(tokens, revealedCount, { region })
 
     return (
       <div

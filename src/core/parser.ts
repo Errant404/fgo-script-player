@@ -47,6 +47,7 @@ const INLINE_TEXT_ONLY_COMMANDS = new Set([
   'fontSize',
   's',
   'speed',
+  'image',
 ])
 
 /**

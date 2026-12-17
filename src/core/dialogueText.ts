@@ -32,6 +32,18 @@ export type DialogueToken =
       speedCps?: number
     }
   | {
+      kind: 'image'
+      name: string
+      ruby?: string
+      scale?: number
+      offsetX?: number
+      offsetY?: number
+      color?: string
+      fontSize: DialogueFontSize
+      verticalAlign?: DialogueVerticalAlign
+      speedCps?: number
+    }
+  | {
       kind: 'br'
     }
 
@@ -64,6 +76,77 @@ const SPEAKER_SLOT_PREFIX_RE = /^[A-Za-z0-9?Ā]+：/
  * - `JP/0300020510:L2285` — standalone `[line 16]` under `＠？？？` (Part 2 LB2)
  * - `JP/0400020110:L38` — `[line 3]失礼。` (Ordeal Call I)
  */
+export interface ParsedImageDirective {
+  name: string
+  ruby?: string
+  scale?: number
+  offsetX?: number
+  offsetY?: number
+}
+
+/**
+ * Parses the body of an inline/standalone `[image ...]` dialogue glyph tag.
+ *
+ * ## JP Corpus Specification (8,897 JP scripts scanned)
+ * - **Coverage**: 245 / 8,897 JP scripts (2.8%), 869 total occurrences
+ *   (798 inline inside dialogue/choice text + 71 standalone dialogue lines).
+ * - **Case**: Strictly lowercase `image` across all 869 hits.
+ * - **Parameter Forms**:
+ *   - 1-arg `[image <name>]`: 849 hits (e.g. `JP/0100021040:L187` `[image berserker_language_1]。`).
+ *   - Ruby form `[image <name>:<rubyText>]`: e.g. `JP/0300080820:L101`
+ *     `[image npc_language_5:！ オベロン様だ、オベロン様だ！]` (spaces inside `<rubyText>` preserved).
+ *   - Scaled/offset form `[image <name> <scale> <x,y>]`: e.g. `JP/0300081170:L90`
+ *     `？2：[image talk_language_2 1.6 0,-8]`.
+ * - **Asset URL**: `https://static.atlasacademy.io/${region}/Marks/${name}.png`.
+ */
+export function parseImageDirective(rawBody: string): ParsedImageDirective | null {
+  const body = rawBody.trim()
+  if (!body) return null
+
+  const firstSpace = body.search(/\s/)
+  const firstToken = firstSpace === -1 ? body : body.slice(0, firstSpace)
+  const colonIdx = firstToken.indexOf(':')
+  if (colonIdx > 0) {
+    const name = body.slice(0, colonIdx).trim()
+    const ruby = body.slice(colonIdx + 1)
+    if (!name) return null
+    return {
+      name,
+      ...(ruby.length > 0 ? { ruby } : {}),
+    }
+  }
+
+  const parts = body.split(/\s+/)
+  const name = parts[0]?.trim()
+  if (!name) return null
+
+  let scale: number | undefined
+  let offsetX: number | undefined
+  let offsetY: number | undefined
+
+  if (parts[1] !== undefined) {
+    const parsedScale = Number.parseFloat(parts[1])
+    if (Number.isFinite(parsedScale) && parsedScale > 0) {
+      scale = parsedScale
+    }
+  }
+
+  if (parts[2] !== undefined && parts[2].includes(',')) {
+    const [rawX, rawY] = parts[2].split(',')
+    const px = Number.parseFloat(rawX ?? '')
+    const py = Number.parseFloat(rawY ?? '')
+    if (Number.isFinite(px)) offsetX = px
+    if (Number.isFinite(py)) offsetY = py
+  }
+
+  return {
+    name,
+    ...(scale !== undefined ? { scale } : {}),
+    ...(offsetX !== undefined ? { offsetX } : {}),
+    ...(offsetY !== undefined ? { offsetY } : {}),
+  }
+}
+
 export function parseLineCount(rawArg: string | undefined): number {
   if (rawArg === undefined || rawArg.trim() === '') {
     return 1
@@ -285,6 +368,26 @@ export function parseDialogueTokens(
       continue
     }
 
+    if (cmd === 'image') {
+      const parsed = parseImageDirective(inner.trim().slice('image'.length))
+      if (parsed) {
+        const color = colorStack[colorStack.length - 1]
+        tokens.push({
+          kind: 'image',
+          name: parsed.name,
+          ...(parsed.ruby !== undefined ? { ruby: parsed.ruby } : {}),
+          ...(parsed.scale !== undefined ? { scale: parsed.scale } : {}),
+          ...(parsed.offsetX !== undefined ? { offsetX: parsed.offsetX } : {}),
+          ...(parsed.offsetY !== undefined ? { offsetY: parsed.offsetY } : {}),
+          color,
+          fontSize,
+          verticalAlign,
+          speedCps,
+        })
+      }
+      continue
+    }
+
     if (cmd === 'f' || cmd === 'fontSize') {
       const parsed = parseFontSizeDirective(parts.slice(1))
       fontSize = parsed.fontSize
@@ -350,6 +453,8 @@ export function tokensToPlainText(tokens: readonly DialogueToken[]): string {
       out += '\n'
     } else if (token.kind === 'ruby') {
       out += token.base
+    } else if (token.kind === 'image') {
+      out += token.ruby ?? token.name
     } else {
       out += token.text
     }

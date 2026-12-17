@@ -5,6 +5,8 @@ import {
   type DialogueToken,
   type DialogueVerticalAlign,
 } from '../core/dialogueText.ts'
+import { getMarkImageUrl } from '../core/loader.ts'
+import type { Region } from '../core/types.ts'
 
 /**
  * W3C CSS Fonts Module Level 4 §3.5 absolute-size keyword scale ratios
@@ -23,10 +25,16 @@ export const DIALOGUE_FONT_SIZE_EM: Record<DialogueFontSize, string | undefined>
   'x-large': '1.5em',
 }
 
+export interface RenderDialogueOptions {
+  region?: Region
+}
+
 export function renderDialogueTokens(
   tokens: readonly DialogueToken[],
   visibleUnits: number,
+  options?: RenderDialogueOptions,
 ): ReactNode[] {
+  const region: Region = options?.region ?? 'JP'
   const nodes: ReactNode[] = []
   let unitIdx = 0
   let textRun = ''
@@ -78,6 +86,48 @@ export function renderDialogueTokens(
       break
     }
     unitIdx += 1
+
+    if (token.kind === 'image') {
+      flushRun()
+      const imgStyle: CSSProperties = {
+        display: 'inline-block',
+        height: `${token.scale ?? 1}em`,
+        width: 'auto',
+        verticalAlign: token.verticalAlign ?? 'text-bottom',
+      }
+      if (token.offsetX !== undefined || token.offsetY !== undefined) {
+        imgStyle.transform = `translate(${token.offsetX ?? 0}px, ${token.offsetY ?? 0}px)`
+      }
+      const imgEl = (
+        <img
+          key={`img-${keyCounter++}`}
+          src={getMarkImageUrl(region, token.name)}
+          alt={token.ruby ?? token.name}
+          data-image-mark={token.name}
+          style={imgStyle}
+        />
+      )
+      if (token.ruby) {
+        const rubyStyle: CSSProperties = {}
+        if (token.color) rubyStyle.color = token.color
+        const em = DIALOGUE_FONT_SIZE_EM[token.fontSize]
+        if (em) rubyStyle.fontSize = em
+        if (token.verticalAlign) rubyStyle.verticalAlign = token.verticalAlign
+        nodes.push(
+          <ruby
+            key={`imgrb-${keyCounter++}`}
+            style={rubyStyle}
+            data-image-mark-ruby={token.name}
+          >
+            {imgEl}
+            <rt>{token.ruby}</rt>
+          </ruby>,
+        )
+      } else {
+        nodes.push(imgEl)
+      }
+      continue
+    }
 
     if (token.kind === 'ruby') {
       flushRun()

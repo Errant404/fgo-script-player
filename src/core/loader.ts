@@ -8,6 +8,14 @@ import type {
 
 const ATLAS_STATIC_BASE = 'https://static.atlasacademy.io'
 const ATLAS_API_BASE = 'https://api.atlasacademy.io'
+
+/**
+ * Resolves the Atlas Academy CDN URL for an inline `[image <name>]` dialogue glyph
+ * (verified HTTP 200 `image/png` on `berserker_language_1`, `npc_language_5`, `talk_language_2`).
+ */
+export function getMarkImageUrl(region: Region, imageName: string): string {
+  return `${ATLAS_STATIC_BASE}/${region}/Marks/${encodeURIComponent(imageName.trim())}.png`
+}
 const ASSET_CACHE_NAME = 'fgo-script-player-assets-v1'
 // LRU texture cache upper bound to cap GPU/Blob memory usage across long chapters.
 const MAX_CACHE_ENTRIES = 256
@@ -74,6 +82,10 @@ export class AssetLoader implements AssetLoaderController {
     const isBattleCue = /^\d+_B/i.test(file)
     const altBank = isBattleCue ? 'ChrVoice' : 'Servants'
     return `${ATLAS_STATIC_BASE}/${region}/Audio/${altBank}_${prefix}/${file}.mp3`
+  }
+
+  getMarkImageUrl(region: Region, imageName: string): string {
+    return getMarkImageUrl(region, imageName)
   }
 
   getCharaFigureUrl(region: Region, charaGraphId: string): string {

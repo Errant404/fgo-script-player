@@ -478,6 +478,7 @@ export interface AssetLoaderController {
   getSeUrl(region: Region, seId: string): string
   getVoiceUrl?(region: Region, voiceId: string): string
   getVoiceFallbackUrl?(region: Region, voiceId: string): string | null
+  getMarkImageUrl?(region: Region, imageName: string): string
   loadScript(
     region: Region,
     scriptId: string,

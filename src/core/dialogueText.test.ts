@@ -7,12 +7,14 @@ import {
 } from '../components/dialogueRender.tsx'
 import { AudioEngine } from './audio.ts'
 import {
+  countRevealUnits,
   parseDialogueTokens,
   parseFontSizeDirective,
+  parseImageDirective,
   parseLineCount,
   tokensToPlainText,
 } from './dialogueText.ts'
-import { AssetLoader } from './loader.ts'
+import { AssetLoader, getMarkImageUrl } from './loader.ts'
 import { parseScript } from './parser.ts'
 import { ScriptRuntime } from './runtime.ts'
 
@@ -233,6 +235,86 @@ describe('[fontSize] inline dialogue tag', () => {
     expect(parseDialogueTokens(rb1.dialogue.rawText)[0]).toMatchObject({
       kind: 'char',
       fontSize: 'x-large',
+    })
+
+    runtime.dispose()
+    audio.dispose()
+  })
+
+  it('parses [image] dialogue glyph forms (1-arg, :ruby with spaces, scale+offset) and Marks CDN URLs', () => {
+    expect(parseImageDirective('berserker_language_1')).toEqual({
+      name: 'berserker_language_1',
+    })
+    expect(
+      parseImageDirective('npc_language_5:！　オベロン様だ、オベロン様だ！'),
+    ).toEqual({
+      name: 'npc_language_5',
+      ruby: '！　オベロン様だ、オベロン様だ！',
+    })
+    expect(parseImageDirective('talk_language_2 1.6 0,-8')).toEqual({
+      name: 'talk_language_2',
+      scale: 1.6,
+      offsetX: 0,
+      offsetY: -8,
+    })
+    expect(parseImageDirective('   ')).toBeNull()
+
+    expect(getMarkImageUrl('JP', 'berserker_language_1')).toBe(
+      'https://static.atlasacademy.io/JP/Marks/berserker_language_1.png',
+    )
+    expect(getMarkImageUrl('NA', 'npc_language_5')).toBe(
+      'https://static.atlasacademy.io/NA/Marks/npc_language_5.png',
+    )
+  })
+
+  it('renders [image] tokens as inline <img> and <ruby><img><rt> and records zero gaps in ScriptRuntime', async () => {
+    const tokens = parseDialogueTokens(
+      '[image berserker_language_1]。[image npc_language_5:オベロン様だ！]',
+    )
+    expect(tokens.map((t) => t.kind)).toEqual(['image', 'char', 'image'])
+    expect(countRevealUnits(tokens)).toBe(3)
+
+    const nodes = renderDialogueTokens(tokens, 3, { region: 'JP' })
+    expect(nodes).toHaveLength(3)
+    expect(isValidElement<{ src?: string }>(nodes[0])).toBe(true)
+    if (isValidElement<{ src?: string }>(nodes[0])) {
+      expect(nodes[0].type).toBe('img')
+      expect(nodes[0].props.src).toBe(
+        'https://static.atlasacademy.io/JP/Marks/berserker_language_1.png',
+      )
+    }
+    expect(nodes[1]).toBe('。')
+    expect(isValidElement(nodes[2])).toBe(true)
+    if (isValidElement(nodes[2])) {
+      expect(nodes[2].type).toBe('ruby')
+    }
+
+    const loader = new AssetLoader()
+    const audio = new AudioEngine(loader, 'JP')
+    const runtime = new ScriptRuntime(audio, loader)
+    const sample = [
+      '＠ダレイオス三世',
+      '[image berserker_language_3]',
+      '[k]',
+      '＠ダレイオス三世',
+      '[image berserker_language_2][line 2]ッ！！',
+      '[k]',
+      '[end]',
+    ].join('\n')
+
+    runtime.loadParsedScript(parseScript(sample, 'JP', '0100021140'))
+    const s1 = await runtime.nextStep()
+    expect(s1.gaps).toHaveLength(0)
+    expect(parseDialogueTokens(s1.dialogue.rawText)[0]).toMatchObject({
+      kind: 'image',
+      name: 'berserker_language_3',
+    })
+
+    const s2 = await runtime.nextStep()
+    expect(s2.gaps).toHaveLength(0)
+    expect(parseDialogueTokens(s2.dialogue.rawText)[0]).toMatchObject({
+      kind: 'image',
+      name: 'berserker_language_2',
     })
 
     runtime.dispose()

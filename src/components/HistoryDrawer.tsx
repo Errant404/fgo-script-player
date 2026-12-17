@@ -3,11 +3,12 @@ import {
   parseDialogueTokens,
   parseSpeakerTokens,
 } from '../core/dialogueText.ts'
-import type { HistoryEntry } from '../core/types.ts'
+import type { HistoryEntry, Region } from '../core/types.ts'
 import { renderDialogueTokens } from './dialogueRender.tsx'
 
 interface HistoryDrawerProps {
   entries: HistoryEntry[]
+  region?: Region
   onRollback: (step: number) => void
   onClose: () => void
   labels: {
@@ -21,6 +22,7 @@ interface HistoryDrawerProps {
 
 export function HistoryDrawer({
   entries,
+  region = 'JP',
   onRollback,
   onClose,
   labels,
@@ -56,11 +58,13 @@ export function HistoryDrawer({
                   ? renderDialogueTokens(
                       speakerTokens,
                       countRevealUnits(speakerTokens),
+                      { region },
                     )
                   : labels.narration
               const renderedBody = renderDialogueTokens(
                 bodyTokens,
                 countRevealUnits(bodyTokens),
+                { region },
               )
 
               return (
