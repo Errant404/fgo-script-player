@@ -49,7 +49,7 @@ export function classifyEffectFamily(name: string): EffectClassification {
   if (lower.includes('blood_stay')) {
     return { family: 'blood_stay', looping: true, durationSec: 0 }
   }
-  if (lower.includes('noise')) {
+  if (lower.includes('noise') || lower.startsWith('bit_talk_10')) {
     return { family: 'noise', looping: true, durationSec: 0 }
   }
   if (
@@ -104,6 +104,7 @@ export function classifyEffectFamily(name: string): EffectClassification {
 
 interface EffectInstance {
   name: string
+  slot?: string
   family: EffectFamily
   looping: boolean
   foreground: boolean
@@ -153,6 +154,7 @@ export class EffectOverlay {
   play(options: StageEffectOptions): WaitHandle {
     const {
       name,
+      slot,
       x = 0,
       y = 0,
       flipX = false,
@@ -167,13 +169,14 @@ export class EffectOverlay {
       return { promise: Promise.resolve(), settleNow: () => {} }
     }
 
-    // Replace existing looping instance with the same name & plane to prevent duplicate stacking.
+    // Replace existing looping instance with the same name, plane & slot to prevent duplicate stacking.
     if (looping) {
-      this.removeByName(name, foreground)
+      this.removeMatching(name, foreground, slot, true)
     }
 
     const graphics = new Graphics()
-    graphics.label = foreground ? `fowardEffect:${name}` : `effect:${name}`
+    const prefix = foreground ? 'fowardEffect' : 'effect'
+    graphics.label = slot ? `${prefix}:${slot}:${name}` : `${prefix}:${name}`
     const targetContainer = foreground ? this.foregroundContainer : this.container
     targetContainer.addChild(graphics)
 
@@ -184,6 +187,7 @@ export class EffectOverlay {
 
     const inst: EffectInstance = {
       name,
+      ...(slot !== undefined ? { slot } : {}),
       family,
       looping,
       foreground,
@@ -234,22 +238,16 @@ export class EffectOverlay {
     }
   }
 
-  stop(name?: string, foreground?: boolean): void {
-    if (name) {
-      this.removeByName(name, foreground)
-    } else if (foreground !== undefined) {
-      for (let i = this.instances.length - 1; i >= 0; i -= 1) {
-        if (this.instances[i].foreground === foreground) {
-          this.finishInstance(this.instances[i])
-        }
-      }
+  stop(name?: string, foreground?: boolean, slot?: string): void {
+    if (name !== undefined || foreground !== undefined || slot !== undefined) {
+      this.removeMatching(name, foreground, slot, false)
     } else {
       this.clear()
     }
   }
 
-  destroyEffect(name?: string, foreground?: boolean): void {
-    this.stop(name, foreground)
+  destroyEffect(name?: string, foreground?: boolean, slot?: string): void {
+    this.stop(name, foreground, slot)
   }
 
   clear(): void {
@@ -261,6 +259,7 @@ export class EffectOverlay {
   getActiveEffects(): ActiveEffectState[] {
     return this.instances.map((inst) => ({
       name: inst.name,
+      ...(inst.slot !== undefined ? { slot: inst.slot } : {}),
       family: inst.family,
       x: inst.x,
       y: inst.y,
@@ -281,13 +280,20 @@ export class EffectOverlay {
     this.foregroundContainer.destroy({ children: true })
   }
 
-  private removeByName(name: string, foreground?: boolean): void {
+  private removeMatching(
+    name?: string,
+    foreground?: boolean,
+    slot?: string,
+    exactSlot = false,
+  ): void {
     for (let i = this.instances.length - 1; i >= 0; i -= 1) {
       const inst = this.instances[i]
-      if (
-        inst.name === name &&
-        (foreground === undefined || inst.foreground === foreground)
-      ) {
+      const nameMatch = name === undefined || inst.name === name
+      const fgMatch = foreground === undefined || inst.foreground === foreground
+      const slotMatch = exactSlot
+        ? inst.slot === slot
+        : slot === undefined || inst.slot === slot
+      if (nameMatch && fgMatch && slotMatch) {
         this.finishInstance(inst)
       }
     }

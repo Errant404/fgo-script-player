@@ -153,6 +153,7 @@ export interface AudioTelemetry {
 
 export interface ActiveEffectState {
   name: string
+  slot?: string
   family: string
   x: number
   y: number
@@ -263,6 +264,7 @@ export interface StageFlashOptions {
 
 export interface StageEffectOptions {
   name: string
+  slot?: string
   x?: number
   y?: number
   flipX?: boolean
