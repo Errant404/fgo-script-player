@@ -71,6 +71,8 @@ export class ScriptRuntime {
   private characters: Record<string, CharacterSlotState> = {}
   private flags: Record<string, string> = {}
   private masterGender: 'male' | 'female' = 'male'
+  private defaultQuestCleared = true
+  private questClearOverrides: Record<string, boolean> = {}
   private stepJumpCount = 0
   private charaTalk: CharacterTalkState = createDefaultCharaTalk()
   private dialogue: DialogueState = createEmptyDialogue()
@@ -142,6 +144,34 @@ export class ScriptRuntime {
     return this.masterGender
   }
 
+  setDefaultQuestCleared(cleared: boolean): void {
+    this.defaultQuestCleared = Boolean(cleared)
+    this.emit()
+  }
+
+  getDefaultQuestCleared(): boolean {
+    return this.defaultQuestCleared
+  }
+
+  setQuestCleared(questId: string, cleared: boolean | null): void {
+    const key = questId.trim().replace(/^0+(?=\d)/, '')
+    if (!key) return
+    if (cleared === null) {
+      delete this.questClearOverrides[key]
+    } else {
+      this.questClearOverrides[key] = Boolean(cleared)
+    }
+    this.emit()
+  }
+
+  isQuestCleared(questId: string): boolean {
+    const key = questId.trim().replace(/^0+(?=\d)/, '')
+    if (key in this.questClearOverrides) {
+      return this.questClearOverrides[key]
+    }
+    return this.defaultQuestCleared
+  }
+
   getState(): RuntimeState {
     return {
       region: this.script?.region ?? 'JP',
@@ -154,6 +184,8 @@ export class ScriptRuntime {
       sourceRange: this.sourceRange ? [...this.sourceRange] : null,
       fullScreen: this.fullScreen,
       skipEnabled: this.skipEnabled,
+      defaultQuestCleared: this.defaultQuestCleared,
+      questClearOverrides: { ...this.questClearOverrides },
       background: this.stage?.getBackgroundState() ?? {
         bgId: null,
         fullWidth: false,
@@ -536,6 +568,7 @@ export class ScriptRuntime {
       setSkipEnabled: (enabled) => {
         this.skipEnabled = enabled
       },
+      isQuestCleared: (questId) => this.isQuestCleared(questId),
       setDialogueVisible: (visible) => {
         const nextShake = visible ? (this.dialogue.shake ?? null) : null
         if (this.dialogue.visible === visible && this.dialogue.shake === nextShake) {

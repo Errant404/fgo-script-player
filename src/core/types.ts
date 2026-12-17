@@ -255,6 +255,8 @@ export interface RuntimeState {
   region: Region
   scriptId: string
   step: number
+  defaultQuestCleared?: boolean
+  questClearOverrides?: Record<string, boolean>
   pc: number
   totalNodes: number
   paused: boolean
@@ -646,6 +648,7 @@ export interface CommandContext {
   jumpToNextLabel(labelName: string): boolean
   setFlag?(key: string, value: string): void
   getFlag?(key: string): string | undefined
+  isQuestCleared?(questId: string, phase?: number): boolean
   registerWait(
     channel: string,
     handle: WaitHandle | Promise<void>,
