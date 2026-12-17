@@ -62,6 +62,8 @@ export const labelCommand = registerCommand({
     const parsed = parseLabelArgs(args)
     if (!parsed) {
       ctx.recordGap(line, 'label', raw, 'Missing required argument: <name>')
+      return
     }
+    ctx.clearTapSkipIfLabel?.(parsed.name)
   },
 })

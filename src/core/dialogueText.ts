@@ -328,15 +328,32 @@ export interface ParsedSpeedDirective {
  *     `32`, `45`, `48`, `150`, `255` x40, `256`, `355`, `1000` x37, `1024`).
  *   - `[s -]` (9 hits, all inline) / bare `[s]` / `[s default]` — resets
  *     typewriter speed back to the default rate (`speedCps: undefined`).
- * - **Classic Real JP Script Examples**:
+ * - **Classic Real JP Script Examples (`[s]`)**:
  *   - `JP/0100072050:L63` — `ここまで来れば[line 3][wt 0.4][charaFace D 2][s 150]伏せなさい、マシュ！` (Part 1 Babylonia)
  *   - `JP/0200040210:L39-L40` — standalone `[s 255]` + `[s 16]【翌日】` (Part 1.5 Salem)
  *   - `JP/0300040630:L740-L741` — standalone `[s 4]` + `……………………[s 256]……ホームズさん！` (Part 2 LB4)
  *   - `JP/0300050310:L21-L22` — standalone `[s 1000]` + `[s 16][line 3]ノーチラス試験運転から５日後[line 3]` (Part 2 LB5.1)
  *   - `JP/0400052811:L612-L613` — standalone `[s 0]` + `[r][s 0]` instant reveal (Ordeal Call)
- *   - `JP/9120200210:L440` — `[speed 300]いいえ？[r][speed 100]ここで合っているわよ？（ニッコリ）[s -]` (Interlude)
  *   - `JP/9160370210:L30` — `[FFFFFF][s 0][align center]...[s 12]...` (Interlude)
  *   - `JP/9400610720:L33` — `[f large][s 6]絶対[messageShake 0.075 3 3 0.6]に！ [s -]盗られないよう！` (Event)
+ *
+ * ## JP Corpus Specification — `[speed]` (8,897 JP scripts scanned)
+ * - **Coverage**: 47 / 8,897 JP scripts (0.5%), 350 lowercase `[speed ...]`
+ *   occurrences (347 inline inside dialogue lines + 3 standalone dialogue lines
+ *   in `JP/9400583110:L95,L99,L103`), 100% 1-argument form across 4 eras
+ *   (`03*` x6, `04*` x2, `91*` x4, `94*` x35).
+ * - **Parameter Forms (all 12 observed values)**:
+ *   - `[speed -]` (144 hits, all inline) — resets typewriter speed back to the
+ *     default rate (`speedCps: undefined`).
+ *   - `[speed <cps>]` (206 hits: 203 inline + 3 standalone) — explicit
+ *     characters/second rate (`32` x126, `10` x45, `100` x10, `70` x10, `12` x4,
+ *     `300` x3, `8` x2, `4` x2, `30` x2, `10000` x1, `16` x1).
+ * - **Classic Real JP Script Examples (`[speed]`)**:
+ *   - `JP/0300011720:L445` — `[f small]ヤツはアマデウス……[speed -][r][speed 32][f small]ヤツだけがアマデウス……[speed -]` (Part 2 LB1, paired with `[messageSpeedForcedNormal on/off]`)
+ *   - `JP/0400011440:L166` — `[speed 32]...[speed -]` (Ordeal Call)
+ *   - `JP/9120200210:L440` — `[speed 300]いいえ？[r][speed 100]ここで合っているわよ？（ニッコリ）[s -]` (Interlude)
+ *   - `JP/9400583110:L95,L99,L103` — standalone `[speed 100]` lines before dialogue (Event)
+ *   - `JP/9404190511:L402` — `[speed 10000]` ultra-fast reveal (Event)
  */
 export function parseSpeedDirective(
   rawArg: string | undefined,

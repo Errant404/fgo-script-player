@@ -197,6 +197,13 @@ export interface DialogueState {
   sourceRange: [number, number] | null
   shake?: MessageShakeState | null
   turnPageEnabled?: boolean
+  messageSpeedForcedNormal?: boolean
+}
+
+export interface TapSkipState {
+  active: boolean
+  label: string | null
+  dontResetPress: boolean
 }
 
 export type BlurType = 'lens' | 'motion' | 'glass'
@@ -308,6 +315,7 @@ export interface RuntimeState {
   sourceRange: [number, number] | null
   fullScreen: boolean
   skipEnabled: boolean
+  tapSkip?: TapSkipState
   background: BackgroundState
   fade: FadeState
   flash?: FlashState
@@ -754,6 +762,9 @@ export interface CommandContext {
   setCharaTalk(state: CharacterTalkState): void
   setFullScreen(enabled: boolean): void
   setSkipEnabled(enabled: boolean): void
+  setMessageSpeedForcedNormal?(enabled: boolean): void
+  setTapSkip?(label: string | null, dontResetPress?: boolean): void
+  clearTapSkipIfLabel?(label: string): void
   setDialogueVisible(visible: boolean): void
   setBacklogOnly?(active: boolean): void
   startMessageShake?(options: {

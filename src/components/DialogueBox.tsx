@@ -327,6 +327,9 @@ export const DialogueBox = forwardRef<DialogueBoxHandle, DialogueBoxProps>(
         data-complete={isComplete ? 'true' : 'false'}
         data-shake-active={isShaking ? 'true' : 'false'}
         data-shake-offset={`${shakeOffset.x},${shakeOffset.y}`}
+        data-speed-forced-normal={
+          dialogue.messageSpeedForcedNormal ? 'true' : 'false'
+        }
         style={
           isShaking
             ? {

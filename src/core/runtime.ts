@@ -14,6 +14,7 @@ import type {
   ParsedScript,
   RuntimeState,
   StageController,
+  TapSkipState,
   WaitHandle,
 } from './types.ts'
 import { WaitChannelRegistry } from './waitRegistry.ts'
@@ -38,6 +39,15 @@ function createEmptyDialogue(): DialogueState {
     sourceRange: null,
     shake: null,
     turnPageEnabled: true,
+    messageSpeedForcedNormal: false,
+  }
+}
+
+function createEmptyTapSkip(): TapSkipState {
+  return {
+    active: false,
+    label: null,
+    dontResetPress: false,
   }
 }
 
@@ -69,6 +79,7 @@ export class ScriptRuntime {
   private sourceRange: [number, number] | null = null
   private fullScreen = false
   private skipEnabled = true
+  private tapSkip: TapSkipState = createEmptyTapSkip()
   private characters: Record<string, CharacterSlotState> = {}
   private flags: Record<string, string> = {}
   private masterGender: 'male' | 'female' = 'male'
@@ -304,6 +315,7 @@ export class ScriptRuntime {
       sourceRange: this.sourceRange ? [...this.sourceRange] : null,
       fullScreen: this.fullScreen,
       skipEnabled: this.skipEnabled,
+      tapSkip: { ...this.tapSkip },
       defaultQuestCleared: this.defaultQuestCleared,
       questClearOverrides: { ...this.questClearOverrides },
       background: this.stage?.getBackgroundState() ?? {
@@ -420,6 +432,7 @@ export class ScriptRuntime {
     this.fullScreen = false
     this.stage?.setFullScreen?.(false)
     this.skipEnabled = true
+    this.tapSkip = createEmptyTapSkip()
     this.characters = {}
     this.flags = {}
     this.ifClearMatched = false
@@ -440,6 +453,22 @@ export class ScriptRuntime {
   }
 
   /**
+   * Triggers an armed `[tapSkip <label>]` jump if active: settles any active
+   * waits, jumps execution to the armed target label, and disarms `tapSkip`.
+   */
+  triggerTapSkip(): boolean {
+    if (!this.tapSkip.active || !this.tapSkip.label) {
+      return false
+    }
+    const target = this.tapSkip.label
+    const jumped = this.jumpToNextLabelInternal(target)
+    this.tapSkip = createEmptyTapSkip()
+    this.waits.settleAll()
+    this.emit()
+    return jumped
+  }
+
+  /**
    * Advances one logical step (either to the next `[k]` pause, the next
    * registered step boundary, or script end).
    *
@@ -456,6 +485,8 @@ export class ScriptRuntime {
     if (this.inFlightStep) {
       if (this.waits.hasPendingTouch()) {
         this.waits.notifyTouch()
+      } else if (this.tapSkip.active && this.tapSkip.label) {
+        this.triggerTapSkip()
       } else {
         this.waits.settleAll()
       }
@@ -692,6 +723,32 @@ export class ScriptRuntime {
       setSkipEnabled: (enabled) => {
         this.skipEnabled = enabled
       },
+      setMessageSpeedForcedNormal: (enabled) => {
+        if ((this.dialogue.messageSpeedForcedNormal ?? false) === enabled) return
+        this.dialogue = {
+          ...this.dialogue,
+          messageSpeedForcedNormal: enabled,
+        }
+        if (!instant) {
+          this.emit()
+        }
+      },
+      setTapSkip: (label, dontResetPress = false) => {
+        if (!label) {
+          this.tapSkip = createEmptyTapSkip()
+        } else {
+          this.tapSkip = {
+            active: true,
+            label,
+            dontResetPress,
+          }
+        }
+      },
+      clearTapSkipIfLabel: (label) => {
+        if (this.tapSkip.active && this.tapSkip.label === label) {
+          this.tapSkip = createEmptyTapSkip()
+        }
+      },
       isQuestCleared: (questId) => this.isQuestCleared(questId),
       isMaterialReplay: () => this.materialReplay,
       isRouteSelected: (questId, routeId) =>
@@ -878,6 +935,7 @@ export class ScriptRuntime {
         sourceRange: range,
         shake: this.dialogue.shake ? { ...this.dialogue.shake } : null,
         turnPageEnabled: this.dialogue.turnPageEnabled ?? true,
+        messageSpeedForcedNormal: this.dialogue.messageSpeedForcedNormal ?? false,
       }
     }
 
