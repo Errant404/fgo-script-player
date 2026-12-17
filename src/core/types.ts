@@ -239,6 +239,17 @@ export interface StageBackgroundOptions {
   instant?: boolean
 }
 
+export interface SvtScriptMeta {
+  id: number
+  form: number
+  faceX: number
+  faceY: number
+  faceSize: number
+  offsetX: number
+  offsetY: number
+  scale: number
+}
+
 export interface StageCharacterFadeInOptions {
   slot: string
   charaGraphId: string
@@ -249,6 +260,8 @@ export interface StageCharacterFadeInOptions {
   scale: number
   durationSec: number
   instant?: boolean
+  face?: number
+  svtScript?: SvtScriptMeta | null
 }
 
 export interface StageCharacterFadeOutOptions {
@@ -276,6 +289,7 @@ export interface StageCharacterSpriteState {
   visible: boolean
   transitioning: boolean
   progress: number
+  face?: number
 }
 export interface StageController {
   readonly logicalWidth: number
@@ -343,6 +357,12 @@ export interface AssetLoaderController {
   getBackgroundUrl(region: Region, bgId: string): string
   getBgmUrl(region: Region, bgmName: string): string
   getCharaFigureUrl?(region: Region, charaGraphId: string): string
+  getCharaFigureMergedUrl?(region: Region, charaGraphId: string): string
+  loadSvtScript?(
+    region: Region,
+    charaGraphId: string,
+    signal?: AbortSignal,
+  ): Promise<SvtScriptMeta | null>
   getSeUrl(region: Region, seId: string): string
   loadScript(
     region: Region,

@@ -142,14 +142,43 @@ export const charaFadeinCommand = registerCommand({
 
     const parsed = parseCharaFadeinArgs(args, slotState)
 
-    // Preload texture before mutating stage so frame 0 has a decoded Texture.
+    // Preload merged body+face sheet (falling back to single-figure PNG) and
+    // svtScript face coordinates in parallel before mutating stage state.
     let texture: import('pixi.js').Texture | null = null
+    let svtScript: import('../core/types.ts').SvtScriptMeta | null = null
     if (ctx.stage?.fadeInCharacter) {
-      const url = ctx.loader.getCharaFigureUrl
+      const mergedUrl = ctx.loader.getCharaFigureMergedUrl
+        ? ctx.loader.getCharaFigureMergedUrl(ctx.region, slotState.charaGraphId)
+        : `https://static.atlasacademy.io/${ctx.region}/CharaFigure/${slotState.charaGraphId}/${slotState.charaGraphId}_merged.png`
+      const fallbackUrl = ctx.loader.getCharaFigureUrl
         ? ctx.loader.getCharaFigureUrl(ctx.region, slotState.charaGraphId)
         : `https://static.atlasacademy.io/${ctx.region}/CharaFigure/${slotState.charaGraphId}/${slotState.charaGraphId}.png`
+
+      const loadFigure = async () => {
+        try {
+          return await ctx.loader.loadTexture(mergedUrl, ctx.signal)
+        } catch (mergedErr) {
+          if (ctx.signal.aborted) throw mergedErr
+          return await ctx.loader.loadTexture(fallbackUrl, ctx.signal)
+        }
+      }
+
+      const loadMeta = async () =>
+        ctx.loader.loadSvtScript
+          ? await ctx.loader.loadSvtScript(
+              ctx.region,
+              slotState.charaGraphId,
+              ctx.signal,
+            )
+          : null
+
       try {
-        texture = await ctx.loader.loadTexture(url, ctx.signal)
+        const [loadedTex, loadedMeta] = await Promise.all([
+          loadFigure(),
+          loadMeta(),
+        ])
+        texture = loadedTex
+        svtScript = loadedMeta
       } catch (err) {
         if (ctx.signal.aborted) return
         ctx.recordGap(
@@ -181,6 +210,8 @@ export const charaFadeinCommand = registerCommand({
         scale: slotState.scale,
         durationSec: parsed.durationSec,
         instant: ctx.instant,
+        face: slotState.face,
+        svtScript,
       })
       ctx.registerWait('charaFade', handle, slot)
     }

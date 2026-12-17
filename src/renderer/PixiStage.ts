@@ -1,4 +1,12 @@
-import { Application, Container, Sprite, Texture, type Ticker } from 'pixi.js'
+import {
+  Application,
+  Container,
+  Rectangle,
+  RenderTexture,
+  Sprite,
+  Texture,
+  type Ticker,
+} from 'pixi.js'
 import type {
   BackgroundState,
   CharacterTalkState,
@@ -18,6 +26,7 @@ import type {
   StageWipeOptions,
   StageShakeOptions,
   StageFlashOptions,
+  SvtScriptMeta,
   WaitHandle,
   WipeState,
 } from '../core/types.ts'
@@ -176,6 +185,10 @@ interface CharacterSpriteEntry {
   slot: string
   charaGraphId: string
   sprite: Sprite
+  sourceTexture: Texture
+  svtScript: SvtScriptMeta | null
+  face: number
+  renderTexture: RenderTexture | null
   x: number
   y: number
   scale: number
@@ -430,6 +443,82 @@ export class PixiStage implements StageController {
     sprite.zIndex = depth
   }
 
+  /**
+   * Composites the character's base body (top 1024x768 region of `*_merged.png`)
+   * with the active expression face crop (1-indexed grid cells below y=768 at
+   * `svtScript.faceX`, `svtScript.faceY`, `faceSize`) into a per-slot
+   * `RenderTexture` so half-alpha fades never bleed body pixels through the face.
+   */
+  private composeCharacterTexture(entry: CharacterSpriteEntry): void {
+    const src = entry.sourceTexture
+    const texW = src.width || STAGE_WIDTH_STANDARD
+    const texH = src.height || STAGE_WIDTH_STANDARD
+    const bodyH = Math.min(Math.round(texW * 0.75), texH)
+    const hasFaceSheet = texH > bodyH
+
+    if (!hasFaceSheet || !this.initialized) {
+      if (entry.renderTexture) {
+        entry.renderTexture.destroy(true)
+        entry.renderTexture = null
+      }
+      entry.sprite.texture = src
+      return
+    }
+
+    if (
+      !entry.renderTexture ||
+      entry.renderTexture.width !== texW ||
+      entry.renderTexture.height !== bodyH
+    ) {
+      entry.renderTexture?.destroy(true)
+      entry.renderTexture = RenderTexture.create({
+        width: texW,
+        height: bodyH,
+        resolution: 1,
+      })
+    }
+
+    const composeRoot = new Container()
+    const bodyTex = new Texture({
+      source: src.source,
+      frame: new Rectangle(0, 0, texW, bodyH),
+    })
+    const bodySprite = new Sprite(bodyTex)
+    composeRoot.addChild(bodySprite)
+
+    let faceTex: Texture | null = null
+    if (entry.face >= 1) {
+      const ratio = texW / STAGE_WIDTH_STANDARD
+      const faceSize = Math.round((entry.svtScript?.faceSize ?? 256) * ratio)
+      const cols = Math.max(1, Math.floor(texW / faceSize))
+      const idx = entry.face - 1
+      const sx = (idx % cols) * faceSize
+      const sy = bodyH + Math.floor(idx / cols) * faceSize
+
+      if (sy + faceSize <= texH) {
+        faceTex = new Texture({
+          source: src.source,
+          frame: new Rectangle(sx, sy, faceSize, faceSize),
+        })
+        const faceSprite = new Sprite(faceTex)
+        faceSprite.x = Math.round((entry.svtScript?.faceX ?? 384) * ratio)
+        faceSprite.y = Math.round((entry.svtScript?.faceY ?? 149) * ratio)
+        composeRoot.addChild(faceSprite)
+      }
+    }
+
+    this.app.renderer.render({
+      container: composeRoot,
+      target: entry.renderTexture,
+      clear: true,
+    })
+
+    entry.sprite.texture = entry.renderTexture
+    composeRoot.destroy({ children: true })
+    bodyTex.destroy(false)
+    faceTex?.destroy(false)
+  }
+
   fadeInCharacter(options: StageCharacterFadeInOptions): WaitHandle {
     const {
       slot,
@@ -441,8 +530,12 @@ export class PixiStage implements StageController {
       scale,
       durationSec,
       instant = false,
+      face,
+      svtScript = null,
     } = options
     const safeDuration = Math.max(0, Number.isFinite(durationSec) ? durationSec : 0)
+    const resolvedFace = face ?? this.characterFaces.get(slot) ?? 0
+    this.characterFaces.set(slot, resolvedFace)
 
     let entry = this.characterSprites.get(slot)
     let fromAlpha = 0
@@ -459,9 +552,9 @@ export class PixiStage implements StageController {
         entry.moveTween = null
       }
       fromAlpha = entry.sprite.visible ? entry.sprite.alpha : 0
-      if (entry.sprite.texture !== texture) {
-        entry.sprite.texture = texture
-      }
+      entry.sourceTexture = texture
+      entry.svtScript = svtScript
+      entry.face = resolvedFace
       entry.charaGraphId = charaGraphId
       entry.x = x
       entry.y = y
@@ -475,6 +568,10 @@ export class PixiStage implements StageController {
         slot,
         charaGraphId,
         sprite,
+        sourceTexture: texture,
+        svtScript,
+        face: resolvedFace,
+        renderTexture: null,
         x,
         y,
         scale,
@@ -485,6 +582,7 @@ export class PixiStage implements StageController {
       this.characterSprites.set(slot, entry)
     }
 
+    this.composeCharacterTexture(entry)
     this.layoutCharacterSprite(entry)
     this.applyCharaTalkToEntry(entry)
     entry.sprite.visible = true
@@ -670,6 +768,7 @@ export class PixiStage implements StageController {
         visible: entry.sprite.visible,
         transitioning,
         progress,
+        face: entry.face,
       }
     }
     return out
@@ -1069,6 +1168,11 @@ export class PixiStage implements StageController {
 
   setCharacterFace(slot: string, face: number): void {
     this.characterFaces.set(slot, face)
+    const entry = this.characterSprites.get(slot)
+    if (entry && entry.face !== face) {
+      entry.face = face
+      this.composeCharacterTexture(entry)
+    }
   }
 
   getCharacterFace(slot: string): number | undefined {
@@ -1696,6 +1800,8 @@ export class PixiStage implements StageController {
       }
       this.characterLayer.removeChild(entry.sprite)
       entry.sprite.destroy()
+      entry.renderTexture?.destroy(true)
+      entry.renderTexture = null
     }
     this.characterSprites.clear()
     this.clearWipe()

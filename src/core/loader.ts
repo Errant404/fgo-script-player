@@ -1,10 +1,16 @@
 import { Texture } from 'pixi.js'
 import { fetchScriptMeta } from '../services/atlasApi.ts'
-import type { AssetLoaderController, Region } from './types.ts'
+import type {
+  AssetLoaderController,
+  Region,
+  SvtScriptMeta,
+} from './types.ts'
 
 const ATLAS_STATIC_BASE = 'https://static.atlasacademy.io'
+const ATLAS_API_BASE = 'https://api.atlasacademy.io'
 const ASSET_CACHE_NAME = 'fgo-script-player-assets-v1'
 const MAX_CACHE_ENTRIES = 256
+const NEGATIVE_META_TTL_MS = 60_000
 
 /**
  * Asset & script loader:
@@ -16,6 +22,8 @@ export class AssetLoader implements AssetLoaderController {
   private readonly textureCache = new Map<string, Texture>()
   private readonly blobUrlMap = new Map<string, string>()
   private readonly scriptMemoryCache = new Map<string, string>()
+  private readonly svtScriptCache = new Map<string, SvtScriptMeta | null>()
+  private readonly svtScriptNegativeUntil = new Map<string, number>()
   private readonly lruKeys: string[] = []
 
   getBackgroundUrl(region: Region, bgId: string): string {
@@ -28,6 +36,70 @@ export class AssetLoader implements AssetLoaderController {
 
   getCharaFigureUrl(region: Region, charaGraphId: string): string {
     return `${ATLAS_STATIC_BASE}/${region}/CharaFigure/${charaGraphId}/${charaGraphId}.png`
+  }
+
+  getCharaFigureMergedUrl(region: Region, charaGraphId: string): string {
+    return `${ATLAS_STATIC_BASE}/${region}/CharaFigure/${charaGraphId}/${charaGraphId}_merged.png`
+  }
+
+  async loadSvtScript(
+    region: Region,
+    charaGraphId: string,
+    signal?: AbortSignal,
+  ): Promise<SvtScriptMeta | null> {
+    const key = `${region}:${charaGraphId}`
+    if (this.svtScriptCache.has(key)) {
+      return this.svtScriptCache.get(key) ?? null
+    }
+    const negUntil = this.svtScriptNegativeUntil.get(key)
+    if (negUntil !== undefined && Date.now() < negUntil) {
+      return null
+    }
+
+    try {
+      const url = `${ATLAS_API_BASE}/raw/${region}/svtScript?charaId=${encodeURIComponent(charaGraphId)}`
+      const res = await fetch(url, { mode: 'cors', signal })
+      if (!res.ok) {
+        this.svtScriptNegativeUntil.set(key, Date.now() + NEGATIVE_META_TTL_MS)
+        return null
+      }
+      const list = (await res.json()) as Array<{
+        id?: number
+        form?: number
+        faceX?: number
+        faceY?: number
+        offsetX?: number
+        offsetY?: number
+        scale?: number
+        extendData?: { faceSize?: number }
+      }>
+      if (!Array.isArray(list) || list.length === 0) {
+        this.svtScriptCache.set(key, null)
+        return null
+      }
+      const entry = list.find((item) => item.form === 0) ?? list[0]
+      const meta: SvtScriptMeta = {
+        id: Number(entry.id ?? charaGraphId) || 0,
+        form: entry.form ?? 0,
+        faceX: typeof entry.faceX === 'number' ? entry.faceX : 384,
+        faceY: typeof entry.faceY === 'number' ? entry.faceY : 149,
+        faceSize:
+          typeof entry.extendData?.faceSize === 'number' &&
+          entry.extendData.faceSize > 0
+            ? entry.extendData.faceSize
+            : 256,
+        offsetX: typeof entry.offsetX === 'number' ? entry.offsetX : 0,
+        offsetY: typeof entry.offsetY === 'number' ? entry.offsetY : 0,
+        scale:
+          typeof entry.scale === 'number' && entry.scale > 0 ? entry.scale : 1,
+      }
+      this.svtScriptCache.set(key, meta)
+      return meta
+    } catch (err) {
+      if (signal?.aborted) throw err
+      this.svtScriptNegativeUntil.set(key, Date.now() + NEGATIVE_META_TTL_MS)
+      return null
+    }
   }
 
   getSeUrl(region: Region, seId: string): string {

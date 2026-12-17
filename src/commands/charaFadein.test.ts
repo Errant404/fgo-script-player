@@ -141,7 +141,7 @@ describe('[charaFadein] command', () => {
 
     expect(loadSpy).toHaveBeenCalledTimes(1)
     expect(loadSpy).toHaveBeenCalledWith(
-      'https://static.atlasacademy.io/JP/CharaFigure/98001000/98001000.png',
+      'https://static.atlasacademy.io/JP/CharaFigure/98001000/98001000_merged.png',
       expect.any(AbortSignal),
     )
     expect(state.characters.A.visible).toBe(true)
