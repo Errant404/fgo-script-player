@@ -195,6 +195,7 @@ export const charaFadeinCommand = registerCommand({
         instant: ctx.instant,
         face: slotState.face,
         svtScript,
+        filter: slotState.filter ?? null,
       })
       ctx.registerWait('charaFade', handle, slot)
     }

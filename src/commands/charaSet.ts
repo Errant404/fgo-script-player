@@ -133,5 +133,6 @@ export const charaSetCommand = registerCommand({
       )
     }
     ctx.setCharacterSlot(parsed.slot, createCharacterSlotState(parsed))
+    ctx.stage?.setCharacterFilter?.(parsed.slot, null)
   },
 })

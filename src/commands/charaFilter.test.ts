@@ -221,4 +221,42 @@ describe('[charaFilter] command', () => {
     expect(state.gaps).toHaveLength(2)
     expect(state.gaps.every((g) => g.command === 'charaFilter')).toBe(true)
   })
+
+  it('clears stale filter state when [charaSet] reassigns the slot to a new character', async () => {
+    const loader = createMockLoader()
+    const { stage, charLayer } = createCharacterStage()
+    const runtime = new ScriptRuntime(new AudioEngine(loader), loader, stage)
+
+    const script = parseScript(
+      [
+        '[charaSet A 1098125200 1 マシュ]',
+        '[charaFilter A silhouette FFFFFF80]',
+        '[charaFadein A 0 1]',
+        '＠マシュ',
+        '白シルエット。',
+        '[k]',
+        '[charaFadeout A 0]',
+        '[charaSet A 98002000 1 フォウ]',
+        '[charaFadein A 0 1]',
+        '＠フォウ',
+        '通常カラーで登場！',
+        '[k]',
+      ].join('\n'),
+      'JP',
+      '0300000411',
+    )
+    runtime.loadParsedScript(script)
+
+    const s1 = await runtime.nextStep()
+    expect(s1.characters.A.filter).toEqual({ type: 'silhouette', color: 0xffffff })
+    expect(charLayer.getCharacterSprites().A.filter).toEqual({
+      type: 'silhouette',
+      color: 0xffffff,
+    })
+
+    const s2 = await runtime.nextStep()
+    expect(s2.characters.A.charaGraphId).toBe('98002000')
+    expect(s2.characters.A.filter).toBeUndefined()
+    expect(charLayer.getCharacterSprites().A.filter).toBeNull()
+  })
 })
