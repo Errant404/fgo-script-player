@@ -541,6 +541,28 @@ export interface CaptureState {
   progress: number
 }
 
+export interface CharacterEdgeBlurState {
+  active: boolean
+  paused: boolean
+  color1: number
+  color2: number
+  blurWidth: number
+  frequency: number
+  syncScale: boolean
+  intensity: number
+}
+
+export interface StageCharacterEdgeBlurOptions {
+  slot: string
+  color1: number
+  color2: number
+  blurWidth: number
+  frequency: number
+  syncScale?: boolean
+  paused?: boolean
+  instant?: boolean
+}
+
 export interface StageCharacterShakeOptions {
   slot: string
   cycleSec: number
@@ -639,6 +661,11 @@ export interface StageController {
   releaseCapture?(): void
   playStageSpecialEffect?(effectType: string, instant?: boolean): WaitHandle
   getCaptureState?(): CaptureState
+  startCharacterEdgeBlur?(options: StageCharacterEdgeBlurOptions): void
+  resumeCharacterEdgeBlur?(slot: string): void
+  stopCharacterEdgeBlur?(slot: string, instant?: boolean): void
+  destroyCharacterEdgeBlur?(slot: string): void
+  getCharacterEdgeBlurState?(slot: string): CharacterEdgeBlurState | null
   playCharacterSpecialEffect?(
     options: StageCharacterSpecialEffectOptions,
   ): WaitHandle

@@ -12,6 +12,7 @@ import type {
   CameraState,
   CaptureState,
   CharacterCutState,
+  CharacterEdgeBlurState,
   CharacterFilterSpec,
   CharacterTalkState,
   CharacterTalkVisual,
@@ -29,6 +30,7 @@ import type {
   StageCharacterChangeOptions,
   StageCharacterCutinOptions,
   StageCharacterCutoutOptions,
+  StageCharacterEdgeBlurOptions,
   StageCharacterFadeInOptions,
   StageCharacterFadeOutOptions,
   StageCharacterMoveOptions,
@@ -63,6 +65,7 @@ import {
 } from './layers/Character.ts'
 import { CommunicationLayer } from './layers/Communication.ts'
 import { CutinLayer } from './layers/Cutin.ts'
+import { EdgeBlurLayer } from './layers/EdgeBlur.ts'
 import { EffectOverlay } from './layers/Effect.ts'
 import { MovieLayer } from './layers/Movie.ts'
 import { OverlayLayer } from './layers/Overlay.ts'
@@ -101,6 +104,7 @@ export class PixiStage implements StageController {
   private readonly background: BackgroundLayer
   private readonly characters: CharacterLayer
   private readonly cutin: CutinLayer
+  private readonly edgeBlur: EdgeBlurLayer
   private readonly communication: CommunicationLayer
   private effectOverlay: EffectOverlay | null = null
   private readonly captureLayer: CaptureLayer
@@ -123,6 +127,9 @@ export class PixiStage implements StageController {
     this.cutin = new CutinLayer(
       (slot) => this.characters.getSlotSprite(slot),
       (slot) => this.characters.hideSlotImmediate(slot),
+    )
+    this.edgeBlur = new EdgeBlurLayer((slot) =>
+      this.characters.getSlotSprite(slot),
     )
     this.communication = new CommunicationLayer(this._logicalWidth, () =>
       this.initialized ? this.app.renderer : null,
@@ -149,6 +156,7 @@ export class PixiStage implements StageController {
       this.background,
       this.characters,
       this.cutin,
+      this.edgeBlur,
       this.wipe,
       this.overlays,
       this.camera,
@@ -330,6 +338,26 @@ export class PixiStage implements StageController {
 
   getCharacterCutState(slot: string): CharacterCutState | null {
     return this.cutin.getState(slot)
+  }
+
+  startCharacterEdgeBlur(options: StageCharacterEdgeBlurOptions): void {
+    this.edgeBlur.start(options)
+  }
+
+  resumeCharacterEdgeBlur(slot: string): void {
+    this.edgeBlur.resume(slot)
+  }
+
+  stopCharacterEdgeBlur(slot: string, instant = false): void {
+    this.edgeBlur.stop(slot, instant)
+  }
+
+  destroyCharacterEdgeBlur(slot: string): void {
+    this.edgeBlur.destroySlot(slot)
+  }
+
+  getCharacterEdgeBlurState(slot: string): CharacterEdgeBlurState | null {
+    return this.edgeBlur.getState(slot)
   }
 
   playCharacterSpecialEffect(
