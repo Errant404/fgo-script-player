@@ -79,6 +79,9 @@ export class ScriptRuntime {
   private defaultRouteSelected = false
   private routeSelectOverrides: Record<string, boolean> = {}
   private revivalEvent = false
+  private defaultOwnSvtEquip = true
+  private svtEquipOverrides: Record<string, boolean> = {}
+  private grandSvtCount = 1
   private stepJumpCount = 0
   private charaTalk: CharacterTalkState = createDefaultCharaTalk()
   private dialogue: DialogueState = createEmptyDialogue()
@@ -258,6 +261,35 @@ export class ScriptRuntime {
 
   getMaterialReplay(): boolean {
     return this.materialReplay
+  }
+
+  setDefaultOwnSvtEquip(owned: boolean): void {
+    this.defaultOwnSvtEquip = Boolean(owned)
+    this.emit()
+  }
+
+  setOwnedSvtEquip(svtEquipId: string, owned: boolean): void {
+    const key = svtEquipId.trim().replace(/^0+(?=\d)/, '')
+    if (!key) return
+    this.svtEquipOverrides[key] = Boolean(owned)
+    this.emit()
+  }
+
+  hasSvtEquip(svtEquipId: string): boolean {
+    const key = svtEquipId.trim().replace(/^0+(?=\d)/, '')
+    if (key in this.svtEquipOverrides) {
+      return this.svtEquipOverrides[key]
+    }
+    return this.defaultOwnSvtEquip
+  }
+
+  setGrandSvtCount(count: number): void {
+    this.grandSvtCount = Math.max(0, Math.floor(Number.isFinite(count) ? count : 0))
+    this.emit()
+  }
+
+  getGrandSvtCount(): number {
+    return this.grandSvtCount
   }
 
   getState(): RuntimeState {
@@ -665,6 +697,9 @@ export class ScriptRuntime {
       isRouteSelected: (questId, routeId) =>
         this.isRouteSelected(questId, routeId),
       isRevivalEvent: () => this.revivalEvent,
+      skipNextSelectionBlock: () => this.skipNextSelectionBlockInternal(),
+      hasSvtEquip: (svtEquipId) => this.hasSvtEquip(svtEquipId),
+      getGrandSvtCount: () => this.grandSvtCount,
       setDialogueVisible: (visible) => {
         const nextShake = visible ? (this.dialogue.shake ?? null) : null
         if (this.dialogue.visible === visible && this.dialogue.shake === nextShake) {
@@ -953,6 +988,32 @@ export class ScriptRuntime {
     if (!exists) {
       this.gaps.push({ line, command, raw, reason })
     }
+  }
+
+  private skipNextSelectionBlockInternal(): boolean {
+    if (!this.script) return false
+    const nodes = this.script.nodes
+    let seenChoiceStart = false
+    for (let i = this.pc; i < nodes.length; i++) {
+      const node = nodes[i]
+      if (node.kind === 'comment') {
+        if (node.raw === '？！') {
+          this.pc = i + 1
+          return true
+        }
+        if (node.raw.startsWith('？')) {
+          seenChoiceStart = true
+        }
+      } else if (
+        seenChoiceStart &&
+        node.kind === 'command' &&
+        node.command.name === 'selectionUse'
+      ) {
+        this.pc = i
+        return true
+      }
+    }
+    return false
   }
 
   private hasLaterSeStopInternal(seId: string, fromLine: number): boolean {

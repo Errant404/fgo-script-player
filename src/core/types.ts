@@ -781,6 +781,9 @@ export interface CommandContext {
   isMaterialReplay?(): boolean
   isRouteSelected?(questId: string, routeId: string): boolean
   isRevivalEvent?(): boolean
+  skipNextSelectionBlock?(): boolean
+  hasSvtEquip?(svtEquipId: string): boolean
+  getGrandSvtCount?(): number
   registerWait(
     channel: string,
     handle: WaitHandle | Promise<void>,
