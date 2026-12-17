@@ -427,6 +427,14 @@ export interface StageCharacterMoveOptions {
   instant?: boolean
 }
 
+export interface StageCharacterMoveScaleOptions {
+  slot: string
+  toScale: number
+  durationSec: number
+  easing?: string
+  instant?: boolean
+}
+
 export interface StageCharacterShakeOptions {
   slot: string
   cycleSec: number
@@ -505,6 +513,7 @@ export interface StageController {
   fadeOutCharacter?(options: StageCharacterFadeOutOptions): WaitHandle
   changeCharacter?(options: StageCharacterChangeOptions): WaitHandle
   moveCharacter?(options: StageCharacterMoveOptions): WaitHandle
+  moveCharacterScale?(options: StageCharacterMoveScaleOptions): WaitHandle
   shakeCharacter?(options: StageCharacterShakeOptions): WaitHandle
   stopCharacterShake?(slot?: string): void
   playCharacterSpecialEffect?(

@@ -17,6 +17,7 @@ import type {
   StageCharacterFadeInOptions,
   StageCharacterFadeOutOptions,
   StageCharacterMoveOptions,
+  StageCharacterMoveScaleOptions,
   StageCharacterShakeOptions,
   StageCharacterSpecialEffectOptions,
   StageCharacterSpriteState,
@@ -27,7 +28,7 @@ import {
   composeCharaFigureTexture,
   layoutCharaFigureSprite,
 } from '../figureComposite.ts'
-import { evaluateEasing } from '../tween.ts'
+import { evaluateEasing, lerp, resolvedWaitHandle, Tween } from '../tween.ts'
 import type { StageLayer } from './types.ts'
 
 export const CHARA_TALK_HIGHLIGHT_TINT = 0xffffff // Full brightness (neutral white tint) for active speakers
@@ -124,6 +125,7 @@ interface CharacterSpriteEntry {
   colorFilter: ColorMatrixFilter | null
   tween: ActiveCharaTween | null
   moveTween: ActiveCharaMoveTween | null
+  scaleTween: Tween | null
   shakeTween: ActiveCharaShakeTween | null
   specialEffectTween: ActiveCharaSpecialEffectTween | null
   changeTween: ActiveCharaChangeTween | null
@@ -208,10 +210,51 @@ export class CharacterLayer implements StageLayer {
   setCharacterScale(slot: string, scale: number): void {
     const entry = this.characterSprites.get(slot)
     if (!entry) return
+    if (entry.scaleTween) {
+      entry.scaleTween.cancel()
+      entry.scaleTween = null
+    }
     const safeScale = Number.isFinite(scale) && scale >= 0 ? scale : 1
     if (entry.scale === safeScale) return
     entry.scale = safeScale
     this.layoutCharacterSprite(entry)
+  }
+
+  moveCharacterScale(options: StageCharacterMoveScaleOptions): WaitHandle {
+    const { slot, toScale, durationSec, easing, instant = false } = options
+    const entry = this.characterSprites.get(slot)
+    if (!entry) {
+      return resolvedWaitHandle()
+    }
+    if (entry.scaleTween) {
+      entry.scaleTween.cancel()
+      entry.scaleTween = null
+    }
+    const targetScale = Number.isFinite(toScale) && toScale >= 0 ? toScale : entry.scale
+    const safeDuration = Math.max(0, Number.isFinite(durationSec) ? durationSec : 0)
+
+    if (instant || safeDuration <= 0) {
+      entry.scale = targetScale
+      this.layoutCharacterSprite(entry)
+      return resolvedWaitHandle()
+    }
+
+    const fromScale = entry.scale
+    const tween = new Tween({
+      durationSec: safeDuration,
+      easing,
+      onUpdate: (t) => {
+        entry.scale = lerp(fromScale, targetScale, t)
+        this.layoutCharacterSprite(entry)
+      },
+      onComplete: () => {
+        if (entry.scaleTween === tween) {
+          entry.scaleTween = null
+        }
+      },
+    })
+    entry.scaleTween = tween
+    return tween.toWaitHandle()
   }
 
   private composeCharacterTexture(entry: CharacterSpriteEntry): void {
@@ -277,6 +320,10 @@ export class CharacterLayer implements StageLayer {
           entry.moveTween.resolve()
           entry.moveTween = null
         }
+        if (entry.scaleTween) {
+          entry.scaleTween.cancel()
+          entry.scaleTween = null
+        }
         this.stopEntryShake(entry)
         this.cancelSpecialEffectTween(entry)
         this.cancelChangeTween(entry)
@@ -318,6 +365,7 @@ export class CharacterLayer implements StageLayer {
         colorFilter: null,
         tween: null,
         moveTween: null,
+        scaleTween: null,
         shakeTween: null,
         specialEffectTween: null,
         changeTween: null,
@@ -975,15 +1023,18 @@ export class CharacterLayer implements StageLayer {
     for (const [slot, entry] of this.characterSprites.entries()) {
       const tween = entry.tween
       const moveTween = entry.moveTween
+      const scaleTween = entry.scaleTween
       const fxTween = entry.specialEffectTween
       const changeTween = entry.changeTween
       const alphaTransitioning = Boolean(tween && !tween.settled)
       const moveTransitioning = Boolean(moveTween && !moveTween.settled)
+      const scaleTransitioning = Boolean(scaleTween?.isActive)
       const fxTransitioning = Boolean(fxTween && !fxTween.settled)
       const changeTransitioning = Boolean(changeTween && !changeTween.settled)
       const transitioning =
         alphaTransitioning ||
         moveTransitioning ||
+        scaleTransitioning ||
         fxTransitioning ||
         changeTransitioning
       const progress =
@@ -993,9 +1044,11 @@ export class CharacterLayer implements StageLayer {
             ? Math.min(1, fxTween.elapsedSec / fxTween.durationSec)
             : moveTransitioning && moveTween && moveTween.durationSec > 0
               ? Math.min(1, moveTween.elapsedSec / moveTween.durationSec)
-              : tween && tween.durationSec > 0
-                ? Math.min(1, tween.elapsedSec / tween.durationSec)
-                : 1
+              : scaleTransitioning && scaleTween
+                ? scaleTween.progress
+                : tween && tween.durationSec > 0
+                  ? Math.min(1, tween.elapsedSec / tween.durationSec)
+                  : 1
       out[slot] = {
         slot,
         charaGraphId: entry.charaGraphId,
@@ -1105,6 +1158,8 @@ export class CharacterLayer implements StageLayer {
         }
       }
 
+      entry.scaleTween?.step(dtSec)
+
       const shakeTween = entry.shakeTween
       if (shakeTween && !shakeTween.settled) {
         shakeTween.elapsedSec += dtSec
@@ -1193,6 +1248,10 @@ export class CharacterLayer implements StageLayer {
         entry.moveTween.settled = true
         entry.moveTween.resolve()
         entry.moveTween = null
+      }
+      if (entry.scaleTween) {
+        entry.scaleTween.cancel()
+        entry.scaleTween = null
       }
       this.stopEntryShake(entry)
       this.cancelSpecialEffectTween(entry)
