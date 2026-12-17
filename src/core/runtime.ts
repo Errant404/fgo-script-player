@@ -36,6 +36,7 @@ function createEmptyDialogue(): DialogueState {
     commitId: 0,
     instantReveal: false,
     sourceRange: null,
+    shake: null,
   }
 }
 
@@ -72,6 +73,7 @@ export class ScriptRuntime {
   private stepJumpCount = 0
   private charaTalk: CharacterTalkState = createDefaultCharaTalk()
   private dialogue: DialogueState = createEmptyDialogue()
+  private messageShakeTriggerSeq = 0
   private history: HistoryEntry[] = []
   private gaps: GapRecord[] = []
   private loading = false
@@ -205,6 +207,7 @@ export class ScriptRuntime {
         sourceRange: this.dialogue.sourceRange
           ? [...this.dialogue.sourceRange]
           : null,
+        shake: this.dialogue.shake ? { ...this.dialogue.shake } : null,
       },
       history: this.history.map((h) => ({
         ...h,
@@ -320,6 +323,9 @@ export class ScriptRuntime {
     this.pauseReason = null
     this.stepPauseRequested = null
     this.stepJumpCount = 0
+    if (this.dialogue.shake) {
+      this.dialogue = { ...this.dialogue, shake: null }
+    }
     const stepStartPc = this.pc
     let stepStartLine: number | null = null
     let stepEndLine: number | null = null
@@ -520,9 +526,42 @@ export class ScriptRuntime {
         this.skipEnabled = enabled
       },
       setDialogueVisible: (visible) => {
-        if (this.dialogue.visible === visible) return
-        this.dialogue = { ...this.dialogue, visible }
+        const nextShake = visible ? (this.dialogue.shake ?? null) : null
+        if (this.dialogue.visible === visible && this.dialogue.shake === nextShake) {
+          return
+        }
+        this.dialogue = { ...this.dialogue, visible, shake: nextShake }
         if (!instant) {
+          this.emit()
+        }
+      },
+      startMessageShake: (options) => {
+        if (instant) {
+          if (this.dialogue.shake) {
+            this.dialogue = { ...this.dialogue, shake: null }
+          }
+          return
+        }
+        this.messageShakeTriggerSeq += 1
+        this.dialogue = {
+          ...this.dialogue,
+          shake: {
+            active: true,
+            triggerId: this.messageShakeTriggerSeq,
+            cycleSec: options.cycleSec,
+            xAmp: options.xAmp,
+            yAmp: options.yAmp,
+            durationSec: options.durationSec,
+          },
+        }
+        if (this.dialogue.visible) {
+          this.emit()
+        }
+      },
+      stopMessageShake: () => {
+        if (!this.dialogue.shake) return
+        this.dialogue = { ...this.dialogue, shake: null }
+        if (!instant && this.dialogue.visible) {
           this.emit()
         }
       },
@@ -621,6 +660,7 @@ export class ScriptRuntime {
       commitId: this.dialogue.commitId + 1,
       instantReveal: instant,
       sourceRange: range,
+      shake: this.dialogue.shake ? { ...this.dialogue.shake } : null,
     }
 
     this.history.push({

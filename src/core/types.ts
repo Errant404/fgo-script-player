@@ -125,6 +125,16 @@ export interface CameraState {
   progress: number
 }
 
+export interface MessageShakeState {
+  active: boolean
+  /** Monotonically increasing trigger sequence so consecutive shakes re-trigger. */
+  triggerId: number
+  cycleSec: number
+  xAmp: number
+  yAmp: number
+  durationSec: number
+}
+
 export interface DialogueState {
   visible: boolean
   speaker: string
@@ -132,6 +142,7 @@ export interface DialogueState {
   commitId: number
   instantReveal: boolean
   sourceRange: [number, number] | null
+  shake?: MessageShakeState | null
 }
 
 export interface HistoryEntry {
@@ -577,6 +588,13 @@ export interface CommandContext {
   setFullScreen(enabled: boolean): void
   setSkipEnabled(enabled: boolean): void
   setDialogueVisible(visible: boolean): void
+  startMessageShake?(options: {
+    cycleSec: number
+    xAmp: number
+    yAmp: number
+    durationSec: number
+  }): void
+  stopMessageShake?(): void
   hasLaterSeStop?(seId: string, fromLine: number): boolean
   appendDialogueLine(raw: string, line: number): void
   setSpeaker(raw: string, line: number): void

@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
 } from 'react'
+import { computeMessageShakeOffset } from '../commands/messageShake.ts'
 import {
   countRevealUnits,
   parseDialogueTokens,
@@ -76,6 +77,12 @@ export const DialogueBox = forwardRef<DialogueBoxHandle, DialogueBoxProps>(
     }))
 
     const rafIdRef = useRef<number | null>(null)
+    const shakeRafIdRef = useRef<number | null>(null)
+    const [shakeState, setShakeState] = useState<{
+      triggerId: number
+      x: number
+      y: number
+    }>({ triggerId: 0, x: 0, y: 0 })
     const revealedCount =
       dialogue.instantReveal || totalUnits === 0
         ? totalUnits
@@ -161,6 +168,73 @@ export const DialogueBox = forwardRef<DialogueBoxHandle, DialogueBoxProps>(
       totalUnits,
     ])
 
+    const shake = dialogue.shake
+    const shakeOffset =
+      dialogue.visible &&
+      !ended &&
+      shake?.active &&
+      shakeState.triggerId === shake.triggerId
+        ? { x: shakeState.x, y: shakeState.y }
+        : { x: 0, y: 0 }
+
+    useEffect(() => {
+      if (shakeRafIdRef.current !== null) {
+        window.cancelAnimationFrame(shakeRafIdRef.current)
+        shakeRafIdRef.current = null
+      }
+
+      if (
+        !dialogue.visible ||
+        ended ||
+        !shake?.active ||
+        (shake.xAmp <= 0 && shake.yAmp <= 0)
+      ) {
+        return
+      }
+
+      const triggerId = shake.triggerId
+      const startTime = performance.now()
+
+      const tickShake = (now: number) => {
+        const elapsedSec = Math.max(0, (now - startTime) / 1000)
+        if (shake.durationSec > 0 && elapsedSec >= shake.durationSec) {
+          shakeRafIdRef.current = null
+          setShakeState({ triggerId, x: 0, y: 0 })
+          return
+        }
+        const next = computeMessageShakeOffset(
+          elapsedSec,
+          shake.cycleSec,
+          shake.xAmp,
+          shake.yAmp,
+        )
+        setShakeState((prev) =>
+          prev.triggerId === triggerId && prev.x === next.x && prev.y === next.y
+            ? prev
+            : { triggerId, x: next.x, y: next.y },
+        )
+        shakeRafIdRef.current = window.requestAnimationFrame(tickShake)
+      }
+
+      shakeRafIdRef.current = window.requestAnimationFrame(tickShake)
+
+      return () => {
+        if (shakeRafIdRef.current !== null) {
+          window.cancelAnimationFrame(shakeRafIdRef.current)
+          shakeRafIdRef.current = null
+        }
+      }
+    }, [
+      dialogue.visible,
+      ended,
+      shake?.active,
+      shake?.triggerId,
+      shake?.cycleSec,
+      shake?.xAmp,
+      shake?.yAmp,
+      shake?.durationSec,
+    ])
+
     if (ended) {
       return (
         <div
@@ -214,6 +288,8 @@ export const DialogueBox = forwardRef<DialogueBoxHandle, DialogueBoxProps>(
         : null
     const renderedBody = renderDialogueTokens(tokens, revealedCount, { region })
 
+    const isShaking = shakeOffset.x !== 0 || shakeOffset.y !== 0
+
     return (
       <div
         className="dialogue-panel"
@@ -222,6 +298,15 @@ export const DialogueBox = forwardRef<DialogueBoxHandle, DialogueBoxProps>(
         data-revealed={revealedCount}
         data-total={totalUnits}
         data-complete={isComplete ? 'true' : 'false'}
+        data-shake-active={isShaking ? 'true' : 'false'}
+        data-shake-offset={`${shakeOffset.x},${shakeOffset.y}`}
+        style={
+          isShaking
+            ? {
+                translate: `calc(${shakeOffset.x}px * var(--ui-scale, 1)) calc(${shakeOffset.y}px * var(--ui-scale, 1))`,
+              }
+            : undefined
+        }
         onClick={(e) => {
           e.stopPropagation()
           if (!isComplete) {
