@@ -59,19 +59,23 @@ export interface DialogueParseOptions {
 
 const DEFAULT_PLAYER_NAME = '藤丸'
 const HEX_COLOR_RE = /^[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?$/
-const COLOR_DIRECTIVE_ONLY_LINE_RE =
-  /^(?:\[(?:[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?|-|align(?:\s+(?:left|center|right|-))?)\]\s*)+$/i
+const STANDALONE_DIALOGUE_DIRECTIVE_LINE_RE =
+  /^(?:\[(?:[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?|-|align(?:\s+(?:left|center|right|-))?|(?:s|speed)(?:\s+[^[\]]+)?)\]\s*)+$/
 const SPEAKER_SLOT_PREFIX_RE = /^[A-Za-z0-9?Ā]+：/
 
 /**
  * Joins raw dialogue lines collected before `[k]`, attaching standalone
- * `[RRGGBB]` / `[RRGGBBAA]` / `[-]` color-directive lines directly onto the
+ * `[RRGGBB]` / `[RRGGBBAA]` / `[-]` color-directive lines and standalone
+ * `[s ...]` / `[speed ...]` text-speed directive lines directly onto the
  * following line without inserting a spurious `\n` (`<br />`).
  *
  * ## JP Corpus Specification (8,897 JP scripts scanned)
  * - Standalone `[RRGGBB]` lines: 8 scripts, 20 hits across `02*`, `05*`, `94*`
  *   (e.g. `JP/0200021640:L59` `[c3b1c6]`, `JP/0500015121:L551` `[FF4040]`,
  *   `JP/9407271110:L221` `[ff0000]`, `JP/9413890321:L99` `[FF1E32]`).
+ * - Standalone `[s ...]` lines: 538 hits across `02*`, `03*`, `04*`, `91*`, `94*`
+ *   (e.g. `JP/0200040210:L39` `[s 255]`, `JP/0300040630:L740` `[s 4]`,
+ *   `JP/0300050310:L21` `[s 1000]`, `JP/0400052811:L612` `[s 0]`).
  * - `[FFFFFF]`/`[ffffff]` color spans: 934 scripts, 1,445 hits (first appearance
  *   `JP/0100040310:L588` `[FFFFFF]??[-]`).
  * - 8-digit `[RRGGBBAA]` color span: `JP/9400610111:L294` `[FFFFFFFF]？[-]`.
@@ -83,7 +87,7 @@ export function joinDialogueLines(lines: readonly string[]): string {
     const line = lines[i]
     if (i > 0) {
       const prev = lines[i - 1]
-      if (!COLOR_DIRECTIVE_ONLY_LINE_RE.test(prev.trim())) {
+      if (!STANDALONE_DIALOGUE_DIRECTIVE_LINE_RE.test(prev.trim())) {
         out += '\n'
       }
     }
@@ -301,6 +305,99 @@ export function parseFontSizeDirective(args: string[]): ParsedFontSizeDirective 
   return verticalAlign ? { fontSize, verticalAlign } : { fontSize }
 }
 
+export interface ParsedSpeedDirective {
+  valid: boolean
+  speedCps?: number
+}
+
+/**
+ * Parses `[s <cps>]`, `[s 0]`, `[s -]`, and `[speed ...]` dialogue typewriter
+ * speed directives.
+ *
+ * ## JP Corpus Specification — `[s]` (8,897 JP scripts scanned)
+ * - **Coverage**: 98 / 8,897 JP scripts (1.1%), 929 lowercase `[s ...]`
+ *   occurrences (538 standalone dialogue lines + 391 inline inside dialogue
+ *   lines) across 6 eras (`01*` x1, `02*` x11, `03*` x5, `04*` x2, `91*` x9,
+ *   `94*` x70). Excludes 3 unrelated uppercase `=spot[S]` speaker spotlight
+ *   tags (e.g. `JP/9413931510:L325` `＠蛇竜人=spot[S]`).
+ * - **Parameter Forms (all 18 observed values)**:
+ *   - `[s 0]` (743 hits: 461 standalone + 282 inline) — instant reveal
+ *     (`0` delay per character, represented as `Number.POSITIVE_INFINITY` CPS).
+ *   - `[s <cps>]` (177 hits: 77 standalone + 100 inline) — explicit typewriter
+ *     rate in characters/second (`4`, `6`, `8`, `10`, `12`, `15`, `16` x82,
+ *     `32`, `45`, `48`, `150`, `255` x40, `256`, `355`, `1000` x37, `1024`).
+ *   - `[s -]` (9 hits, all inline) / bare `[s]` / `[s default]` — resets
+ *     typewriter speed back to the default rate (`speedCps: undefined`).
+ * - **Classic Real JP Script Examples**:
+ *   - `JP/0100072050:L63` — `ここまで来れば[line 3][wt 0.4][charaFace D 2][s 150]伏せなさい、マシュ！` (Part 1 Babylonia)
+ *   - `JP/0200040210:L39-L40` — standalone `[s 255]` + `[s 16]【翌日】` (Part 1.5 Salem)
+ *   - `JP/0300040630:L740-L741` — standalone `[s 4]` + `……………………[s 256]……ホームズさん！` (Part 2 LB4)
+ *   - `JP/0300050310:L21-L22` — standalone `[s 1000]` + `[s 16][line 3]ノーチラス試験運転から５日後[line 3]` (Part 2 LB5.1)
+ *   - `JP/0400052811:L612-L613` — standalone `[s 0]` + `[r][s 0]` instant reveal (Ordeal Call)
+ *   - `JP/9120200210:L440` — `[speed 300]いいえ？[r][speed 100]ここで合っているわよ？（ニッコリ）[s -]` (Interlude)
+ *   - `JP/9160370210:L30` — `[FFFFFF][s 0][align center]...[s 12]...` (Interlude)
+ *   - `JP/9400610720:L33` — `[f large][s 6]絶対[messageShake 0.075 3 3 0.6]に！ [s -]盗られないよう！` (Event)
+ */
+export function parseSpeedDirective(
+  rawArg: string | undefined,
+): ParsedSpeedDirective {
+  const arg = (rawArg ?? '-').trim().toLowerCase()
+  if (arg === '' || arg === '-' || arg === 'default') {
+    return { valid: true, speedCps: undefined }
+  }
+  const parsed = Number.parseFloat(arg)
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    return { valid: false }
+  }
+  if (parsed === 0) {
+    return { valid: true, speedCps: Number.POSITIVE_INFINITY }
+  }
+  return { valid: true, speedCps: parsed }
+}
+
+/**
+ * Advances typewriter reveal progress across heterogeneous per-unit speeds
+ * (`[s 0]` instant `Infinity` CPS, slow `[s 4]`/`[s 6]`/`[s 16]`, fast
+ * `[s 255]`/`[s 1000]`, and default rate) using an exact per-unit time budget
+ * so fast-to-slow transitions never overshoot into slower text.
+ */
+export function advanceTypewriterReveal(
+  unitSpeeds: readonly number[],
+  currentCount: number,
+  fracUnit: number,
+  dtSec: number,
+  defaultCps: number,
+): { count: number; fracUnit: number } {
+  const total = unitSpeeds.length
+  let count = Math.max(0, Math.min(total, currentCount))
+  let frac = Math.max(0, Math.min(1, fracUnit))
+  let remainingDt = Math.max(0, dtSec)
+
+  while (count < total) {
+    const rawSpeed = unitSpeeds[count]
+    if (rawSpeed === Number.POSITIVE_INFINITY) {
+      count += 1
+      frac = 0
+      continue
+    }
+
+    const cps =
+      Number.isFinite(rawSpeed) && rawSpeed > 0 ? rawSpeed : defaultCps
+    const neededSec = (1 - frac) / cps
+    if (remainingDt >= neededSec) {
+      remainingDt -= neededSec
+      count += 1
+      frac = 0
+    } else {
+      frac += remainingDt * cps
+      remainingDt = 0
+      break
+    }
+  }
+
+  return { count, fracUnit: frac }
+}
+
 /**
  * Parses `[align <left|center|right|->]`, or bare `[align]` reset, for dialogue text alignment.
  *
@@ -502,14 +599,9 @@ export function parseDialogueTokens(
     }
 
     if (cmd === 's' || cmd === 'speed') {
-      const arg = parts[1] ?? '-'
-      if (arg === '-' || arg === 'default') {
-        speedCps = undefined
-      } else {
-        const parsed = Number.parseFloat(arg)
-        if (Number.isFinite(parsed) && parsed > 0) {
-          speedCps = parsed
-        }
+      const parsed = parseSpeedDirective(parts[1])
+      if (parsed.valid) {
+        speedCps = parsed.speedCps
       }
       continue
     }

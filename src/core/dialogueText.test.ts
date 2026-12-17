@@ -7,12 +7,14 @@ import {
 } from '../components/dialogueRender.tsx'
 import { AudioEngine } from './audio.ts'
 import {
+  advanceTypewriterReveal,
   countRevealUnits,
   joinDialogueLines,
   parseDialogueTokens,
   parseFontSizeDirective,
   parseImageDirective,
   parseLineCount,
+  parseSpeedDirective,
   tokensToPlainText,
 } from './dialogueText.ts'
 import { AssetLoader, getMarkImageUrl } from './loader.ts'
@@ -543,7 +545,6 @@ describe('[font] inline dialogue font-size tag', () => {
   })
 })
 
-
 describe('[align] dialogue text alignment directive', () => {
   it('parses [align center], [align right], [align] reset, and standalone [align center] lines', () => {
     const centered = parseDialogueTokens('[align center][f large]『　畏れよ　』[align]')
@@ -602,6 +603,158 @@ describe('[align] dialogue text alignment directive', () => {
 
     await runtime.prevStep()
     expect(runtime.getState().step).toBe(1)
+    expect(runtime.getState().gaps).toHaveLength(0)
+
+    audio.stopAll()
+  })
+})
+
+describe('[s] dialogue text speed directive', () => {
+  it('parses [s 0] instant, positive CPS values, [s -]/bare resets, and rejects invalid args', () => {
+    expect(parseSpeedDirective('0')).toEqual({
+      valid: true,
+      speedCps: Number.POSITIVE_INFINITY,
+    })
+    expect(parseSpeedDirective('4')).toEqual({ valid: true, speedCps: 4 })
+    expect(parseSpeedDirective('16')).toEqual({ valid: true, speedCps: 16 })
+    expect(parseSpeedDirective('255')).toEqual({ valid: true, speedCps: 255 })
+    expect(parseSpeedDirective('1000')).toEqual({ valid: true, speedCps: 1000 })
+    expect(parseSpeedDirective('-')).toEqual({
+      valid: true,
+      speedCps: undefined,
+    })
+    expect(parseSpeedDirective(undefined)).toEqual({
+      valid: true,
+      speedCps: undefined,
+    })
+    expect(parseSpeedDirective('default')).toEqual({
+      valid: true,
+      speedCps: undefined,
+    })
+    expect(parseSpeedDirective('-5')).toEqual({ valid: false })
+    expect(parseSpeedDirective('fast')).toEqual({ valid: false })
+  })
+
+  it('attaches standalone [s ...] lines without inserting a spurious leading <br />', () => {
+    // JP/0200040210:L39-L40
+    const joined = joinDialogueLines([
+      '[s 255]',
+      '　　[s 16]【翌日】[r]～セイレム滞在２日目～',
+    ])
+    expect(joined).toBe('[s 255]　　[s 16]【翌日】[r]～セイレム滞在２日目～')
+
+    const tokens = parseDialogueTokens(joined)
+    expect(tokens[0]).toMatchObject({ kind: 'char', text: '　', speedCps: 255 })
+    expect(tokens[1]).toMatchObject({ kind: 'char', text: '　', speedCps: 255 })
+    expect(tokens[2]).toMatchObject({ kind: 'char', text: '【', speedCps: 16 })
+    expect(tokens[3]).toMatchObject({ kind: 'char', text: '翌', speedCps: 16 })
+    expect(tokens.find((t) => t.kind === 'br')).toBe(tokens[6])
+  })
+
+  it('handles [s 0] instant reveal, [s -] reset, and ignores uppercase [S]', () => {
+    // JP/0400052811:L612-L613
+    const instantTokens = parseDialogueTokens(
+      joinDialogueLines(['[s 0]', '気持ち悪い！！[r][s 0]気持ち悪い！！']),
+    )
+    expect(instantTokens[0]).toMatchObject({
+      kind: 'char',
+      text: '気',
+      speedCps: Number.POSITIVE_INFINITY,
+    })
+    const nonBr = instantTokens.filter((t) => t.kind === 'char')
+    expect(
+      nonBr.every((t) => t.speedCps === Number.POSITIVE_INFINITY),
+    ).toBe(true)
+
+    // JP/9400610720:L33
+    const resetTokens = parseDialogueTokens('[f large][s 6]絶対[s -]盗')
+    expect(resetTokens[0]).toMatchObject({
+      kind: 'char',
+      text: '絶',
+      fontSize: 'large',
+      speedCps: 6,
+    })
+    expect(resetTokens[2]).toMatchObject({
+      kind: 'char',
+      text: '盗',
+      fontSize: 'large',
+    })
+    expect(resetTokens[2].kind === 'char' && resetTokens[2].speedCps).toBeUndefined()
+
+    // Uppercase [S] (e.g. JP/9413931510:L325 =spot[S]) is not a speed directive
+    const upperTokens = parseDialogueTokens('[s 16]あ[S]い')
+    expect(upperTokens[0]).toMatchObject({ kind: 'char', text: 'あ', speedCps: 16 })
+    expect(upperTokens[1]).toMatchObject({ kind: 'char', text: 'い', speedCps: 16 })
+  })
+
+  it('advances typewriter reveal accurately across [s 0], fast-to-slow, and slow-to-fast transitions', () => {
+    // All instant [s 0] completes immediately at dt = 0
+    const instantStep = advanceTypewriterReveal(
+      [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY],
+      0,
+      0,
+      0,
+      36,
+    )
+    expect(instantStep).toEqual({ count: 3, fracUnit: 0 })
+
+    // [s 0] prefix followed by [s 12]: skips instant prefix in 0s, then paces at 12 cps
+    const mixedInstant = advanceTypewriterReveal(
+      [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY, 12, 12],
+      0,
+      0,
+      0.1,
+      36,
+    )
+    expect(mixedInstant.count).toBe(3)
+    expect(mixedInstant.fracUnit).toBeCloseTo(0.2, 5)
+
+    // [s 255] leading spaces -> [s 16] text: no overshoot into [s 16] text
+    const fastToSlow = advanceTypewriterReveal(
+      [255, 255, 255, 255, 16, 16],
+      0,
+      0,
+      0.016,
+      36,
+    )
+    expect(fastToSlow.count).toBe(4)
+    expect(fastToSlow.fracUnit).toBeLessThan(0.1)
+
+    // [s 4] -> [s 256]: slow pacing at 4 cps then rapid burst at 256 cps
+    const slowStep = advanceTypewriterReveal([4, 4, 256, 256], 0, 0, 0.25, 36)
+    expect(slowStep).toEqual({ count: 1, fracUnit: 0 })
+    const burstStep = advanceTypewriterReveal([4, 4, 256, 256], 1, 0, 0.27, 36)
+    expect(burstStep.count).toBe(4)
+  })
+
+  it('produces zero gaps in ScriptRuntime for standalone and inline [s ...] and rolls back cleanly', async () => {
+    const loader = new AssetLoader()
+    const audio = new AudioEngine(loader, 'JP')
+    const runtime = new ScriptRuntime(audio, loader)
+
+    const raw = [
+      '＠',
+      '[s 255]',
+      '　　[s 16]【翌日】',
+      '[k]',
+      '＠マシュ',
+      '[s 4]',
+      '……[s 256]ホームズさん！[s -]',
+      '[k]',
+    ].join('\n')
+
+    runtime.loadParsedScript(parseScript(raw, 'JP', '0200040210'))
+    await runtime.nextStep()
+    expect(runtime.getState().dialogue.rawText).toBe('[s 255]　　[s 16]【翌日】')
+    expect(runtime.getState().gaps).toHaveLength(0)
+
+    await runtime.nextStep()
+    expect(runtime.getState().dialogue.rawText).toBe('[s 4]……[s 256]ホームズさん！[s -]')
+    expect(runtime.getState().gaps).toHaveLength(0)
+
+    await runtime.prevStep()
+    expect(runtime.getState().step).toBe(1)
+    expect(runtime.getState().dialogue.rawText).toBe('[s 255]　　[s 16]【翌日】')
     expect(runtime.getState().gaps).toHaveLength(0)
 
     audio.stopAll()

@@ -8,6 +8,7 @@ import {
 } from 'react'
 import { computeMessageShakeOffset } from '../commands/messageShake.ts'
 import {
+  advanceTypewriterReveal,
   countRevealUnits,
   parseDialogueTokens,
   parseSpeakerTokens,
@@ -65,6 +66,21 @@ export const DialogueBox = forwardRef<DialogueBoxHandle, DialogueBoxProps>(
       [dialogue.speaker],
     )
     const totalUnits = useMemo(() => countRevealUnits(tokens), [tokens])
+    const initialRevealCount = useMemo(() => {
+      if (dialogue.instantReveal || totalUnits === 0) {
+        return totalUnits
+      }
+      let leadingInstant = 0
+      for (const token of tokens) {
+        if (token.kind === 'br') continue
+        if (token.speedCps === Number.POSITIVE_INFINITY) {
+          leadingInstant += 1
+        } else {
+          break
+        }
+      }
+      return leadingInstant
+    }, [dialogue.instantReveal, tokens, totalUnits])
 
     // Key typewriter state by commitId so post-dialogue waits or unrelated
     // state updates never re-trigger the reveal animation.
@@ -73,7 +89,7 @@ export const DialogueBox = forwardRef<DialogueBoxHandle, DialogueBoxProps>(
       count: number
     }>(() => ({
       commitId: dialogue.commitId,
-      count: dialogue.instantReveal ? totalUnits : 0,
+      count: initialRevealCount,
     }))
 
     const rafIdRef = useRef<number | null>(null)
@@ -87,8 +103,8 @@ export const DialogueBox = forwardRef<DialogueBoxHandle, DialogueBoxProps>(
       dialogue.instantReveal || totalUnits === 0
         ? totalUnits
         : revealState.commitId === dialogue.commitId
-          ? Math.min(revealState.count, totalUnits)
-          : 0
+          ? Math.min(Math.max(revealState.count, initialRevealCount), totalUnits)
+          : initialRevealCount
 
     const isComplete = revealedCount >= totalUnits
     const isTyping = dialogue.visible && !ended && !isComplete
@@ -118,7 +134,12 @@ export const DialogueBox = forwardRef<DialogueBoxHandle, DialogueBoxProps>(
         rafIdRef.current = null
       }
 
-      if (!dialogue.visible || dialogue.instantReveal || totalUnits === 0) {
+      if (
+        !dialogue.visible ||
+        dialogue.instantReveal ||
+        totalUnits === 0 ||
+        initialRevealCount >= totalUnits
+      ) {
         return
       }
 
@@ -129,19 +150,24 @@ export const DialogueBox = forwardRef<DialogueBoxHandle, DialogueBoxProps>(
         }
       }
 
-      let currentCount = 0
-      let accumUnits = 0
+      let currentCount = initialRevealCount
+      let fracUnit = 0
       let lastTime = performance.now()
 
       const tick = (now: number) => {
         const dtSec = Math.min(0.1, Math.max(0, (now - lastTime) / 1000))
         lastTime = now
-        const cps = unitSpeeds[currentCount] ?? DEFAULT_CPS
-        accumUnits += dtSec * cps
-        const nextCount = Math.min(totalUnits, Math.floor(accumUnits))
+        const stepped = advanceTypewriterReveal(
+          unitSpeeds,
+          currentCount,
+          fracUnit,
+          dtSec,
+          DEFAULT_CPS,
+        )
+        fracUnit = stepped.fracUnit
 
-        if (nextCount > currentCount) {
-          currentCount = nextCount
+        if (stepped.count > currentCount) {
+          currentCount = stepped.count
           setRevealState({ commitId: dialogue.commitId, count: currentCount })
         }
 
@@ -164,6 +190,7 @@ export const DialogueBox = forwardRef<DialogueBoxHandle, DialogueBoxProps>(
       dialogue.commitId,
       dialogue.instantReveal,
       dialogue.visible,
+      initialRevealCount,
       tokens,
       totalUnits,
     ])
