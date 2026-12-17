@@ -1,5 +1,9 @@
 import { registerCommand } from '../core/registry.ts'
-import type { CharacterChangeTransition, SvtScriptMeta } from '../core/types.ts'
+import type {
+  CharacterChangeTransition,
+  CommandContext,
+} from '../core/types.ts'
+import { loadSlotTexture } from './slotTexture.ts'
 
 export interface ParsedCharaChangeArgs {
   slot: string
@@ -100,6 +104,72 @@ export function parseCharaChangeArgs(
  * - `JP/9170060221:L388` — inline `[charaChange B 98105300 0 normal 0][wait charaChange B]` (Interlude)
  * - `JP/9400311811:L765` — `[charaChange E 11001001 0 fade 1.0]` (Event)
  */
+export interface CharaSwapOptions {
+  commandName: 'charaChange' | 'charaCrossFade'
+  waitChannel: 'charaChange' | 'charaCrossFade'
+  slot: string
+  charaGraphId: string
+  face: number
+  transition: CharacterChangeTransition
+  durationSec: number
+}
+
+/**
+ * Shared execution helper for `[charaChange]` and `[charaCrossFade]`.
+ * Updates runtime slot state, preloads the replacement texture + `svtScript`
+ * via `loadSlotTexture` (only when visible), delegates to `stage.changeCharacter`,
+ * and registers the returned `WaitHandle` on `waitChannel`.
+ */
+export async function executeCharaSwap(
+  ctx: CommandContext,
+  options: CharaSwapOptions,
+  raw: string,
+  line: number,
+): Promise<void> {
+  const {
+    commandName,
+    waitChannel,
+    slot,
+    charaGraphId,
+    face,
+    transition,
+    durationSec,
+  } = options
+  const existing = ctx.getState().characters[slot]
+  if (!existing) {
+    ctx.recordGap(line, commandName, raw, `Unknown character slot "${slot}"`)
+    return
+  }
+
+  const nextSlotState = {
+    ...existing,
+    charaGraphId,
+    face,
+  }
+  // Update runtime state immediately; keep hidden slots hidden without eager network fetches.
+  ctx.setCharacterSlot(slot, nextSlotState)
+
+  if (!ctx.stage?.changeCharacter || !existing.visible) {
+    ctx.stage?.setCharacterFace?.(slot, face)
+    return
+  }
+
+  const loaded = await loadSlotTexture(ctx, nextSlotState, commandName, raw, line)
+  if (loaded.aborted || !loaded.texture) return
+
+  const handle = ctx.stage.changeCharacter({
+    slot,
+    charaGraphId,
+    texture: loaded.texture,
+    svtScript: loaded.svtScript,
+    face,
+    transition,
+    durationSec,
+    instant: ctx.instant,
+  })
+  ctx.registerWait(waitChannel, handle, slot)
+}
+
 export const charaChangeCommand = registerCommand({
   name: 'charaChange',
   description:
@@ -111,76 +181,15 @@ export const charaChangeCommand = registerCommand({
       return
     }
 
-    const { slot, charaGraphId, face, transition, durationSec } = parsed.value
-    const existing = ctx.getState().characters[slot]
-    if (!existing) {
-      ctx.recordGap(line, 'charaChange', raw, `Unknown character slot "${slot}"`)
-      return
-    }
-
-    // Update runtime state immediately; keep hidden slots hidden without eager network fetches.
-    ctx.setCharacterSlot(slot, {
-      ...existing,
-      charaGraphId,
-      face,
-    })
-
-    if (!ctx.stage?.changeCharacter || !existing.visible) {
-      ctx.stage?.setCharacterFace?.(slot, face)
-      return
-    }
-
-    const mergedUrl = ctx.loader.getCharaFigureMergedUrl
-      ? ctx.loader.getCharaFigureMergedUrl(ctx.region, charaGraphId)
-      : `https://static.atlasacademy.io/${ctx.region}/CharaFigure/${charaGraphId}/${charaGraphId}_merged.png`
-    const fallbackUrl = ctx.loader.getCharaFigureUrl
-      ? ctx.loader.getCharaFigureUrl(ctx.region, charaGraphId)
-      : `https://static.atlasacademy.io/${ctx.region}/CharaFigure/${charaGraphId}/${charaGraphId}.png`
-
-    const loadFigure = async () => {
-      try {
-        return await ctx.loader.loadTexture(mergedUrl, ctx.signal)
-      } catch (mergedErr) {
-        if (ctx.signal.aborted) throw mergedErr
-        return await ctx.loader.loadTexture(fallbackUrl, ctx.signal)
-      }
-    }
-
-    const loadMeta = async () =>
-      ctx.loader.loadSvtScript
-        ? await ctx.loader.loadSvtScript(ctx.region, charaGraphId, ctx.signal)
-        : null
-
-    let texture: import('pixi.js').Texture
-    let svtScript: SvtScriptMeta | null = null
-    try {
-      const [loadedTex, loadedMeta] = await Promise.all([loadFigure(), loadMeta()])
-      texture = loadedTex
-      svtScript = loadedMeta
-    } catch (err) {
-      if (ctx.signal.aborted) return
-      ctx.recordGap(
-        line,
-        'charaChange',
-        raw,
-        `Failed to load charaChange texture ${charaGraphId}: ${err instanceof Error ? err.message : String(err)}`,
-      )
-      return
-    }
-
-    if (ctx.signal.aborted) return
-
-    const handle = ctx.stage.changeCharacter({
-      slot,
-      charaGraphId,
-      texture,
-      svtScript,
-      face,
-      transition,
-      durationSec,
-      instant: ctx.instant,
-    })
-
-    ctx.registerWait('charaChange', handle, slot)
+    await executeCharaSwap(
+      ctx,
+      {
+        commandName: 'charaChange',
+        waitChannel: 'charaChange',
+        ...parsed.value,
+      },
+      raw,
+      line,
+    )
   },
 })
