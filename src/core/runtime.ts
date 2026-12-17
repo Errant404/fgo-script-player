@@ -76,6 +76,9 @@ export class ScriptRuntime {
   private questClearOverrides: Record<string, boolean> = {}
   private ifClearMatched = false
   private materialReplay = true
+  private defaultRouteSelected = false
+  private routeSelectOverrides: Record<string, boolean> = {}
+  private revivalEvent = false
   private stepJumpCount = 0
   private charaTalk: CharacterTalkState = createDefaultCharaTalk()
   private dialogue: DialogueState = createEmptyDialogue()
@@ -157,8 +160,18 @@ export class ScriptRuntime {
     return this.defaultQuestCleared
   }
 
+  private normalizeQuestId(questId: string): string {
+    return questId.trim().replace(/^0+(?=\d)/, '')
+  }
+
+  private routeKey(questId: string, routeId: string): string {
+    const q = this.normalizeQuestId(questId)
+    const r = this.normalizeQuestId(routeId)
+    return q && r ? `${q}:${r}` : ''
+  }
+
   setQuestCleared(questId: string, cleared: boolean | null): void {
-    const key = questId.trim().replace(/^0+(?=\d)/, '')
+    const key = this.normalizeQuestId(questId)
     if (!key) return
     if (cleared === null) {
       delete this.questClearOverrides[key]
@@ -175,7 +188,7 @@ export class ScriptRuntime {
       }
     }
     for (const rawId of questIds) {
-      const key = rawId.trim().replace(/^0+(?=\d)/, '')
+      const key = this.normalizeQuestId(rawId)
       if (key) {
         this.questClearOverrides[key] = true
       }
@@ -190,11 +203,52 @@ export class ScriptRuntime {
   }
 
   isQuestCleared(questId: string): boolean {
-    const key = questId.trim().replace(/^0+(?=\d)/, '')
+    const key = this.normalizeQuestId(questId)
     if (key in this.questClearOverrides) {
       return this.questClearOverrides[key]
     }
     return this.defaultQuestCleared
+  }
+
+  setDefaultRouteSelected(selected: boolean): void {
+    this.defaultRouteSelected = Boolean(selected)
+    this.emit()
+  }
+
+  getDefaultRouteSelected(): boolean {
+    return this.defaultRouteSelected
+  }
+
+  setRouteSelected(
+    questId: string,
+    routeId: string,
+    selected: boolean | null,
+  ): void {
+    const key = this.routeKey(questId, routeId)
+    if (!key) return
+    if (selected === null) {
+      delete this.routeSelectOverrides[key]
+    } else {
+      this.routeSelectOverrides[key] = Boolean(selected)
+    }
+    this.emit()
+  }
+
+  isRouteSelected(questId: string, routeId: string): boolean {
+    const key = this.routeKey(questId, routeId)
+    if (key && key in this.routeSelectOverrides) {
+      return this.routeSelectOverrides[key]
+    }
+    return this.defaultRouteSelected
+  }
+
+  setRevivalEvent(enabled: boolean): void {
+    this.revivalEvent = Boolean(enabled)
+    this.emit()
+  }
+
+  getRevivalEvent(): boolean {
+    return this.revivalEvent
   }
 
   setMaterialReplay(enabled: boolean): void {
@@ -608,6 +662,9 @@ export class ScriptRuntime {
       },
       isQuestCleared: (questId) => this.isQuestCleared(questId),
       isMaterialReplay: () => this.materialReplay,
+      isRouteSelected: (questId, routeId) =>
+        this.isRouteSelected(questId, routeId),
+      isRevivalEvent: () => this.revivalEvent,
       setDialogueVisible: (visible) => {
         const nextShake = visible ? (this.dialogue.shake ?? null) : null
         if (this.dialogue.visible === visible && this.dialogue.shake === nextShake) {

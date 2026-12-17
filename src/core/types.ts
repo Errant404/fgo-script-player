@@ -779,6 +779,8 @@ export interface CommandContext {
   enterElse?(): boolean
   exitIfClear?(): void
   isMaterialReplay?(): boolean
+  isRouteSelected?(questId: string, routeId: string): boolean
+  isRevivalEvent?(): boolean
   registerWait(
     channel: string,
     handle: WaitHandle | Promise<void>,
