@@ -108,6 +108,7 @@ interface EffectInstance {
   family: EffectFamily
   looping: boolean
   foreground: boolean
+  background: boolean
   durationSec: number
   elapsedSec: number
   x: number
@@ -126,11 +127,13 @@ function hashSeed(index: number, salt: number): number {
 }
 
 /**
- * PixiJS v8 procedural visual effect layer mounted inside `effectLayer`:
- * - `container`: normal `[effect]` layer (above background/characters, below communication/wipes)
- * - `foregroundContainer`: foreground `[fowardEffect]` layer (above communication/wipes, below flash/fade)
+ * PixiJS v8 procedural visual effect layer:
+ * - `backgroundContainer`: `[backEffect]` plane (above `backgroundLayer`, below `characterLayer`)
+ * - `container`: normal `[effect]` / `[charaEffect]` plane (above `characterLayer`, below communication/wipes)
+ * - `foregroundContainer`: foreground `[fowardEffect]` plane (above communication/wipes, below flash/fade)
  */
 export class EffectOverlay {
+  readonly backgroundContainer = new Container({ label: 'backEffectOverlay' })
   readonly container = new Container({ label: 'effectOverlay' })
   readonly foregroundContainer = new Container({ label: 'fowardEffectOverlay' })
   private width: number
@@ -161,6 +164,7 @@ export class EffectOverlay {
       flipY = false,
       scale = 1,
       foreground = false,
+      background = false,
       instant = false,
     } = options
     const { family, looping, durationSec } = classifyEffectFamily(name)
@@ -171,13 +175,21 @@ export class EffectOverlay {
 
     // Replace existing looping instance with the same name, plane & slot to prevent duplicate stacking.
     if (looping) {
-      this.removeMatching(name, foreground, slot, true)
+      this.removeMatching(name, foreground, slot, true, background)
     }
 
     const graphics = new Graphics()
-    const prefix = foreground ? 'fowardEffect' : 'effect'
+    const prefix = background
+      ? 'backEffect'
+      : foreground
+        ? 'fowardEffect'
+        : 'effect'
     graphics.label = slot ? `${prefix}:${slot}:${name}` : `${prefix}:${name}`
-    const targetContainer = foreground ? this.foregroundContainer : this.container
+    const targetContainer = background
+      ? this.backgroundContainer
+      : foreground
+        ? this.foregroundContainer
+        : this.container
     targetContainer.addChild(graphics)
 
     let resolveFn!: () => void
@@ -191,6 +203,7 @@ export class EffectOverlay {
       family,
       looping,
       foreground,
+      background,
       durationSec,
       elapsedSec: instant ? 0.5 : 0,
       x,
@@ -238,16 +251,31 @@ export class EffectOverlay {
     }
   }
 
-  stop(name?: string, foreground?: boolean, slot?: string): void {
-    if (name !== undefined || foreground !== undefined || slot !== undefined) {
-      this.removeMatching(name, foreground, slot, false)
+  stop(
+    name?: string,
+    foreground?: boolean,
+    slot?: string,
+    background?: boolean,
+  ): void {
+    if (
+      name !== undefined ||
+      foreground !== undefined ||
+      slot !== undefined ||
+      background !== undefined
+    ) {
+      this.removeMatching(name, foreground, slot, false, background)
     } else {
       this.clear()
     }
   }
 
-  destroyEffect(name?: string, foreground?: boolean, slot?: string): void {
-    this.stop(name, foreground, slot)
+  destroyEffect(
+    name?: string,
+    foreground?: boolean,
+    slot?: string,
+    background?: boolean,
+  ): void {
+    this.stop(name, foreground, slot, background)
   }
 
   clear(): void {
@@ -268,6 +296,7 @@ export class EffectOverlay {
       scale: inst.scale,
       looping: inst.looping,
       foreground: inst.foreground,
+      background: inst.background,
       progress: inst.looping
         ? 1
         : Math.min(1, inst.durationSec > 0 ? inst.elapsedSec / inst.durationSec : 1),
@@ -276,6 +305,7 @@ export class EffectOverlay {
 
   destroy(): void {
     this.clear()
+    this.backgroundContainer.destroy({ children: true })
     this.container.destroy({ children: true })
     this.foregroundContainer.destroy({ children: true })
   }
@@ -285,15 +315,17 @@ export class EffectOverlay {
     foreground?: boolean,
     slot?: string,
     exactSlot = false,
+    background?: boolean,
   ): void {
     for (let i = this.instances.length - 1; i >= 0; i -= 1) {
       const inst = this.instances[i]
       const nameMatch = name === undefined || inst.name === name
       const fgMatch = foreground === undefined || inst.foreground === foreground
+      const bgMatch = background === undefined || inst.background === background
       const slotMatch = exactSlot
         ? inst.slot === slot
         : slot === undefined || inst.slot === slot
-      if (nameMatch && fgMatch && slotMatch) {
+      if (nameMatch && fgMatch && bgMatch && slotMatch) {
         this.finishInstance(inst)
       }
     }

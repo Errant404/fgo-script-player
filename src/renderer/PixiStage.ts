@@ -151,20 +151,22 @@ export class PixiStage implements StageController {
       return
     }
 
+    const effectOverlay = new EffectOverlay(
+      this._logicalWidth,
+      this._logicalHeight,
+    )
+    this.effectOverlay = effectOverlay
+
     this.characterLayer.sortableChildren = true
     this.app.stage.addChild(
       this.backgroundLayer,
+      effectOverlay.backgroundContainer,
       this.characterLayer,
       this.effectLayer,
       this.fadeLayer,
     )
 
-    const effectOverlay = new EffectOverlay(
-      this._logicalWidth,
-      this._logicalHeight,
-    )
     this.effectLayer.addChild(effectOverlay.container)
-    this.effectOverlay = effectOverlay
     this.effectLayer.addChild(this.communication.container)
 
     this.wipe.mount(this.effectLayer, this._logicalWidth, this._logicalHeight)
@@ -337,12 +339,22 @@ export class PixiStage implements StageController {
     return this.effectOverlay.play(options)
   }
 
-  stopEffect(name?: string, foreground?: boolean, slot?: string): void {
-    this.effectOverlay?.stop(name, foreground, slot)
+  stopEffect(
+    name?: string,
+    foreground?: boolean,
+    slot?: string,
+    background?: boolean,
+  ): void {
+    this.effectOverlay?.stop(name, foreground, slot, background)
   }
 
-  destroyEffect(name?: string, foreground?: boolean, slot?: string): void {
-    this.effectOverlay?.destroyEffect(name, foreground, slot)
+  destroyEffect(
+    name?: string,
+    foreground?: boolean,
+    slot?: string,
+    background?: boolean,
+  ): void {
+    this.effectOverlay?.destroyEffect(name, foreground, slot, background)
   }
 
   getEffectsState(): ActiveEffectState[] {

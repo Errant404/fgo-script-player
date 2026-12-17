@@ -166,6 +166,7 @@ export interface ActiveEffectState {
   looping: boolean
   progress: number
   foreground?: boolean
+  background?: boolean
 }
 
 export interface CommunicationCharaState {
@@ -274,6 +275,7 @@ export interface StageEffectOptions {
   flipY?: boolean
   scale?: number
   foreground?: boolean
+  background?: boolean
   instant?: boolean
 }
 
@@ -421,8 +423,18 @@ export interface StageController {
   getCharaTalkState?(): CharacterTalkState
   computeCharaTalkVisual?(slot: string, baseDepth?: number): CharacterTalkVisual
   playEffect?(options: StageEffectOptions): WaitHandle
-  stopEffect?(name?: string, foreground?: boolean, slot?: string): void
-  destroyEffect?(name?: string, foreground?: boolean, slot?: string): void
+  stopEffect?(
+    name?: string,
+    foreground?: boolean,
+    slot?: string,
+    background?: boolean,
+  ): void
+  destroyEffect?(
+    name?: string,
+    foreground?: boolean,
+    slot?: string,
+    background?: boolean,
+  ): void
   getEffectsState?(): ActiveEffectState[]
   showCommunicationChara?(options: StageCommunicationCharaOptions): WaitHandle
   setCommunicationCharaFace?(face: number): void
