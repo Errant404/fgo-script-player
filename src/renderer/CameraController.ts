@@ -13,6 +13,7 @@ import type {
   ShakeState,
   StageBlurOptions,
   StageCameraMoveOptions,
+  StageCameraRollOptions,
   StageShakeOptions,
   WaitHandle,
 } from '../core/types.ts'
@@ -58,7 +59,9 @@ export class CameraController implements StageLayer {
   private cameraX = 0
   private cameraY = 0
   private cameraScale = 1
+  private cameraRollDeg = 0
   private activeMoveTween: Tween | null = null
+  private activeRollTween: Tween | null = null
   private activeFilter: CameraFilterSpec | null = null
   private colorFilter: ColorMatrixFilter | null = null
   private blurType: BlurType | null = null
@@ -106,7 +109,7 @@ export class CameraController implements StageLayer {
   }
 
   moveCamera(options: StageCameraMoveOptions): WaitHandle {
-    const { x, y, scale, durationSec, instant = false } = options
+    const { x, y, scale, durationSec, easing, instant = false } = options
     const targetX = Number.isFinite(x) ? x : this.cameraX
     const targetY = Number.isFinite(y) ? y : this.cameraY
     const targetScale =
@@ -136,6 +139,7 @@ export class CameraController implements StageLayer {
     const fromScale = this.cameraScale
     const tween = new Tween({
       durationSec: safeDuration,
+      easing,
       onUpdate: (t) => {
         this.cameraX = lerp(fromX, targetX, t)
         this.cameraY = lerp(fromY, targetY, t)
@@ -152,6 +156,46 @@ export class CameraController implements StageLayer {
     return tween.toWaitHandle()
   }
 
+  rollCamera(options: StageCameraRollOptions): WaitHandle {
+    const { angleDeg, x, y, durationSec, instant = false } = options
+    const targetAngle = Number.isFinite(angleDeg) ? angleDeg : this.cameraRollDeg
+    const targetX = x !== undefined && Number.isFinite(x) ? x : this.cameraX
+    const targetY = y !== undefined && Number.isFinite(y) ? y : this.cameraY
+    const safeDuration = Math.max(
+      0,
+      Number.isFinite(durationSec) ? durationSec : 0,
+    )
+
+    if (this.activeRollTween) {
+      this.activeRollTween.cancel()
+      this.activeRollTween = null
+    }
+
+    if (instant || safeDuration <= 0) {
+      this.cameraRollDeg = targetAngle
+      this.cameraX = targetX
+      this.cameraY = targetY
+      this.applyTransform()
+      return resolvedWaitHandle()
+    }
+
+    const fromAngle = this.cameraRollDeg
+    const tween = new Tween({
+      durationSec: safeDuration,
+      onUpdate: (t) => {
+        this.cameraRollDeg = lerp(fromAngle, targetAngle, t)
+        this.applyTransform()
+      },
+      onComplete: () => {
+        if (this.activeRollTween === tween) {
+          this.activeRollTween = null
+        }
+      },
+    })
+    this.activeRollTween = tween
+    return tween.toWaitHandle()
+  }
+
   getCameraState(): CameraState {
     const tween = this.activeMoveTween
     const transitioning = Boolean(tween?.isActive)
@@ -160,7 +204,9 @@ export class CameraController implements StageLayer {
       x: this.cameraX,
       y: this.cameraY,
       scale: this.cameraScale,
+      rollDeg: this.cameraRollDeg,
       transitioning,
+      rollTransitioning: Boolean(this.activeRollTween?.isActive),
       progress,
       filter: this.activeFilter
         ? {
@@ -404,6 +450,7 @@ export class CameraController implements StageLayer {
 
   update(dtSec: number): void {
     this.activeMoveTween?.step(dtSec)
+    this.activeRollTween?.step(dtSec)
     this.activeBlurTween?.step(dtSec)
 
     const tween = this.activeShakeTween
@@ -447,20 +494,27 @@ export class CameraController implements StageLayer {
     const sx = this.shakeState.offsetX
     const sy = this.shakeState.offsetY
     const isIdentityCamera =
-      this.cameraX === 0 && this.cameraY === 0 && this.cameraScale === 1
+      this.cameraX === 0 &&
+      this.cameraY === 0 &&
+      this.cameraScale === 1 &&
+      this.cameraRollDeg === 0
     if (isIdentityCamera) {
       for (const target of this.targets) {
         target.pivot.set(0, 0)
         target.scale.set(1, 1)
+        target.rotation = 0
         target.position.set(sx, sy)
       }
       return
     }
     const cx = this.logicalWidth / 2
     const cy = this.logicalHeight / 2
+    // FGO Unity Z-rotation is CCW-positive; invert sign for PixiJS Y-down screen space.
+    const rad = (-this.cameraRollDeg * Math.PI) / 180
     for (const target of this.targets) {
       target.pivot.set(cx, cy)
       target.scale.set(this.cameraScale, this.cameraScale)
+      target.rotation = rad
       // FGO Unity coords: +X right, +Y up (invert Y for PixiJS screen space).
       target.position.set(cx + this.cameraX + sx, cy - this.cameraY + sy)
     }
@@ -471,9 +525,14 @@ export class CameraController implements StageLayer {
       this.activeMoveTween.cancel()
       this.activeMoveTween = null
     }
+    if (this.activeRollTween) {
+      this.activeRollTween.cancel()
+      this.activeRollTween = null
+    }
     this.cameraX = 0
     this.cameraY = 0
     this.cameraScale = 1
+    this.cameraRollDeg = 0
     this.setFilter(null)
     if (this.activeBlurTween) {
       this.activeBlurTween.cancel()

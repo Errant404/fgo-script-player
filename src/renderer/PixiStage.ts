@@ -24,6 +24,7 @@ import type {
   StageBackgroundOptions,
   StageBlurOptions,
   StageCameraMoveOptions,
+  StageCameraRollOptions,
   StageCharacterChangeOptions,
   StageCharacterCutinOptions,
   StageCharacterCutoutOptions,
@@ -550,6 +551,10 @@ export class PixiStage implements StageController {
 
   moveCamera(options: StageCameraMoveOptions): WaitHandle {
     return this.camera.moveCamera(options)
+  }
+
+  rollCamera(options: StageCameraRollOptions): WaitHandle {
+    return this.camera.rollCamera(options)
   }
 
   getCameraState(): CameraState {

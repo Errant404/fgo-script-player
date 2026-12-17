@@ -171,7 +171,9 @@ export interface CameraState {
   x: number
   y: number
   scale: number
+  rollDeg?: number
   transitioning: boolean
+  rollTransitioning?: boolean
   progress: number
   filter?: CameraFilterSpec | null
 }
@@ -368,6 +370,15 @@ export interface StageCameraMoveOptions {
   x: number
   y: number
   scale?: number
+  durationSec: number
+  easing?: string
+  instant?: boolean
+}
+
+export interface StageCameraRollOptions {
+  angleDeg: number
+  x?: number
+  y?: number
   durationSec: number
   instant?: boolean
 }
@@ -612,6 +623,7 @@ export interface StageController {
   stopShake?(): void
   getShakeState?(): ShakeState
   moveCamera?(options: StageCameraMoveOptions): WaitHandle
+  rollCamera?(options: StageCameraRollOptions): WaitHandle
   getCameraState?(): CameraState
   setCameraFilter?(filter: CameraFilterSpec | null): void
   setBlur?(options: StageBlurOptions): WaitHandle
