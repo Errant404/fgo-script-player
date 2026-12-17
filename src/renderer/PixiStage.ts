@@ -431,7 +431,7 @@ export class PixiStage implements StageController {
   }
 
   private layoutCharacterSprite(entry: CharacterSpriteEntry): void {
-    const { sprite, x, y, scale, depth } = entry
+    const { sprite, x, y, scale } = entry
     sprite.anchor.set(0.5, 0)
     // Normalize 2048x2048 HD figures into 1024-wide logical coordinates.
     const texW = sprite.texture.width || STAGE_WIDTH_STANDARD
@@ -440,7 +440,15 @@ export class PixiStage implements StageController {
     // FGO Unity coords: origin at stage horizontal center, +X right, +Y up.
     sprite.x = this._logicalWidth / 2 + x
     sprite.y = -y
-    sprite.zIndex = depth
+    this.applyCharaTalkToEntry(entry)
+  }
+
+  setCharacterDepth(slot: string, depth: number): void {
+    const entry = this.characterSprites.get(slot)
+    if (!entry) return
+    entry.depth = depth
+    this.characterLayer.sortableChildren = true
+    this.applyCharaTalkToEntry(entry)
   }
 
   /**
@@ -764,6 +772,8 @@ export class PixiStage implements StageController {
         charaGraphId: entry.charaGraphId,
         x: entry.x,
         y: entry.y,
+        depth: entry.depth,
+        zIndex: entry.sprite.zIndex,
         alpha: entry.sprite.alpha,
         visible: entry.sprite.visible,
         transitioning,

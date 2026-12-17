@@ -285,6 +285,8 @@ export interface StageCharacterSpriteState {
   charaGraphId: string
   x: number
   y: number
+  depth: number
+  zIndex: number
   alpha: number
   visible: boolean
   transitioning: boolean
@@ -306,6 +308,7 @@ export interface StageController {
   stopFlash?(): void
   getFlashState?(): FlashState
   setCharacterFace?(slot: string, face: number): void
+  setCharacterDepth?(slot: string, depth: number): void
   fadeInCharacter?(options: StageCharacterFadeInOptions): WaitHandle
   fadeOutCharacter?(options: StageCharacterFadeOutOptions): WaitHandle
   moveCharacter?(options: StageCharacterMoveOptions): WaitHandle
