@@ -16,6 +16,7 @@ import {
   CHARA_FIGURE_DEFAULT_SIZE,
   EQUIP_DEFAULT_TOP,
   EQUIP_DISPLAY_WIDTH,
+  IMAGE_FULLSCREEN_LOGICAL_SIZE,
   SCENE_SET_CENTER_Y,
   SCENE_TEXTURE_HEIGHT,
   SCENE_VERTICAL_BLEED_OFFSET,
@@ -82,6 +83,85 @@ interface SubCameraDisplayNode {
   colorFilterName: string;
   colorFilter: Filter | null;
   blurFilter: BlurFilter;
+}
+
+export interface CharaFaceSliceRect {
+  sx: number;
+  sy: number;
+  sw: number;
+  sh: number;
+}
+
+export function usesCharaBottomFaceStrip(
+  faceW: number,
+  faceH: number,
+  figureHeight: number
+): boolean {
+  return (
+    faceW === CHARA_FACE_DEFAULT_SIZE &&
+    faceH === CHARA_FACE_DEFAULT_SIZE &&
+    figureHeight === CHARA_FIGURE_DEFAULT_SIZE
+  );
+}
+
+export function computeCharaBodyClipHeight(
+  faceW: number,
+  faceH: number,
+  figureHeight: number
+): number {
+  return usesCharaBottomFaceStrip(faceW, faceH, figureHeight)
+    ? CHARA_FIGURE_DEFAULT_SIZE - CHARA_FACE_DEFAULT_SIZE
+    : figureHeight;
+}
+
+export function computeImageSpriteScale(
+  texWidth: number,
+  texHeight: number,
+  imageName: string | undefined,
+  fullScreen: boolean
+): { scaleX: number; scaleY: number } {
+  const safeW = Math.max(1, texWidth);
+  const safeH = Math.max(1, texHeight);
+  const override =
+    fullScreen && imageName ? IMAGE_FULLSCREEN_LOGICAL_SIZE[imageName.toLowerCase()] : undefined;
+  if (override) {
+    return {
+      scaleX: override.width / safeW,
+      scaleY: override.height / safeH,
+    };
+  }
+  // FGO Unity UIImageM displays non-strip Image/ textures on a 1024x1024 logical quad
+  // even when HD assets are packed into 2048x2048 atlases (e.g. cut646_frame, cut431_mono).
+  const maxDim = Math.max(safeW, safeH);
+  const baseScale =
+    maxDim > CHARA_FIGURE_DEFAULT_SIZE ? CHARA_FIGURE_DEFAULT_SIZE / maxDim : 1;
+  return { scaleX: baseScale, scaleY: baseScale };
+}
+
+export function computeCharaFaceFrame(
+  faceNum: number,
+  faceW: number,
+  faceH: number,
+  figureHeight: number,
+  texScale: number
+): CharaFaceSliceRect {
+  const faceIdx = faceNum - 1;
+  const perRow = Math.max(1, Math.floor(CHARA_FACE_PAGE_SIZE / faceW));
+  const rowsPerPage = Math.max(1, Math.floor(CHARA_FACE_PAGE_SIZE / faceH));
+  const col = faceIdx % perRow;
+  const row = Math.floor(faceIdx / perRow);
+  const page = Math.floor(row / rowsPerPage);
+  const rowInPage = row % rowsPerPage;
+  const srcX = col * faceW;
+  const srcY = usesCharaBottomFaceStrip(faceW, faceH, figureHeight)
+    ? CHARA_FIGURE_DEFAULT_SIZE - CHARA_FACE_DEFAULT_SIZE + CHARA_FACE_DEFAULT_SIZE * row
+    : figureHeight + CHARA_FACE_PAGE_SIZE * page + rowInPage * faceH;
+  return {
+    sx: Math.round(srcX / texScale),
+    sy: Math.round(srcY / texScale),
+    sw: Math.round(faceW / texScale),
+    sh: Math.round(faceH / texScale),
+  };
 }
 
 function drawWipeShape(
@@ -165,6 +245,54 @@ function drawWipeShape(
     if (lidH > 0.5) {
       g.rect(0, 0, width, lidH).fill(fillColor);
       g.rect(0, height - lidH, width, lidH).fill(fillColor);
+    }
+    return;
+  }
+
+  // Organic / atmospheric vignette wipes (moya, moza, noiseUzumaki, sazanami, noise, vignette)
+  // Render a centered symmetrical feathered iris/vignette rather than falling through to a left-half wall.
+  if (
+    s.includes('moya') ||
+    s.includes('moza') ||
+    s.includes('noise') ||
+    s.includes('sazanami') ||
+    s.includes('vignette') ||
+    s.includes('uzumaki')
+  ) {
+    const maxR = Math.hypot(width / 2, height / 2) * 1.05;
+    const cx = width / 2;
+    const cy = height / 2;
+    if (mode === 'reveal' || mode === 'hide') {
+      const r = mode === 'reveal' ? maxR * p : maxR * (1 - p);
+      if (r > 0.5) {
+        g.circle(cx, cy, r).fill(fillColor);
+      }
+      return;
+    }
+    const closedFrac = mode === 'cover' ? p : 1 - p;
+    if (closedFrac >= 0.995) {
+      g.rect(0, 0, width, height).fill(fillColor);
+      return;
+    }
+    if (closedFrac <= 0.005) return;
+    const openR = maxR * Math.pow(1 - closedFrac, 0.65);
+    const outerR = maxR + 8;
+    const strokeW = Math.max(0, outerR - openR);
+    if (strokeW > 0.5) {
+      g.circle(cx, cy, openR + strokeW / 2).stroke({ width: strokeW, color: fillColor });
+    }
+    const featherPx = Math.min(openR * 0.4, 96 * Math.max(0.5, Math.min(2, feather || 1)));
+    if (featherPx > 2) {
+      const steps = 8;
+      const bandW = featherPx / steps;
+      for (let i = 0; i < steps; i++) {
+        const rInner = openR - featherPx + i * bandW;
+        const rMid = rInner + bandW / 2;
+        if (rMid <= 0.5) continue;
+        const t = (i + 0.5) / steps;
+        const alpha = t * t * (3 - 2 * t);
+        g.circle(cx, cy, rMid).stroke({ width: bandW + 0.75, color: fillColor, alpha });
+      }
     }
     return;
   }
@@ -278,7 +406,7 @@ export class PixiStageRenderer {
   private flashOverlay = new Sprite(Texture.WHITE);
 
   // Camera filters
-  private mainBlurFilter: BlurFilter = createManagedBlurFilter();
+  private mainBlurFilter: BlurFilter = createManagedBlurFilter(true);
   private mainCameraFilterName = 'normal';
   private mainCameraNamedFilter: Filter | null = null;
   private aberrationFilter: Filter | null = null;
@@ -317,10 +445,10 @@ export class PixiStageRenderer {
       this.pictureFrameSprite,
       this.sepiaOverlay,
       this.tintOverlay,
-      this.flashOverlay,
       this.fadeOverlay,
       this.wipeOverlay,
-      this.maskOverlay
+      this.maskOverlay,
+      this.flashOverlay
     );
   }
 
@@ -357,6 +485,10 @@ export class PixiStageRenderer {
 
   setRegion(region: Region): void {
     this.region = region;
+  }
+
+  clearFailedTextures(): void {
+    this.textureStore.clearFailed();
   }
 
   private ensureSize(fullScreen: boolean): void {
@@ -417,16 +549,45 @@ export class PixiStageRenderer {
     for (const slot of Object.values(frame.slots)) {
       let effective = slot;
       if (slot.layerParent && frame.slots[slot.layerParent]) {
-        const parent = frame.slots[slot.layerParent];
-        effective = {
-          ...slot,
-          x: parent.x + slot.x,
-          y: parent.y + slot.y,
-          alpha: slot.alpha * parent.alpha,
-          depth: parent.depth + SLOT_CHILD_DEPTH_OFFSET,
-        };
+        const chain: AnimatedSlotFrame[] = [];
+        const visited = new Set<string>([slot.code]);
+        let parentCode: string | undefined = slot.layerParent;
+        while (parentCode && !visited.has(parentCode) && frame.slots[parentCode]) {
+          visited.add(parentCode);
+          const p: AnimatedSlotFrame = frame.slots[parentCode];
+          chain.push(p);
+          parentCode = p.layerParent;
+        }
+        if (chain.length > 0) {
+          let accX = slot.x;
+          let accY = slot.y;
+          let accAlpha = slot.alpha;
+          let inheritedSubCamera = slot.subCameraLayer;
+          let inheritedOverlay = slot.isOverlay;
+          for (const ancestor of chain) {
+            accX += ancestor.x;
+            accY += ancestor.y;
+            accAlpha *= ancestor.alpha;
+            if (!inheritedSubCamera && ancestor.subCameraLayer) {
+              inheritedSubCamera = ancestor.subCameraLayer;
+            }
+            if (!inheritedOverlay && ancestor.isOverlay) {
+              inheritedOverlay = ancestor.isOverlay;
+            }
+          }
+          const rootAncestor = chain[chain.length - 1];
+          effective = {
+            ...slot,
+            x: accX,
+            y: accY,
+            alpha: accAlpha,
+            depth: rootAncestor.depth + SLOT_CHILD_DEPTH_OFFSET * chain.length,
+            subCameraLayer: inheritedSubCamera,
+            isOverlay: inheritedOverlay,
+          };
+        }
       }
-      if (effective.subCameraLayer) {
+      if (effective.subCameraLayer && frame.subCameras[effective.subCameraLayer]) {
         const list = subSlotGroups.get(effective.subCameraLayer) ?? [];
         list.push(effective);
         subSlotGroups.set(effective.subCameraLayer, list);
@@ -605,7 +766,7 @@ export class PixiStageRenderer {
     const prevGroup = new Container();
     const prevBodySprite = new Sprite();
     const prevAssetFaceSprite = new Sprite();
-    const prevGroupAlphaFilter = new AlphaFilter({ alpha: 1 });
+    const prevGroupAlphaFilter = new AlphaFilter({ alpha: 1, resolution: 'inherit' });
     prevGroup.addChild(prevBodySprite, prevAssetFaceSprite);
     prevGroup.filters = [prevGroupAlphaFilter];
     prevGroup.visible = false;
@@ -614,7 +775,7 @@ export class PixiStageRenderer {
     const bodySprite = new Sprite();
     const prevFaceSprite = new Sprite();
     const faceSprite = new Sprite();
-    const currGroupAlphaFilter = new AlphaFilter({ alpha: 1 });
+    const currGroupAlphaFilter = new AlphaFilter({ alpha: 1, resolution: 'inherit' });
     currGroup.addChild(bodySprite, prevFaceSprite, faceSprite);
 
     const cutinMask = new Graphics();
@@ -634,7 +795,7 @@ export class PixiStageRenderer {
       cutinMask,
       filterKey: '',
       cachedFilters: [],
-      groupAlphaFilter: new AlphaFilter({ alpha: 1 }),
+      groupAlphaFilter: new AlphaFilter({ alpha: 1, resolution: 'inherit' }),
       groupAlphaActive: false,
     };
   }
@@ -757,7 +918,6 @@ export class PixiStageRenderer {
       // (stageW / 2 + slot.x, STAGE_CENTER_Y - slot.y) while the 626px-tall
       // background sprite is offset by SCENE_SET_CENTER_Y (-200) inside the slot,
       // so charaScale scales both the sprite and the -200 offset together.
-      zIndex = Math.max(1, zIndex);
       const coverScale = Math.max(stageW / tex.width, SCENE_TEXTURE_HEIGHT / tex.height);
       node.bodySprite.texture = tex;
       node.bodySprite.anchor.set(0.5, 0.5);
@@ -801,12 +961,22 @@ export class PixiStageRenderer {
         const stripTop =
           originOffsetY + SCENE_VERTICAL_BLEED_OFFSET - (slot.y - SCENE_SET_CENTER_Y);
         node.bodySprite.anchor.set(0, 0);
+        node.bodySprite.position.set(0, 0);
+        node.bodySprite.scale.set(1, 1);
         node.container.pivot.set(0, 0);
         node.container.position.set(stripLeft, stripTop);
         node.container.scale.set(slot.scale * flipXSign, slot.scale * cosX * flipYSign);
         node.container.rotation = rotZRad;
       } else {
+        const { scaleX: imgScaleX, scaleY: imgScaleY } = computeImageSpriteScale(
+          tex.width,
+          tex.height,
+          slot.imageName,
+          frame.fullScreen
+        );
         node.bodySprite.anchor.set(0.5, 0.5);
+        node.bodySprite.position.set(0, 0);
+        node.bodySprite.scale.set(imgScaleX, imgScaleY);
         node.container.pivot.set(0, 0);
         node.container.position.set(
           originOffsetX + stageW / 2 + slot.x,
@@ -814,6 +984,8 @@ export class PixiStageRenderer {
         );
         node.container.scale.set(slot.scale * flipXSign, slot.scale * cosX * flipYSign);
         node.container.rotation = rotZRad;
+        maskBoundsW = tex.width * imgScaleX;
+        maskBoundsH = tex.height * imgScaleY;
       }
     } else {
       // Standard CharaFigure (body + face compositing, Pivot.Top except X-axis flip)
@@ -842,42 +1014,12 @@ export class PixiStageRenderer {
         svtScript?.extendData?.faceSize ??
         CHARA_FACE_DEFAULT_SIZE;
 
-      const bodyClipHeight =
-        faceH === CHARA_FACE_DEFAULT_SIZE && figureHeight === CHARA_FIGURE_DEFAULT_SIZE
-          ? CHARA_FIGURE_DEFAULT_SIZE - CHARA_FACE_DEFAULT_SIZE
-          : figureHeight;
+      const bodyClipHeight = computeCharaBodyClipHeight(faceW, faceH, figureHeight);
 
       // Scale factor if merged sheet width differs from base figureWidth
       const texScale = figureWidth / Math.max(1, tex.source.width);
       const srcBodyW = Math.round(figureWidth / texScale);
       const srcBodyH = Math.round(bodyClipHeight / texScale);
-
-      // Helper for CharaFigure face tile coordinates on a given merged sheet
-      const computeFaceFrameFor = (
-        faceNum: number,
-        fW: number,
-        fH: number,
-        figH: number,
-        tScale: number
-      ): { sx: number; sy: number; sw: number; sh: number } => {
-        const faceIdx = faceNum - 1;
-        const perRow = Math.max(1, Math.floor(CHARA_FACE_PAGE_SIZE / fW));
-        const col = faceIdx % perRow;
-        const row = Math.floor(faceIdx / perRow);
-        const page = Math.floor(row / perRow);
-        const rowInPage = row % perRow;
-        const srcX = col * fW;
-        const srcY =
-          fH === CHARA_FACE_DEFAULT_SIZE && figH === CHARA_FIGURE_DEFAULT_SIZE
-            ? CHARA_FIGURE_DEFAULT_SIZE - CHARA_FACE_DEFAULT_SIZE + CHARA_FACE_DEFAULT_SIZE * row
-            : figH + CHARA_FACE_PAGE_SIZE * page + rowInPage * fH;
-        return {
-          sx: Math.round(srcX / tScale),
-          sy: Math.round(srcY / tScale),
-          sw: Math.round(fW / tScale),
-          sh: Math.round(fH / tScale),
-        };
-      };
 
       node.bodySprite.texture = this.textureStore.getBodyTexture(
         slot.assetUrl,
@@ -916,18 +1058,12 @@ export class PixiStageRenderer {
             prevSvt?.extendData?.faceSizeRect?.[1] ??
             prevSvt?.extendData?.faceSize ??
             CHARA_FACE_DEFAULT_SIZE;
-          const prevBodyClipH =
-            prevFaceH === CHARA_FACE_DEFAULT_SIZE && prevFigH === CHARA_FIGURE_DEFAULT_SIZE
-              ? CHARA_FIGURE_DEFAULT_SIZE - CHARA_FACE_DEFAULT_SIZE
-              : prevFigH;
+          const prevBodyClipH = computeCharaBodyClipHeight(prevFaceW, prevFaceH, prevFigH);
           const pTexScale = prevFigW / Math.max(1, prevTex.source.width);
 
           node.prevGroup.visible = true;
-          node.prevGroup.pivot.set(prevFigW / 2, 0);
-          node.prevGroup.position.set(
-            figureWidth / 2 + (prevOffsetX - offsetX) / Math.max(0.01, svtScale),
-            -(prevOffsetY - offsetY) / Math.max(0.01, svtScale)
-          );
+          node.prevGroup.pivot.set(prevFigW / 2 - prevOffsetX, prevOffsetY);
+          node.prevGroup.position.set(figureWidth / 2 - offsetX, offsetY);
           node.prevGroup.scale.set(prevSvtScale / Math.max(0.01, svtScale));
           // Hold outgoing opaque through the first half so overlapping body pixels stay solid
           // (no mid-fade background ghosting), then fade outgoing silhouette smoothly 1 -> 0.
@@ -947,14 +1083,14 @@ export class PixiStageRenderer {
           node.prevBodySprite.alpha = 1;
 
           if (prevSvt && slot.prevFace && slot.prevFace > 0) {
-            const pf = computeFaceFrameFor(
+            const pf = computeCharaFaceFrame(
               slot.prevFace,
               prevFaceW,
               prevFaceH,
               prevFigH,
               pTexScale
             );
-            if (pf.sy + pf.sh <= prevTex.source.height) {
+            if (pf.sy >= 0 && pf.sy < prevTex.source.height) {
               node.prevAssetFaceSprite.visible = true;
               node.prevAssetFaceSprite.texture = this.textureStore.getSubTexture(
                 slot.prevAssetUrl,
@@ -976,8 +1112,8 @@ export class PixiStageRenderer {
       }
 
       if (svtScript && slot.prevFaceOnly && slot.prevFaceOnly > 0 && slot.faceFadeProgress < 1) {
-        const pf = computeFaceFrameFor(slot.prevFaceOnly, faceW, faceH, figureHeight, texScale);
-        if (pf.sy + pf.sh <= tex.source.height) {
+        const pf = computeCharaFaceFrame(slot.prevFaceOnly, faceW, faceH, figureHeight, texScale);
+        if (pf.sy >= 0 && pf.sy < tex.source.height) {
           node.prevFaceSprite.visible = true;
           node.prevFaceSprite.texture = this.textureStore.getSubTexture(
             slot.assetUrl,
@@ -994,8 +1130,8 @@ export class PixiStageRenderer {
       }
 
       if (svtScript && slot.face > 0) {
-        const cf = computeFaceFrameFor(slot.face, faceW, faceH, figureHeight, texScale);
-        if (cf.sy + cf.sh <= tex.source.height) {
+        const cf = computeCharaFaceFrame(slot.face, faceW, faceH, figureHeight, texScale);
+        if (cf.sy >= 0 && cf.sy < tex.source.height) {
           node.faceSprite.visible = true;
           node.faceSprite.texture = this.textureStore.getSubTexture(
             slot.assetUrl,
@@ -1016,9 +1152,10 @@ export class PixiStageRenderer {
       const isZRotated = Math.abs(slot.rotation) > 0.01;
       // FGO Unity's ScriptCharaData root transform (target of charaScale & charaRoll) sits at
       // stage-top + (slot.x, slot.y), while UIStandFigureR sits inside it at (offsetX, offsetY).
-      // Only charaRollAxis Z rotates around figure center (figureHeight / 2).
+      // Only charaRollAxis Z rotates around figure center (figureHeight / 2); vertical flip and
+      // charaRollAxis X pivot around the stage vertical center in local texture coordinates.
       const pivotY = useCenterYPivot
-        ? STAGE_CENTER_Y
+        ? offsetY + (STAGE_CENTER_Y + slot.y) / Math.max(0.01, totalScale)
         : isZRotated && slot.rotationPivot === 'center'
           ? figureHeight / 2
           : offsetY;
@@ -1026,7 +1163,7 @@ export class PixiStageRenderer {
       node.container.pivot.set(figureWidth / 2 - offsetX, pivotY);
       node.container.position.set(
         originOffsetX + stageW / 2 + slot.x,
-        originOffsetY - offsetY - slot.y + pivotY
+        originOffsetY - slot.y + totalScale * (pivotY - offsetY)
       );
       node.container.scale.set(totalScale * flipXSign, totalScale * cosX * flipYSign);
       node.container.rotation = rotZRad;
@@ -1171,7 +1308,7 @@ export class PixiStageRenderer {
       maskFilterHandle: null,
       colorFilterName: 'normal',
       colorFilter: null,
-      blurFilter: createManagedBlurFilter(),
+      blurFilter: createManagedBlurFilter(false),
     };
   }
 
@@ -1269,7 +1406,8 @@ export class PixiStageRenderer {
           node.maskFilterHandle = createSubCameraMaskEdgeFilter(
             maskTex,
             sub.edgeWidth,
-            sub.edgeColor
+            sub.edgeColor,
+            node.outputSprite
           );
         }
         node.maskFilterHandle.update(
