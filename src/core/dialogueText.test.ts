@@ -475,3 +475,70 @@ describe('[f] inline dialogue font-size tag', () => {
     audio.dispose()
   })
 })
+
+
+describe('[font] inline dialogue font-size tag', () => {
+  it('parses all 4 JP-corpus [font] forms (large, x-large, small, x-small center) plus resets without leaking tags', () => {
+    const largeTokens = parseDialogueTokens('[font large]運命と受け入れていただきたい！')
+    expect(largeTokens.every((t) => t.kind === 'char' && t.fontSize === 'large')).toBe(true)
+    expect(largeTokens.map((t) => (t.kind === 'char' ? t.text : '')).join('')).toBe(
+      '運命と受け入れていただきたい！',
+    )
+
+    const xLargeRuby = parseDialogueTokens('[font x-large][line 3][#私:ローマ]である。')
+    expect(xLargeRuby.filter((t) => t.kind === 'ruby')).toEqual([
+      expect.objectContaining({ base: '私', ruby: 'ローマ', fontSize: 'x-large' }),
+    ])
+
+    const smallTokens = parseDialogueTokens('[font small]……………………はい。')
+    expect(smallTokens.every((t) => t.kind === 'char' && t.fontSize === 'small')).toBe(true)
+
+    const xSmallCenter = parseDialogueTokens(
+      '本物の……[font x-small center][#遺分體:エレメンツ][font -]……と',
+    )
+    const ruby = xSmallCenter.find((t) => t.kind === 'ruby')
+    expect(ruby).toMatchObject({
+      base: '遺分體',
+      ruby: 'エレメンツ',
+      fontSize: 'x-small',
+      verticalAlign: 'middle',
+    })
+    const tailChar = xSmallCenter[xSmallCenter.length - 1]
+    expect(tailChar).toMatchObject({ kind: 'char', text: 'と', fontSize: 'normal' })
+    expect(tailChar.kind === 'char' && tailChar.verticalAlign).toBeUndefined()
+
+    // Bare [font] reset restores normal
+    const bareReset = parseDialogueTokens('[font large]大[font]普')
+    expect(bareReset[0]).toMatchObject({ kind: 'char', text: '大', fontSize: 'large' })
+    expect(bareReset[1]).toMatchObject({ kind: 'char', text: '普', fontSize: 'normal' })
+  })
+
+  it('produces zero gaps in ScriptRuntime and rolls back cleanly', async () => {
+    const loader = new AssetLoader()
+    const audio = new AudioEngine(loader, 'JP')
+    const runtime = new ScriptRuntime(audio, loader)
+
+    const raw = [
+      '＠ロムルス',
+      '[font x-large][line 3][#私:ローマ]である。[k]',
+      '＠マシュ',
+      '[font small]……………………はい。[k]',
+    ].join('\n')
+
+    runtime.loadParsedScript(parseScript(raw, 'JP', '0100080310'))
+    await runtime.nextStep()
+    expect(runtime.getState().dialogue.rawText).toBe('[font x-large][line 3][#私:ローマ]である。')
+    expect(runtime.getState().gaps).toHaveLength(0)
+
+    await runtime.nextStep()
+    expect(runtime.getState().dialogue.rawText).toBe('[font small]……………………はい。')
+    expect(runtime.getState().gaps).toHaveLength(0)
+
+    await runtime.prevStep()
+    expect(runtime.getState().step).toBe(1)
+    expect(runtime.getState().dialogue.rawText).toBe('[font x-large][line 3][#私:ローマ]である。')
+    expect(runtime.getState().gaps).toHaveLength(0)
+
+    audio.stopAll()
+  })
+})

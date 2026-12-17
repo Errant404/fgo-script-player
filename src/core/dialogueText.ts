@@ -193,7 +193,7 @@ export function parseLineCount(rawArg: string | undefined): number {
 }
 
 /**
- * Parses `[fontSize <size> [align]]` (and `[f <size> [align]]`) inline dialogue tags.
+ * Parses `[fontSize <size> [align]]`, `[font <size> [align]]`, and `[f <size> [align]]` inline dialogue tags.
  *
  * ## JP Corpus Specification (8,897 JP scripts scanned)
  * - **Coverage**: 119 / 8,897 JP scripts (1.3%), 199 total occurrences
@@ -225,6 +225,18 @@ export function parseLineCount(rawArg: string | undefined): number {
  *     `[f x-small center]` (1, `JP/0300130010:L680`).
  *   - 0-arg reset: bare `[f]` (2, `JP/9125020110:L959`, `JP/9407270110:L2353`) —
  *     resets font size & vertical alignment back to `normal`, identical to `[f -]`.
+ *
+ * ## JP Corpus Specification — `[font]` (8,897 JP scripts scanned)
+ * - **Coverage**: 79 / 8,897 JP scripts, 134 total occurrences (100% inline inside
+ *   dialogue lines, 0 standalone; 100% lowercase `font`) across 4 eras
+ *   (`01*` x4, `02*` x6, `91*` x16, `94*` x53).
+ * - **Forms (all 4 corpus-observed forms)**:
+ *   - `[font large]` (114 hits, e.g. `JP/0100080310:L488`, `JP/0200011720:L270`)
+ *   - `[font x-large]` (10 hits, e.g. `JP/0100080310:L577`, `JP/9400910610:L24`)
+ *   - `[font small]` (9 hits, e.g. `JP/0100080510:L904`)
+ *   - `[font x-small center]` (1 hit, `JP/9415811010:L528` — 2-arg vertical alignment `middle`)
+ * - Reuses the W3C CSS Fonts Level 4 §3.5 scale ratios (`0.75em`/`0.89em`/`1em`/`1.2em`/`1.5em`)
+ *   and supports `[font -]` / `[font medium]` / bare `[font]` resets identically to `[f]`/`[fontSize]`.
  *
  * ## Classic Real JP Script Examples
  * - `JP/0100060420:L146` — `[f small]  [f -]` (Part 1 Camelot, first `[f]` in FGO)
@@ -291,7 +303,7 @@ export function parseFontSizeDirective(args: string[]): ParsedFontSizeDirective 
  * e.g. `JP/0400020660:L50` `[8F8CD8][line 3][#自分は]、[#何者か]。[-]`),
  * `[RRGGBB]...[-]`, `[line N]`, `[%1]`, `[&male:female]`,
  * `[fontSize x-small|small|medium|large|x-large|- [bottom|center]]`,
- * `[f ...]`, and `[s N]` / `[speed N]`.
+ * `[font ...]`, `[f ...]`, and `[s N]` / `[speed N]`.
  *
  * Unknown bracketed command tags (such as unimplemented inline commands)
  * are omitted from the visible display output.
@@ -440,7 +452,7 @@ export function parseDialogueTokens(
       continue
     }
 
-    if (cmd === 'f' || cmd === 'fontSize') {
+    if (cmd === 'f' || cmd === 'font' || cmd === 'fontSize') {
       const parsed = parseFontSizeDirective(parts.slice(1))
       fontSize = parsed.fontSize
       verticalAlign = parsed.verticalAlign
