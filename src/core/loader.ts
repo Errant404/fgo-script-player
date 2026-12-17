@@ -111,6 +111,22 @@ export class AssetLoader implements AssetLoaderController {
     return getImageUrl(region, imageName)
   }
 
+  /**
+   * Fallback `Back/` CDN URL for `[imageSet]` assets referencing stage backgrounds
+   * (e.g. `back10000` or numeric `38000` -> `Back/back38000.png`).
+   */
+  getImageFallbackUrl(region: Region, imageName: string): string | null {
+    const trimmed = imageName.trim()
+    if (!trimmed) return null
+    if (/^back/i.test(trimmed)) {
+      return `${ATLAS_STATIC_BASE}/${region}/Back/${encodeURIComponent(trimmed)}.png`
+    }
+    if (/^\d+$/.test(trimmed)) {
+      return `${ATLAS_STATIC_BASE}/${region}/Back/back${encodeURIComponent(trimmed)}.png`
+    }
+    return null
+  }
+
   getCharaFigureUrl(region: Region, charaGraphId: string): string {
     return `${ATLAS_STATIC_BASE}/${region}/CharaFigure/${charaGraphId}/${charaGraphId}.png`
   }

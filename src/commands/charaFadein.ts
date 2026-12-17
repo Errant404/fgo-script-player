@@ -125,51 +125,86 @@ export const charaFadeinCommand = registerCommand({
 
     const parsed = parseCharaFadeinArgs(args, slotState)
 
-    // Preload merged body+face sheet (falling back to single-figure PNG) and
-    // svtScript face coordinates in parallel before mutating stage state.
+    // Preload texture (and svtScript face coordinates for CharaFigure slots)
+    // before mutating stage state so frame 0 renders without flicker or pop-in.
     let texture: import('pixi.js').Texture | null = null
     let svtScript: import('../core/types.ts').SvtScriptMeta | null = null
     if (ctx.stage?.fadeInCharacter) {
-      const mergedUrl = ctx.loader.getCharaFigureMergedUrl
-        ? ctx.loader.getCharaFigureMergedUrl(ctx.region, slotState.charaGraphId)
-        : `https://static.atlasacademy.io/${ctx.region}/CharaFigure/${slotState.charaGraphId}/${slotState.charaGraphId}_merged.png`
-      const fallbackUrl = ctx.loader.getCharaFigureUrl
-        ? ctx.loader.getCharaFigureUrl(ctx.region, slotState.charaGraphId)
-        : `https://static.atlasacademy.io/${ctx.region}/CharaFigure/${slotState.charaGraphId}/${slotState.charaGraphId}.png`
-
-      const loadFigure = async () => {
-        try {
-          return await ctx.loader.loadTexture(mergedUrl, ctx.signal)
-        } catch (mergedErr) {
-          if (ctx.signal.aborted) throw mergedErr
-          return await ctx.loader.loadTexture(fallbackUrl, ctx.signal)
-        }
-      }
-
-      const loadMeta = async () =>
-        ctx.loader.loadSvtScript
-          ? await ctx.loader.loadSvtScript(
-              ctx.region,
-              slotState.charaGraphId,
-              ctx.signal,
-            )
+      if (slotState.isImage) {
+        const imageUrl = ctx.loader.getImageUrl
+          ? ctx.loader.getImageUrl(ctx.region, slotState.charaGraphId)
+          : `https://static.atlasacademy.io/${ctx.region}/Image/${encodeURIComponent(slotState.charaGraphId)}/${encodeURIComponent(slotState.charaGraphId)}.png`
+        const fallbackUrl = ctx.loader.getImageFallbackUrl
+          ? ctx.loader.getImageFallbackUrl(ctx.region, slotState.charaGraphId)
           : null
 
-      try {
-        const [loadedTex, loadedMeta] = await Promise.all([
-          loadFigure(),
-          loadMeta(),
-        ])
-        texture = loadedTex
-        svtScript = loadedMeta
-      } catch (err) {
-        if (ctx.signal.aborted) return
-        ctx.recordGap(
-          line,
-          'charaFadein',
-          raw,
-          `Failed to load CharaFigure texture ${slotState.charaGraphId}: ${err instanceof Error ? err.message : String(err)}`,
-        )
+        try {
+          texture = await ctx.loader.loadTexture(imageUrl, ctx.signal)
+        } catch (imgErr) {
+          if (ctx.signal.aborted) return
+          if (fallbackUrl) {
+            try {
+              texture = await ctx.loader.loadTexture(fallbackUrl, ctx.signal)
+            } catch (fbErr) {
+              if (ctx.signal.aborted) return
+              ctx.recordGap(
+                line,
+                'charaFadein',
+                raw,
+                `Failed to load image texture ${slotState.charaGraphId}: ${fbErr instanceof Error ? fbErr.message : String(fbErr)}`,
+              )
+            }
+          } else {
+            ctx.recordGap(
+              line,
+              'charaFadein',
+              raw,
+              `Failed to load image texture ${slotState.charaGraphId}: ${imgErr instanceof Error ? imgErr.message : String(imgErr)}`,
+            )
+          }
+        }
+      } else {
+        const mergedUrl = ctx.loader.getCharaFigureMergedUrl
+          ? ctx.loader.getCharaFigureMergedUrl(ctx.region, slotState.charaGraphId)
+          : `https://static.atlasacademy.io/${ctx.region}/CharaFigure/${slotState.charaGraphId}/${slotState.charaGraphId}_merged.png`
+        const fallbackUrl = ctx.loader.getCharaFigureUrl
+          ? ctx.loader.getCharaFigureUrl(ctx.region, slotState.charaGraphId)
+          : `https://static.atlasacademy.io/${ctx.region}/CharaFigure/${slotState.charaGraphId}/${slotState.charaGraphId}.png`
+
+        const loadFigure = async () => {
+          try {
+            return await ctx.loader.loadTexture(mergedUrl, ctx.signal)
+          } catch (mergedErr) {
+            if (ctx.signal.aborted) throw mergedErr
+            return await ctx.loader.loadTexture(fallbackUrl, ctx.signal)
+          }
+        }
+
+        const loadMeta = async () =>
+          ctx.loader.loadSvtScript
+            ? await ctx.loader.loadSvtScript(
+                ctx.region,
+                slotState.charaGraphId,
+                ctx.signal,
+              )
+            : null
+
+        try {
+          const [loadedTex, loadedMeta] = await Promise.all([
+            loadFigure(),
+            loadMeta(),
+          ])
+          texture = loadedTex
+          svtScript = loadedMeta
+        } catch (err) {
+          if (ctx.signal.aborted) return
+          ctx.recordGap(
+            line,
+            'charaFadein',
+            raw,
+            `Failed to load CharaFigure texture ${slotState.charaGraphId}: ${err instanceof Error ? err.message : String(err)}`,
+          )
+        }
       }
       if (ctx.signal.aborted) return
     }
@@ -196,6 +231,7 @@ export const charaFadeinCommand = registerCommand({
         face: slotState.face,
         svtScript,
         filter: slotState.filter ?? null,
+        isImage: slotState.isImage ?? false,
       })
       ctx.registerWait('charaFade', handle, slot)
     }

@@ -52,6 +52,8 @@ export interface CharacterSlotState {
   y?: number
   shadow?: boolean
   filter?: CharacterFilterSpec | null
+  /** True when the slot was registered via `[imageSet]` rather than `[charaSet]`. */
+  isImage?: boolean
 }
 
 export interface CharacterTalkState {
@@ -401,6 +403,8 @@ export interface StageCharacterFadeInOptions {
   filter?: CharacterFilterSpec | null
   toAlpha?: number
   preserveMotion?: boolean
+  /** True when the slot is an `[imageSet]` full-image overlay (skip CharaFigure face-sheet cropping). */
+  isImage?: boolean
 }
 
 export interface StageCharacterFadeOutOptions {
@@ -597,6 +601,7 @@ export interface AssetLoaderController {
   getVoiceFallbackUrl?(region: Region, voiceId: string): string | null
   getMarkImageUrl?(region: Region, imageName: string): string
   getImageUrl?(region: Region, imageName: string): string
+  getImageFallbackUrl?(region: Region, imageName: string): string | null
   loadScript(
     region: Region,
     scriptId: string,

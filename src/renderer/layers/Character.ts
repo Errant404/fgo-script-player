@@ -31,6 +31,7 @@ export const CHARA_SHADOW_TINT = 0x000000
 export const CHARA_TALK_DEPTH_BOOST = 1000 // Z-index lift above base depth (0..10) so active speakers render in front
 
 const BASE_STAGE_WIDTH = 1024 // FGO 16:9 logical stage width (1024x576) and standard CharaFigure width
+const BASE_STAGE_HEIGHT = 576 // FGO 16:9 logical stage height (1024x576); centered UIImageM origin is Y = 288
 const BASE_FIGURE_HEIGHT = 1024 // FGO standard CharaFigure canvas height (bodyH = 1024 - faceH = 768 for 256px faces)
 const DEFAULT_FACE_SIZE = 256 // Standard FGO CharaFigure expression grid cell size (256x256, 4 columns per 1024px)
 
@@ -317,6 +318,7 @@ interface CharacterSpriteEntry {
   depth: number
   shadow: boolean
   filter: CharacterFilterSpec | null
+  isImage: boolean
   colorFilter: ColorMatrixFilter | null
   tween: ActiveCharaTween | null
   moveTween: ActiveCharaMoveTween | null
@@ -390,7 +392,29 @@ export class CharacterLayer {
     }
   }
 
+  private resolveSpriteY(
+    entry: CharacterSpriteEntry,
+    y: number,
+    shakeOffsetY = 0,
+  ): number {
+    return (entry.isImage ? BASE_STAGE_HEIGHT / 2 : 0) - y + shakeOffsetY
+  }
+
   private layoutCharacterSprite(entry: CharacterSpriteEntry): void {
+    if (entry.isImage) {
+      const texW = entry.sprite.texture.width || BASE_STAGE_WIDTH
+      const texH = entry.sprite.texture.height || BASE_STAGE_WIDTH
+      const maxDim = Math.max(texW, texH)
+      const baseScale =
+        maxDim > BASE_STAGE_WIDTH ? BASE_STAGE_WIDTH / maxDim : 1
+      entry.sprite.anchor.set(0.5, 0.5)
+      entry.sprite.pivot.set(0, 0)
+      entry.sprite.scale.set(baseScale * entry.scale)
+      entry.sprite.x = this.logicalWidth / 2 + entry.x + entry.shakeOffsetX
+      entry.sprite.y = this.resolveSpriteY(entry, entry.y, entry.shakeOffsetY)
+      this.applyCharaTalkToEntry(entry)
+      return
+    }
     layoutCharaFigureSprite(entry.sprite, {
       stageCenterX: this.logicalWidth / 2,
       x: entry.x,
@@ -421,6 +445,18 @@ export class CharacterLayer {
   }
 
   private composeCharacterTexture(entry: CharacterSpriteEntry): void {
+    if (entry.isImage) {
+      if (entry.renderTexture) {
+        entry.renderTexture.destroy(true)
+        entry.renderTexture = null
+      }
+      if (entry.croppedTexture) {
+        entry.croppedTexture.destroy(false)
+        entry.croppedTexture = null
+      }
+      entry.sprite.texture = entry.sourceTexture
+      return
+    }
     composeCharaFigureTexture(entry, entry.sprite, this.getRenderer())
   }
 
@@ -441,6 +477,7 @@ export class CharacterLayer {
       filter,
       toAlpha = 1,
       preserveMotion = false,
+      isImage = false,
     } = options
     const safeDuration = Math.max(0, Number.isFinite(durationSec) ? durationSec : 0)
     const targetAlpha = Math.max(
@@ -485,6 +522,7 @@ export class CharacterLayer {
       entry.depth = depth
       entry.shadow = resolvedShadow
       entry.filter = resolvedFilter
+      entry.isImage = isImage
     } else {
       const sprite = new Sprite(texture)
       sprite.label = `chara:${slot}`
@@ -506,6 +544,7 @@ export class CharacterLayer {
         depth,
         shadow: resolvedShadow,
         filter: resolvedFilter,
+        isImage,
         colorFilter: null,
         tween: null,
         moveTween: null,
@@ -660,7 +699,7 @@ export class CharacterLayer {
       entry.x = targetX
       entry.y = targetY
       entry.sprite.x = this.logicalWidth / 2 + targetX + entry.shakeOffsetX
-      entry.sprite.y = -targetY + entry.shakeOffsetY
+      entry.sprite.y = this.resolveSpriteY(entry, targetY, entry.shakeOffsetY)
       return {
         promise: Promise.resolve(),
         settleNow: () => {},
@@ -792,7 +831,7 @@ export class CharacterLayer {
     entry.shakeOffsetX = shake.xAmp > 0 ? shake.xAmp * signX : 0
     entry.shakeOffsetY = shake.yAmp > 0 ? shake.yAmp * signY : 0
     entry.sprite.x = this.logicalWidth / 2 + entry.x + entry.shakeOffsetX
-    entry.sprite.y = -entry.y + entry.shakeOffsetY
+    entry.sprite.y = this.resolveSpriteY(entry, entry.y, entry.shakeOffsetY)
   }
 
   private stopEntryShake(entry: CharacterSpriteEntry): void {
@@ -801,7 +840,7 @@ export class CharacterLayer {
     entry.shakeOffsetX = 0
     entry.shakeOffsetY = 0
     entry.sprite.x = this.logicalWidth / 2 + entry.x
-    entry.sprite.y = -entry.y
+    entry.sprite.y = this.resolveSpriteY(entry, entry.y)
     if (shake && !shake.settled) {
       shake.settled = true
       shake.resolve()
@@ -1246,6 +1285,11 @@ export class CharacterLayer {
   }
 
   private applyCharaTalkToEntry(entry: CharacterSpriteEntry): void {
+    if (entry.isImage) {
+      entry.sprite.tint = entry.shadow ? CHARA_SHADOW_TINT : CHARA_TALK_HIGHLIGHT_TINT
+      entry.sprite.zIndex = entry.depth
+      return
+    }
     const visual = this.computeCharaTalkVisual(entry.slot, entry.depth)
     entry.sprite.tint = entry.shadow ? CHARA_SHADOW_TINT : visual.tint
     entry.sprite.zIndex = visual.zIndex
@@ -1285,7 +1329,7 @@ export class CharacterLayer {
         entry.x = moveTween.fromX + (moveTween.toX - moveTween.fromX) * eased
         entry.y = moveTween.fromY + (moveTween.toY - moveTween.fromY) * eased
         entry.sprite.x = this.logicalWidth / 2 + entry.x + entry.shakeOffsetX
-        entry.sprite.y = -entry.y + entry.shakeOffsetY
+        entry.sprite.y = this.resolveSpriteY(entry, entry.y, entry.shakeOffsetY)
         if (rawProgress >= 1) {
           this.finishCharacterMoveTween(entry, moveTween)
         }
@@ -1345,7 +1389,7 @@ export class CharacterLayer {
     entry.x = finalX
     entry.y = finalY
     entry.sprite.x = this.logicalWidth / 2 + finalX + entry.shakeOffsetX
-    entry.sprite.y = -finalY + entry.shakeOffsetY
+    entry.sprite.y = this.resolveSpriteY(entry, finalY, entry.shakeOffsetY)
     entry.moveTween = null
     moveTween.resolve()
   }
