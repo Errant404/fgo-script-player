@@ -18,14 +18,214 @@ import type {
   WaitHandle,
 } from '../../core/types.ts'
 
-export const CHARA_TALK_HIGHLIGHT_TINT = 0xffffff
-export const CHARA_TALK_DIM_TINT = 0x808080
+export const CHARA_TALK_HIGHLIGHT_TINT = 0xffffff // Full brightness (neutral white tint) for active speakers
+export const CHARA_TALK_DIM_TINT = 0x808080 // 50% gray multiply tint for dimmed non-speaking characters
 /** Pure black RGB tint (0, 0, 0) for `[charaShadow <slot> true]` silhouette rendering. */
 export const CHARA_SHADOW_TINT = 0x000000
-export const CHARA_TALK_DEPTH_BOOST = 1000
+export const CHARA_TALK_DEPTH_BOOST = 1000 // Z-index lift above base depth (0..10) so active speakers render in front
 
-const BASE_STAGE_WIDTH = 1024
-const BASE_BODY_HEIGHT = 768
+const BASE_STAGE_WIDTH = 1024 // FGO 16:9 logical stage width (1024x576) and standard CharaFigure width
+const BASE_FIGURE_HEIGHT = 1024 // FGO standard CharaFigure canvas height (bodyH = 1024 - faceH = 768 for 256px faces)
+const DEFAULT_FACE_SIZE = 256 // Standard FGO CharaFigure expression grid cell size (256x256, 4 columns per 1024px)
+
+export interface CharaFigureCompositeState {
+  sourceTexture: Texture
+  svtScript: SvtScriptMeta | null
+  face: number
+  renderTexture: RenderTexture | null
+  croppedTexture: Texture | null
+}
+
+export interface CharaFigureLayoutOptions {
+  stageCenterX: number
+  x: number
+  y: number
+  scale: number
+  svtScript: SvtScriptMeta | null
+  /**
+   * Whether to apply `svtScript.offsetY` upward shift. Defaults to `true` for
+   * full-body `CharacterLayer` sprites; `CommunicationLayer` passes `false`
+   * because communication bust `*_merged.png` textures already have their head
+   * baked near the top of the frame (`faceY ≈ 21..28`).
+   */
+  applyOffsetY?: boolean
+  shakeOffsetX?: number
+  shakeOffsetY?: number
+}
+
+/**
+ * Shared FGO CharaFigure sprite layout used by both `CharacterLayer` and
+ * `CommunicationLayer`. Applies `svtScript.offsetX` (+right), `svtScript.offsetY`
+ * (+up), `svtScript.scale` (`<= 0` -> `1.0`), and 2048x2048 HD normalization while
+ * preserving native 1x scale for 2048x768 wide CharaFigure bodies.
+ */
+export function layoutCharaFigureSprite(
+  sprite: Sprite,
+  options: CharaFigureLayoutOptions,
+): void {
+  const {
+    stageCenterX,
+    x,
+    y,
+    scale,
+    svtScript,
+    applyOffsetY = true,
+    shakeOffsetX = 0,
+    shakeOffsetY = 0,
+  } = options
+  // Use (0, 0) anchor with explicit pivot so svtScript offsetX/offsetY
+  // apply cleanly in texture space without double-offsetting.
+  sprite.anchor.set(0, 0)
+  const texW = sprite.texture.width || BASE_STAGE_WIDTH
+  const texH = sprite.texture.height || BASE_FIGURE_HEIGHT - DEFAULT_FACE_SIZE
+  const offsetX = svtScript?.offsetX ?? 0
+  const offsetY = applyOffsetY ? (svtScript?.offsetY ?? 0) : 0
+  // FGO svtScript offsetX (+right) and offsetY (+up) shift the figure relative to stage origin.
+  sprite.pivot.set(texW / 2 - offsetX, offsetY)
+  // Normalize 2048x2048 HD figures into 1024x1024 logical coordinates while
+  // preserving native 1x scale for 2048x768 wide CharaFigure bodies.
+  const baseScale =
+    texW > BASE_STAGE_WIDTH && texH > BASE_STAGE_WIDTH
+      ? BASE_STAGE_WIDTH / texW
+      : 1
+  // svtScript.scale <= 0 means default 1.0 in FGO mstSvtScript data.
+  const svtScale = svtScript && svtScript.scale > 0 ? svtScript.scale : 1
+  sprite.scale.set(baseScale * scale * svtScale)
+  // FGO Unity coords: origin at stage horizontal center, +X right, +Y up.
+  sprite.x = stageCenterX + x + shakeOffsetX
+  sprite.y = -y + shakeOffsetY
+}
+
+/**
+ * Shared FGO `*_merged.png` body + expression face GPU compositor used by both
+ * `CharacterLayer` and `CommunicationLayer`.
+ *
+ * Crops the top `texW x (1024 - faceH)` body region (e.g. `768` for standard `256px`
+ * faces across both `1024`-wide and `2048`-wide figures) and stamps the 1-indexed
+ * `(faceW x faceH)` grid cell below `y = bodyH` at native `(svtScript.faceX, faceY)`
+ * into a per-slot `RenderTexture`. When `svtScript` or its `faceX`/`faceY` is absent,
+ * face stamping is cleanly skipped while still cropping out the bottom expression strip.
+ */
+export function composeCharaFigureTexture(
+  state: CharaFigureCompositeState,
+  targetSprite: Sprite,
+  renderer: Renderer | null,
+): void {
+  const src = state.sourceTexture
+  const texW = src.width || BASE_STAGE_WIDTH
+  const texH = src.height || BASE_STAGE_WIDTH
+  const { faceW, faceH } = resolveFaceDimensions(state.svtScript)
+  const bodyH = Math.min(Math.max(1, BASE_FIGURE_HEIGHT - faceH), texH)
+  const hasFaceSheet = texH > bodyH
+
+  if (!hasFaceSheet) {
+    if (state.renderTexture) {
+      state.renderTexture.destroy(true)
+      state.renderTexture = null
+    }
+    if (state.croppedTexture) {
+      state.croppedTexture.destroy(false)
+      state.croppedTexture = null
+    }
+    targetSprite.texture = src
+    return
+  }
+
+  if (!renderer) {
+    if (state.renderTexture) {
+      state.renderTexture.destroy(true)
+      state.renderTexture = null
+    }
+    state.croppedTexture?.destroy(false)
+    state.croppedTexture = new Texture({
+      source: src.source,
+      frame: new Rectangle(0, 0, texW, bodyH),
+    })
+    targetSprite.texture = state.croppedTexture
+    return
+  }
+
+  if (state.croppedTexture) {
+    state.croppedTexture.destroy(false)
+    state.croppedTexture = null
+  }
+
+  if (
+    !state.renderTexture ||
+    state.renderTexture.width !== texW ||
+    state.renderTexture.height !== bodyH
+  ) {
+    state.renderTexture?.destroy(true)
+    state.renderTexture = RenderTexture.create({
+      width: texW,
+      height: bodyH,
+      resolution: 1,
+    })
+  }
+
+  const composeRoot = new Container()
+  const bodyTex = new Texture({
+    source: src.source,
+    frame: new Rectangle(0, 0, texW, bodyH),
+  })
+  const bodySprite = new Sprite(bodyTex)
+  composeRoot.addChild(bodySprite)
+
+  let faceTex: Texture | null = null
+  const svt = state.svtScript
+  if (
+    state.face >= 1 &&
+    svt &&
+    typeof svt.faceX === 'number' &&
+    Number.isFinite(svt.faceX) &&
+    typeof svt.faceY === 'number' &&
+    Number.isFinite(svt.faceY)
+  ) {
+    const cols = Math.max(1, Math.floor(BASE_STAGE_WIDTH / faceW))
+    const idx = state.face - 1
+    const sx = (idx % cols) * faceW
+    const sy = bodyH + Math.floor(idx / cols) * faceH
+
+    if (sx + faceW <= texW && sy + faceH <= texH) {
+      faceTex = new Texture({
+        source: src.source,
+        frame: new Rectangle(sx, sy, faceW, faceH),
+      })
+      const faceSprite = new Sprite(faceTex)
+      faceSprite.x = Math.round(svt.faceX)
+      faceSprite.y = Math.round(svt.faceY)
+      composeRoot.addChild(faceSprite)
+    }
+  }
+
+  renderer.render({
+    container: composeRoot,
+    target: state.renderTexture,
+    clear: true,
+  })
+
+  targetSprite.texture = state.renderTexture
+  composeRoot.destroy({ children: true })
+  bodyTex.destroy(false)
+  faceTex?.destroy(false)
+}
+
+function resolveFaceDimensions(svtScript: SvtScriptMeta | null): {
+  faceW: number
+  faceH: number
+} {
+  const fallback =
+    svtScript && svtScript.faceSize > 0 ? svtScript.faceSize : DEFAULT_FACE_SIZE
+  const faceW =
+    svtScript?.faceWidth && svtScript.faceWidth > 0
+      ? svtScript.faceWidth
+      : fallback
+  const faceH =
+    svtScript?.faceHeight && svtScript.faceHeight > 0
+      ? svtScript.faceHeight
+      : fallback
+  return { faceW, faceH }
+}
 
 interface ActiveCharaTween {
   slot: string
@@ -147,20 +347,15 @@ export class CharacterLayer {
   }
 
   private layoutCharacterSprite(entry: CharacterSpriteEntry): void {
-    const { sprite, x, y, scale } = entry
-    sprite.anchor.set(0.5, 0)
-    // Normalize 2048x2048 HD figures into 1024x1024 logical coordinates while
-    // preserving native 1x scale for 2048x768 wide CharaFigure bodies.
-    const texW = sprite.texture.width || BASE_STAGE_WIDTH
-    const texH = sprite.texture.height || BASE_BODY_HEIGHT
-    const baseScale =
-      texW > BASE_STAGE_WIDTH && texH > BASE_STAGE_WIDTH
-        ? BASE_STAGE_WIDTH / texW
-        : 1
-    sprite.scale.set(baseScale * scale)
-    // FGO Unity coords: origin at stage horizontal center, +X right, +Y up.
-    sprite.x = this.logicalWidth / 2 + x + entry.shakeOffsetX
-    sprite.y = -y + entry.shakeOffsetY
+    layoutCharaFigureSprite(entry.sprite, {
+      stageCenterX: this.logicalWidth / 2,
+      x: entry.x,
+      y: entry.y,
+      scale: entry.scale,
+      svtScript: entry.svtScript,
+      shakeOffsetX: entry.shakeOffsetX,
+      shakeOffsetY: entry.shakeOffsetY,
+    })
     this.applyCharaTalkToEntry(entry)
   }
 
@@ -172,105 +367,8 @@ export class CharacterLayer {
     this.applyCharaTalkToEntry(entry)
   }
 
-  /**
-   * Composites the character's base body (top `texW x 768` region of `*_merged.png`,
-   * for both `1024`-wide standard and `2048`-wide figures) with the active expression
-   * face crop (1-indexed `256x256` grid cells in 4 columns below `y = 768`, stamped at
-   * native `svtScript.faceX`, `svtScript.faceY`) into a per-slot `RenderTexture` so
-   * half-alpha fades never bleed body pixels through the face and the bottom expression
-   * cell strip is never exposed even when `svtScript` is absent.
-   */
   private composeCharacterTexture(entry: CharacterSpriteEntry): void {
-    const src = entry.sourceTexture
-    const texW = src.width || BASE_STAGE_WIDTH
-    const texH = src.height || BASE_STAGE_WIDTH
-    const bodyH = Math.min(BASE_BODY_HEIGHT, texH)
-    const hasFaceSheet = texH > bodyH
-    const renderer = this.getRenderer()
-
-    if (!hasFaceSheet) {
-      if (entry.renderTexture) {
-        entry.renderTexture.destroy(true)
-        entry.renderTexture = null
-      }
-      if (entry.croppedTexture) {
-        entry.croppedTexture.destroy(false)
-        entry.croppedTexture = null
-      }
-      entry.sprite.texture = src
-      return
-    }
-
-    if (!renderer) {
-      if (entry.renderTexture) {
-        entry.renderTexture.destroy(true)
-        entry.renderTexture = null
-      }
-      entry.croppedTexture?.destroy(false)
-      entry.croppedTexture = new Texture({
-        source: src.source,
-        frame: new Rectangle(0, 0, texW, bodyH),
-      })
-      entry.sprite.texture = entry.croppedTexture
-      return
-    }
-
-    if (entry.croppedTexture) {
-      entry.croppedTexture.destroy(false)
-      entry.croppedTexture = null
-    }
-
-    if (
-      !entry.renderTexture ||
-      entry.renderTexture.width !== texW ||
-      entry.renderTexture.height !== bodyH
-    ) {
-      entry.renderTexture?.destroy(true)
-      entry.renderTexture = RenderTexture.create({
-        width: texW,
-        height: bodyH,
-        resolution: 1,
-      })
-    }
-
-    const composeRoot = new Container()
-    const bodyTex = new Texture({
-      source: src.source,
-      frame: new Rectangle(0, 0, texW, bodyH),
-    })
-    const bodySprite = new Sprite(bodyTex)
-    composeRoot.addChild(bodySprite)
-
-    let faceTex: Texture | null = null
-    if (entry.face >= 1 && entry.svtScript) {
-      const faceSize = entry.svtScript.faceSize > 0 ? entry.svtScript.faceSize : 256
-      const cols = Math.max(1, Math.floor(BASE_STAGE_WIDTH / faceSize))
-      const idx = entry.face - 1
-      const sx = (idx % cols) * faceSize
-      const sy = bodyH + Math.floor(idx / cols) * faceSize
-
-      if (sx + faceSize <= texW && sy + faceSize <= texH) {
-        faceTex = new Texture({
-          source: src.source,
-          frame: new Rectangle(sx, sy, faceSize, faceSize),
-        })
-        const faceSprite = new Sprite(faceTex)
-        faceSprite.x = Math.round(entry.svtScript.faceX)
-        faceSprite.y = Math.round(entry.svtScript.faceY)
-        composeRoot.addChild(faceSprite)
-      }
-    }
-
-    renderer.render({
-      container: composeRoot,
-      target: entry.renderTexture,
-      clear: true,
-    })
-
-    entry.sprite.texture = entry.renderTexture
-    composeRoot.destroy({ children: true })
-    bodyTex.destroy(false)
-    faceTex?.destroy(false)
+    composeCharaFigureTexture(entry, entry.sprite, this.getRenderer())
   }
 
   fadeInCharacter(options: StageCharacterFadeInOptions): WaitHandle {

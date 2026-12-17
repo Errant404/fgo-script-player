@@ -300,9 +300,11 @@ export interface StageBackgroundOptions {
 export interface SvtScriptMeta {
   id: number
   form: number
-  faceX: number
-  faceY: number
+  faceX?: number
+  faceY?: number
   faceSize: number
+  faceWidth?: number
+  faceHeight?: number
   offsetX: number
   offsetY: number
   scale: number

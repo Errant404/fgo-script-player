@@ -1,29 +1,30 @@
 import {
   Container,
   Graphics,
-  Rectangle,
   RenderTexture,
   Sprite,
   Texture,
   type Renderer,
 } from 'pixi.js'
+import { POSITION_LIST } from '../../core/positions.ts'
 import type {
   CommunicationCharaState,
   StageCommunicationCharaOptions,
   SvtScriptMeta,
   WaitHandle,
 } from '../../core/types.ts'
+import {
+  composeCharaFigureTexture,
+  layoutCharaFigureSprite,
+} from './Character.ts'
 
-const BASE_STAGE_WIDTH = 1024
-const HOLOGRAM_TINT = 0x8be9ff
-const HOLOGRAM_TARGET_ALPHA = 0.88
-const DEFAULT_COMM_DURATION_SEC = 0.4
+const STAGE_HEIGHT = 576 // FGO 16:9 logical stage height (1024x576); vertical center = 288
+const HOLOGRAM_TINT = 0x8be9ff // Procedural hologram cyan tint
+const HOLOGRAM_TARGET_ALPHA = 0.88 // Procedural hologram steady-state translucency
+const DEFAULT_COMM_DURATION_SEC = 0.4 // Default hologram aperture open duration
 
-export const COMM_POSITION_INDEX_X: Record<number, number> = {
-  0: -256,
-  1: 0,
-  2: 256,
-}
+export const COMM_POSITION_INDEX_X: Readonly<Record<number, number>> =
+  POSITION_LIST
 
 interface ActiveCommEntry {
   charaGraphId: string
@@ -36,6 +37,7 @@ interface ActiveCommEntry {
   sourceTexture: Texture
   svtScript: SvtScriptMeta | null
   renderTexture: RenderTexture | null
+  croppedTexture: Texture | null
   root: Container
   portraitSprite: Sprite
   scanlineGraphics: Graphics
@@ -113,6 +115,7 @@ export class CommunicationLayer {
       sourceTexture: options.texture,
       svtScript: options.svtScript ?? null,
       renderTexture: null,
+      croppedTexture: null,
       root,
       portraitSprite,
       scanlineGraphics,
@@ -188,6 +191,8 @@ export class CommunicationLayer {
     entry.root.destroy()
     entry.renderTexture?.destroy(true)
     entry.renderTexture = null
+    entry.croppedTexture?.destroy(false)
+    entry.croppedTexture = null
   }
 
   getState(): CommunicationCharaState {
@@ -240,16 +245,22 @@ export class CommunicationLayer {
   }
 
   private layoutEntry(entry: ActiveCommEntry): void {
-    const sprite = entry.portraitSprite
-    sprite.anchor.set(0.5, 0.5)
-    const texW = sprite.texture.width || BASE_STAGE_WIDTH
-    const baseScale = (BASE_STAGE_WIDTH / texW) * 0.92
-    sprite.scale.set(baseScale)
-    sprite.x = 0
-    sprite.y = 0
-
+    // Pivot root around stage vertical midpoint (STAGE_HEIGHT / 2 = 288) so the
+    // hologram aperture opens symmetrically while child portraitSprite at y = 0
+    // lands at exact screen y = -entry.y (matching CharacterLayer 1:1).
+    const stageMidY = STAGE_HEIGHT / 2
+    entry.root.pivot.set(0, stageMidY)
     entry.root.x = this.logicalWidth / 2 + entry.x
-    entry.root.y = 330 - entry.y
+    entry.root.y = stageMidY - entry.y
+
+    layoutCharaFigureSprite(entry.portraitSprite, {
+      stageCenterX: 0,
+      x: 0,
+      y: 0,
+      scale: 1,
+      svtScript: entry.svtScript,
+      applyOffsetY: false,
+    })
   }
 
   private applyVisualProgress(entry: ActiveCommEntry, progress: number): void {
@@ -268,7 +279,7 @@ export class CommunicationLayer {
     const boxW = 360
     const boxH = 440
     const left = -boxW / 2
-    const top = -boxH / 2
+    const top = STAGE_HEIGHT / 2 - boxH / 2
 
     // Subtle hologram glow backdrop & cyan corner frame brackets
     g.rect(left, top, boxW, boxH).fill({ color: 0x0ea5e9, alpha: 0.08 })
@@ -298,73 +309,6 @@ export class CommunicationLayer {
   }
 
   private composeTexture(entry: ActiveCommEntry): void {
-    const src = entry.sourceTexture
-    const texW = src.width || BASE_STAGE_WIDTH
-    const texH = src.height || BASE_STAGE_WIDTH
-    const bodyH = Math.min(Math.round(texW * 0.75), texH)
-    const hasFaceSheet = texH > bodyH
-    const renderer = this.getRenderer()
-
-    if (!hasFaceSheet || !renderer) {
-      if (entry.renderTexture) {
-        entry.renderTexture.destroy(true)
-        entry.renderTexture = null
-      }
-      entry.portraitSprite.texture = src
-      return
-    }
-
-    if (
-      !entry.renderTexture ||
-      entry.renderTexture.width !== texW ||
-      entry.renderTexture.height !== bodyH
-    ) {
-      entry.renderTexture?.destroy(true)
-      entry.renderTexture = RenderTexture.create({
-        width: texW,
-        height: bodyH,
-        resolution: 1,
-      })
-    }
-
-    const composeRoot = new Container()
-    const bodyTex = new Texture({
-      source: src.source,
-      frame: new Rectangle(0, 0, texW, bodyH),
-    })
-    const bodySprite = new Sprite(bodyTex)
-    composeRoot.addChild(bodySprite)
-
-    let faceTex: Texture | null = null
-    if (entry.face >= 1) {
-      const ratio = texW / BASE_STAGE_WIDTH
-      const faceSize = Math.round((entry.svtScript?.faceSize ?? 256) * ratio)
-      const cols = Math.max(1, Math.floor(texW / faceSize))
-      const idx = entry.face - 1
-      const sx = (idx % cols) * faceSize
-      const sy = bodyH + Math.floor(idx / cols) * faceSize
-
-      if (sy + faceSize <= texH) {
-        faceTex = new Texture({
-          source: src.source,
-          frame: new Rectangle(sx, sy, faceSize, faceSize),
-        })
-        const faceSprite = new Sprite(faceTex)
-        faceSprite.x = Math.round((entry.svtScript?.faceX ?? 0) * ratio)
-        faceSprite.y = Math.round((entry.svtScript?.faceY ?? 0) * ratio)
-        composeRoot.addChild(faceSprite)
-      }
-    }
-
-    renderer.render({
-      container: composeRoot,
-      target: entry.renderTexture,
-      clear: true,
-    })
-
-    composeRoot.destroy({ children: true })
-    bodyTex.destroy(false)
-    faceTex?.destroy(false)
-    entry.portraitSprite.texture = entry.renderTexture
+    composeCharaFigureTexture(entry, entry.portraitSprite, this.getRenderer())
   }
 }

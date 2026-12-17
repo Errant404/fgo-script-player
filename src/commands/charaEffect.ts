@@ -1,3 +1,4 @@
+import { POSITION_LIST } from '../core/positions.ts'
 import { registerCommand } from '../core/registry.ts'
 
 export interface ParsedCharaEffectArgs {
@@ -8,19 +9,6 @@ export interface ParsedCharaEffectArgs {
   flipX: boolean
   flipY: boolean
   scale: number
-}
-
-// Verified FGO Unity 1024x576 logical stage horizontal slot table (POSITION_LIST):
-// 0=-256 (left), 1=0 (center), 2=+256 (right), 3=-438 (outer-left),
-// 4=-512 (edge-left), 5=+438 (outer-right), 6=+512 (edge-right).
-const POSITION_LIST_X: Record<number, number> = {
-  0: -256,
-  1: 0,
-  2: 256,
-  3: -438,
-  4: -512,
-  5: 438,
-  6: 512,
 }
 
 /**
@@ -58,7 +46,7 @@ export function parseCharaEffectArgs(args: string[]): ParsedCharaEffectArgs | nu
     } else {
       const num = Number.parseFloat(arg2)
       if (Number.isFinite(num)) {
-        offsetX = num in POSITION_LIST_X ? POSITION_LIST_X[num] : num
+        offsetX = num in POSITION_LIST ? POSITION_LIST[num] : num
       }
     }
   }
@@ -138,7 +126,7 @@ export const charaEffectCommand = registerCommand({
       anchorX = liveSprite.x
       anchorY = liveSprite.y
     } else if (charaState) {
-      anchorX = charaState.x ?? (POSITION_LIST_X[charaState.basePosition] ?? 0)
+      anchorX = charaState.x ?? (POSITION_LIST[charaState.basePosition] ?? 0)
       anchorY = charaState.y ?? 0
     }
 

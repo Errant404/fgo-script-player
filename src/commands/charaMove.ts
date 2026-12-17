@@ -1,23 +1,6 @@
+import { POSITION_LIST } from '../core/positions.ts'
 import { registerCommand } from '../core/registry.ts'
 import type { CharacterSlotState } from '../core/types.ts'
-
-/**
- * Standard horizontal slot X offsets (in 1024x576 logical Unity coordinates,
- * origin at horizontal center, +X right, +Y up):
- * - `0` = left (`-256`)
- * - `1` = center (`0`)
- * - `2` = right (`+256`)
- * - `3`..`6` = extended multi-character slots (`-350`, `+350`, `-175`, `+175`)
- */
-const POSITION_INDEX_X: Record<number, number> = {
-  0: -256,
-  1: 0,
-  2: 256,
-  3: -350,
-  4: 350,
-  5: -175,
-  6: 175,
-}
 
 export interface ParsedCharaMoveArgs {
   slot: string
@@ -45,8 +28,8 @@ function parsePositionToken(
   if (!Number.isFinite(num)) {
     return { x: fallbackX, y: fallbackY }
   }
-  if (Number.isInteger(num) && num in POSITION_INDEX_X) {
-    return { x: POSITION_INDEX_X[num], y: 0 }
+  if (Number.isInteger(num) && num in POSITION_LIST) {
+    return { x: POSITION_LIST[num], y: 0 }
   }
   // Rare bare X-offset typos (e.g. `-1256`, `-280`, `-2`).
   return { x: num, y: fallbackY }
@@ -76,7 +59,7 @@ export function parseCharaMoveArgs(
 ): ParsedCharaMoveArgs {
   const slot = args[0] ?? slotState.slot
   const fallbackX =
-    slotState.x ?? POSITION_INDEX_X[slotState.basePosition] ?? 0
+    slotState.x ?? POSITION_LIST[slotState.basePosition] ?? 0
   const fallbackY = slotState.y ?? 0
 
   // 4-arg shifted form: `[charaMove D 0 256,50 0.5]`

@@ -66,3 +66,42 @@ describe('AssetLoader.loadScript', () => {
     )
   })
 })
+
+describe('AssetLoader.loadSvtScript', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('parses faceSizeRect, offsetX/offsetY, scale<=0 default, and preserves missing faceX/faceY as undefined', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify([
+          {
+            id: 98002000,
+            form: 0,
+            offsetX: 25,
+            offsetY: 118,
+            scale: 0,
+            extendData: { faceSizeRect: [192, 160] },
+          },
+        ]),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    )
+
+    const loader = new AssetLoader()
+    const meta = await loader.loadSvtScript('JP', '98002000')
+    expect(meta).toEqual({
+      id: 98002000,
+      form: 0,
+      faceX: undefined,
+      faceY: undefined,
+      faceSize: 192,
+      faceWidth: 192,
+      faceHeight: 160,
+      offsetX: 25,
+      offsetY: 118,
+      scale: 1,
+    })
+  })
+})

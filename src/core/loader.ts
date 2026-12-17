@@ -75,23 +75,44 @@ export class AssetLoader implements AssetLoaderController {
         offsetX?: number
         offsetY?: number
         scale?: number
-        extendData?: { faceSize?: number }
+        extendData?: {
+          faceSize?: number
+          faceSizeRect?: number[]
+        }
       }>
       if (!Array.isArray(list) || list.length === 0) {
         this.svtScriptCache.set(key, null)
         return null
       }
       const entry = list.find((item) => item.form === 0) ?? list[0]
+      const defaultFaceSize =
+        typeof entry.extendData?.faceSize === 'number' &&
+        entry.extendData.faceSize > 0
+          ? entry.extendData.faceSize
+          : DEFAULT_FACE_SIZE
+      const rect = entry.extendData?.faceSizeRect
+      const faceWidth =
+        Array.isArray(rect) && typeof rect[0] === 'number' && rect[0] > 0
+          ? rect[0]
+          : defaultFaceSize
+      const faceHeight =
+        Array.isArray(rect) && typeof rect[1] === 'number' && rect[1] > 0
+          ? rect[1]
+          : defaultFaceSize
       const meta: SvtScriptMeta = {
         id: Number(entry.id ?? charaGraphId) || 0,
         form: entry.form ?? 0,
-        faceX: typeof entry.faceX === 'number' ? entry.faceX : 384,
-        faceY: typeof entry.faceY === 'number' ? entry.faceY : 149,
-        faceSize:
-          typeof entry.extendData?.faceSize === 'number' &&
-          entry.extendData.faceSize > 0
-            ? entry.extendData.faceSize
-            : DEFAULT_FACE_SIZE,
+        faceX:
+          typeof entry.faceX === 'number' && Number.isFinite(entry.faceX)
+            ? entry.faceX
+            : undefined,
+        faceY:
+          typeof entry.faceY === 'number' && Number.isFinite(entry.faceY)
+            ? entry.faceY
+            : undefined,
+        faceSize: faceWidth,
+        faceWidth,
+        faceHeight,
         offsetX: typeof entry.offsetX === 'number' ? entry.offsetX : 0,
         offsetY: typeof entry.offsetY === 'number' ? entry.offsetY : 0,
         scale:

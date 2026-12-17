@@ -102,6 +102,35 @@ describe('[charaMove] command', () => {
       durationSec: 1,
       easing: undefined,
     })
+    // Extended POSITION_LIST indices 3..6 (-438, -512, +438, +512)
+    expect(parseCharaMoveArgs(['B', '3', '0.4'], baseSlot)).toEqual({
+      slot: 'B',
+      x: -438,
+      y: 0,
+      durationSec: 0.4,
+      easing: undefined,
+    })
+    expect(parseCharaMoveArgs(['B', '4', '0.4'], baseSlot)).toEqual({
+      slot: 'B',
+      x: -512,
+      y: 0,
+      durationSec: 0.4,
+      easing: undefined,
+    })
+    expect(parseCharaMoveArgs(['B', '5', '0.4'], baseSlot)).toEqual({
+      slot: 'B',
+      x: 438,
+      y: 0,
+      durationSec: 0.4,
+      easing: undefined,
+    })
+    expect(parseCharaMoveArgs(['B', '6', '0.4'], baseSlot)).toEqual({
+      slot: 'B',
+      x: 512,
+      y: 0,
+      durationSec: 0.4,
+      easing: undefined,
+    })
     expect(parseCharaMoveArgs(['A', '-200,50', '0.5'], baseSlot)).toEqual({
       slot: 'A',
       x: -200,

@@ -1,3 +1,4 @@
+import { POSITION_LIST } from '../core/positions.ts'
 import { registerCommand } from '../core/registry.ts'
 
 export interface ParsedEffectArgs {
@@ -9,20 +10,13 @@ export interface ParsedEffectArgs {
   scale: number
 }
 
-// FGO 1024px stage quarter-width slot positions (JP corpus 2-arg `[effect]` uses 0/1/2).
-const POSITION_INDEX_TO_X: Record<string, number> = {
-  '0': -256,
-  '1': 0,
-  '2': 256,
-}
-
 /**
  * Parses arguments for `[effect <name> [x,y | posIndex] [H|V|F | scale]]`.
  *
  * Supported JP-corpus parameter forms:
  * - 1-arg: `[effect <name>]` -> centered at `(0, 0)`, `flipX = false`, `flipY = false`, `scale = 1`
  * - 2-arg `x,y`: `[effect <name> <x>,<y>]` -> Unity stage offset (`+X` right, `+Y` up)
- * - 2-arg slot position index: `[effect <name> 0|1|2]` -> `0 = -256`, `1 = 0`, `2 = 256`
+ * - 2-arg slot position index: `[effect <name> 0..6]` -> canonical `POSITION_LIST` X offset
  * - 3-arg flip flag: `[effect <name> <x,y> H|V|F]` -> `H` horizontal flip, `V` vertical flip, `F` both
  * - 3-arg numeric: `[effect <name> <x,y> <scale>]` or space-separated `<x> <y>`
  */
@@ -54,8 +48,8 @@ export function parseEffectArgs(args: string[]): ParsedEffectArgs | null {
       if (Number.isFinite(px)) x = px
       if (Number.isFinite(py)) y = py
       return { name, x, y, flipX, flipY, scale }
-    } else if (arg1 in POSITION_INDEX_TO_X) {
-      x = POSITION_INDEX_TO_X[arg1]
+    } else if (/^\d+$/.test(arg1) && Number(arg1) in POSITION_LIST) {
+      x = POSITION_LIST[Number(arg1)]
     } else {
       const px = Number.parseFloat(arg1)
       if (Number.isFinite(px)) x = px

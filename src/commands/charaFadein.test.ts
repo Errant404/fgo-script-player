@@ -90,6 +90,31 @@ describe('[charaFadein] command', () => {
       x: 256,
       y: 0,
     })
+    // Extended POSITION_LIST indices 3..6 (-438, -512, +438, +512)
+    expect(parseCharaFadeinArgs(['A', '0.4', '3'], baseSlot)).toEqual({
+      slot: 'A',
+      durationSec: 0.4,
+      x: -438,
+      y: 0,
+    })
+    expect(parseCharaFadeinArgs(['A', '0.4', '4'], baseSlot)).toEqual({
+      slot: 'A',
+      durationSec: 0.4,
+      x: -512,
+      y: 0,
+    })
+    expect(parseCharaFadeinArgs(['A', '0.4', '5'], baseSlot)).toEqual({
+      slot: 'A',
+      durationSec: 0.4,
+      x: 438,
+      y: 0,
+    })
+    expect(parseCharaFadeinArgs(['A', '0.4', '6'], baseSlot)).toEqual({
+      slot: 'A',
+      durationSec: 0.4,
+      x: 512,
+      y: 0,
+    })
     expect(parseCharaFadeinArgs(['A', '0.7', '-200,50'], baseSlot)).toEqual({
       slot: 'A',
       durationSec: 0.7,

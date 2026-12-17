@@ -16,6 +16,7 @@ import {
   CHARA_TALK_HIGHLIGHT_TINT,
   CharacterLayer,
 } from './Character.ts'
+import { CommunicationLayer } from './Communication.ts'
 
 function createTrackingStage() {
   const fadeCalls: StageCharacterFadeInOptions[] = []
@@ -172,6 +173,120 @@ describe('CharacterLayer', () => {
     layer.clear()
     wideTex.destroy(true)
     stdTex.destroy(true)
+  })
+
+  it('applies svtScript offsetX, offsetY, scale (with <=0 fallback to 1), and dynamic faceSizeRect body crop', () => {
+    const layer = new CharacterLayer(1024, () => null)
+
+    // Non-square faceSizeRect [256, 192] => bodyH = 1024 - 192 = 832
+    const rectSource = new TextureSource({ width: 1024, height: 1408 })
+    const rectTex = new Texture({
+      source: rectSource,
+      frame: new Rectangle(0, 0, 1024, 1408),
+    })
+
+    layer.fadeInCharacter({
+      slot: 'A',
+      charaGraphId: '98002000',
+      texture: rectTex,
+      x: -256,
+      y: 0,
+      depth: 1,
+      scale: 1,
+      durationSec: 0,
+      face: 1,
+      svtScript: {
+        id: 98002000,
+        form: 0,
+        faceX: 384,
+        faceY: 140,
+        faceSize: 256,
+        faceWidth: 256,
+        faceHeight: 192,
+        offsetX: 25,
+        offsetY: 118,
+        scale: 0,
+      },
+    })
+
+    const spriteA = layer.container.children[0] as import('pixi.js').Sprite
+    expect(spriteA.texture.height).toBe(832)
+    expect(spriteA.anchor.x).toBe(0)
+    expect(spriteA.anchor.y).toBe(0)
+    expect(spriteA.pivot.x).toBe(1024 / 2 - 25)
+    expect(spriteA.pivot.y).toBe(118)
+    expect(spriteA.scale.x).toBe(1)
+    expect(spriteA.x).toBe(512 - 256)
+    expect(spriteA.y).toBe(0)
+
+    // Explicit svtScript.scale > 0 multiplies sprite scale
+    layer.fadeInCharacter({
+      slot: 'B',
+      charaGraphId: '98001000',
+      texture: rectTex,
+      x: 0,
+      y: 10,
+      depth: 1,
+      scale: 0.5,
+      durationSec: 0,
+      face: 0,
+      svtScript: {
+        id: 98001000,
+        form: 0,
+        faceSize: 256,
+        offsetX: -12,
+        offsetY: 125,
+        scale: 1.2,
+      },
+    })
+
+    const spriteB = layer.container.children[1] as import('pixi.js').Sprite
+    expect(spriteB.pivot.x).toBe(1024 / 2 - -12)
+    expect(spriteB.pivot.y).toBe(125)
+    expect(spriteB.scale.x).toBeCloseTo(0.6)
+    expect(spriteB.y).toBe(-10)
+
+    // CommunicationLayer shares exact same body crop and svtScript offsetX/offsetY/scale layout
+    const comm = new CommunicationLayer(1024, () => null)
+    const wideSource = new TextureSource({ width: 2048, height: 1536 })
+    const wideTex = new Texture({
+      source: wideSource,
+      frame: new Rectangle(0, 0, 2048, 1536),
+    })
+    comm.show({
+      charaGraphId: '6053001',
+      texture: wideTex,
+      svtScript: {
+        id: 6053001,
+        form: 0,
+        faceX: 896,
+        faceY: 141,
+        faceSize: 256,
+        offsetX: 1,
+        offsetY: 145,
+        scale: 1,
+      },
+      positionIndex: 4,
+      effectType: 5,
+      variant: 0,
+      face: 1,
+      instant: true,
+    })
+    const commRoot = comm.container.children[0] as import('pixi.js').Container
+    const commPortrait = commRoot.children[0] as import('pixi.js').Sprite
+    expect(comm.getState().x).toBe(-512)
+    expect(commPortrait.texture.width).toBe(2048)
+    expect(commPortrait.texture.height).toBe(768)
+    expect(commPortrait.anchor.x).toBe(0)
+    expect(commPortrait.anchor.y).toBe(0)
+    expect(commPortrait.pivot.x).toBe(2048 / 2 - 1)
+    expect(commPortrait.pivot.y).toBe(0)
+    expect(commPortrait.scale.x).toBe(1)
+
+    comm.destroy()
+    layer.clear()
+    rectTex.destroy(true)
+    wideTex.destroy(true)
   })
 })
 
