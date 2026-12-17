@@ -3,6 +3,8 @@ import type {
   BackgroundState,
   FadeState,
   StageBackgroundOptions,
+  StageCharacterFadeInOptions,
+  StageCharacterSpriteState,
   StageController,
   StageFadeOptions,
   WaitHandle,
@@ -33,6 +35,27 @@ interface ActiveBgTween {
   settled: boolean
 }
 
+interface ActiveCharaTween {
+  slot: string
+  fromAlpha: number
+  toAlpha: number
+  durationSec: number
+  elapsedSec: number
+  resolve: () => void
+  settled: boolean
+}
+
+interface CharacterSpriteEntry {
+  slot: string
+  charaGraphId: string
+  sprite: Sprite
+  x: number
+  y: number
+  scale: number
+  depth: number
+  tween: ActiveCharaTween | null
+}
+
 /**
  * PixiJS v8 (WebGL2) stage renderer:
  * - Logical coordinates: 1024x576 (16:9) or 1344x576 (21:9 when `[enableFullScreen]` is active).
@@ -56,6 +79,7 @@ export class PixiStage implements StageController {
   private fadeSprite: Sprite | null = null
   private currentBgSprite: Sprite | null = null
   private readonly characterFaces = new Map<string, number>()
+  private readonly characterSprites = new Map<string, CharacterSpriteEntry>()
 
   private _logicalWidth = STAGE_WIDTH_STANDARD
   private readonly _logicalHeight = STAGE_HEIGHT
@@ -81,6 +105,7 @@ export class PixiStage implements StageController {
   private readonly onTick = (ticker: Ticker): void => {
     const dtSec = ticker.deltaMS / 1000
     this.updateBgTween(dtSec)
+    this.updateCharacterTweens(dtSec)
     this.updateFadeTween(dtSec)
   }
 
@@ -126,6 +151,7 @@ export class PixiStage implements StageController {
       return
     }
 
+    this.characterLayer.sortableChildren = true
     this.app.stage.addChild(
       this.backgroundLayer,
       this.characterLayer,
@@ -168,6 +194,159 @@ export class PixiStage implements StageController {
     if (this.currentBgSprite) {
       this.layoutBackgroundSprite(this.currentBgSprite, this.bgState.fullWidth)
     }
+    for (const entry of this.characterSprites.values()) {
+      this.layoutCharacterSprite(entry)
+    }
+  }
+
+  private layoutCharacterSprite(entry: CharacterSpriteEntry): void {
+    const { sprite, x, y, scale, depth } = entry
+    sprite.anchor.set(0.5, 0)
+    // Normalize 2048x2048 HD figures into 1024-wide logical coordinates.
+    const texW = sprite.texture.width || STAGE_WIDTH_STANDARD
+    const baseScale = STAGE_WIDTH_STANDARD / texW
+    sprite.scale.set(baseScale * scale)
+    // FGO Unity coords: origin at stage horizontal center, +X right, +Y up.
+    sprite.x = this._logicalWidth / 2 + x
+    sprite.y = -y
+    sprite.zIndex = depth
+  }
+
+  fadeInCharacter(options: StageCharacterFadeInOptions): WaitHandle {
+    const {
+      slot,
+      charaGraphId,
+      texture,
+      x,
+      y,
+      depth,
+      scale,
+      durationSec,
+      instant = false,
+    } = options
+    const safeDuration = Math.max(0, Number.isFinite(durationSec) ? durationSec : 0)
+
+    let entry = this.characterSprites.get(slot)
+    let fromAlpha = 0
+
+    if (entry) {
+      if (entry.tween && !entry.tween.settled) {
+        entry.tween.settled = true
+        entry.tween.resolve()
+        entry.tween = null
+      }
+      fromAlpha = entry.sprite.visible ? entry.sprite.alpha : 0
+      if (entry.sprite.texture !== texture) {
+        entry.sprite.texture = texture
+      }
+      entry.charaGraphId = charaGraphId
+      entry.x = x
+      entry.y = y
+      entry.scale = scale
+      entry.depth = depth
+    } else {
+      const sprite = new Sprite(texture)
+      sprite.label = `chara:${slot}`
+      this.characterLayer.addChild(sprite)
+      entry = {
+        slot,
+        charaGraphId,
+        sprite,
+        x,
+        y,
+        scale,
+        depth,
+        tween: null,
+      }
+      this.characterSprites.set(slot, entry)
+    }
+
+    this.layoutCharacterSprite(entry)
+    entry.sprite.visible = true
+
+    if (instant || safeDuration <= 0) {
+      entry.sprite.alpha = 1
+      return {
+        promise: Promise.resolve(),
+        settleNow: () => {},
+      }
+    }
+
+    entry.sprite.alpha = fromAlpha
+    let resolveFn!: () => void
+    const promise = new Promise<void>((resolve) => {
+      resolveFn = resolve
+    })
+
+    const tween: ActiveCharaTween = {
+      slot,
+      fromAlpha,
+      toAlpha: 1,
+      durationSec: safeDuration,
+      elapsedSec: 0,
+      resolve: resolveFn,
+      settled: false,
+    }
+    entry.tween = tween
+
+    return {
+      promise,
+      settleNow: () => {
+        const current = this.characterSprites.get(slot)
+        if (current && current.tween === tween) {
+          this.finishCharacterTween(current, tween)
+        }
+      },
+    }
+  }
+
+  private updateCharacterTweens(dtSec: number): void {
+    for (const entry of this.characterSprites.values()) {
+      const tween = entry.tween
+      if (!tween || tween.settled) continue
+      tween.elapsedSec += dtSec
+      const progress = Math.min(1, tween.elapsedSec / tween.durationSec)
+      entry.sprite.alpha =
+        tween.fromAlpha + (tween.toAlpha - tween.fromAlpha) * progress
+      if (progress >= 1) {
+        this.finishCharacterTween(entry, tween)
+      }
+    }
+  }
+
+  private finishCharacterTween(
+    entry: CharacterSpriteEntry,
+    tween: ActiveCharaTween,
+  ): void {
+    if (tween.settled) return
+    tween.settled = true
+    entry.sprite.alpha = tween.toAlpha
+    entry.sprite.visible = tween.toAlpha > 0
+    entry.tween = null
+    tween.resolve()
+  }
+
+  getCharacterSprites(): Record<string, StageCharacterSpriteState> {
+    const out: Record<string, StageCharacterSpriteState> = {}
+    for (const [slot, entry] of this.characterSprites.entries()) {
+      const tween = entry.tween
+      const transitioning = Boolean(tween && !tween.settled)
+      const progress =
+        tween && tween.durationSec > 0
+          ? Math.min(1, tween.elapsedSec / tween.durationSec)
+          : 1
+      out[slot] = {
+        slot,
+        charaGraphId: entry.charaGraphId,
+        x: entry.x,
+        y: entry.y,
+        alpha: entry.sprite.alpha,
+        visible: entry.sprite.visible,
+        transitioning,
+        progress,
+      }
+    }
+    return out
   }
 
   private layoutBackgroundSprite(sprite: Sprite, fullWidth: boolean): void {
@@ -455,6 +634,16 @@ export class PixiStage implements StageController {
     this.cancelBgTween()
     this.cancelFadeTween()
     this.characterFaces.clear()
+    for (const entry of this.characterSprites.values()) {
+      if (entry.tween && !entry.tween.settled) {
+        entry.tween.settled = true
+        entry.tween.resolve()
+        entry.tween = null
+      }
+      this.characterLayer.removeChild(entry.sprite)
+      entry.sprite.destroy()
+    }
+    this.characterSprites.clear()
     if (this.currentBgSprite) {
       this.backgroundLayer.removeChild(this.currentBgSprite)
       this.currentBgSprite.destroy()

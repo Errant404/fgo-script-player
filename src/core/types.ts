@@ -35,6 +35,8 @@ export interface CharacterSlotState {
   face: number
   depth: number
   scale: number
+  x?: number
+  y?: number
 }
 
 export interface BackgroundState {
@@ -147,6 +149,29 @@ export interface StageBackgroundOptions {
   instant?: boolean
 }
 
+export interface StageCharacterFadeInOptions {
+  slot: string
+  charaGraphId: string
+  texture: import('pixi.js').Texture
+  x: number
+  y: number
+  depth: number
+  scale: number
+  durationSec: number
+  instant?: boolean
+}
+
+export interface StageCharacterSpriteState {
+  slot: string
+  charaGraphId: string
+  x: number
+  y: number
+  alpha: number
+  visible: boolean
+  transitioning: boolean
+  progress: number
+}
+
 export interface StageController {
   readonly logicalWidth: number
   readonly logicalHeight: number
@@ -157,6 +182,8 @@ export interface StageController {
   waitFade(): Promise<void>
   getFadeState(): FadeState
   setCharacterFace?(slot: string, face: number): void
+  fadeInCharacter?(options: StageCharacterFadeInOptions): WaitHandle
+  getCharacterSprites?(): Record<string, StageCharacterSpriteState>
   clearSceneAndOverlays(): void
 }
 
@@ -193,6 +220,7 @@ export interface AssetLoaderController {
   getScriptUrl(region: Region, scriptId: string): string
   getBackgroundUrl(region: Region, bgId: string): string
   getBgmUrl(region: Region, bgmName: string): string
+  getCharaFigureUrl?(region: Region, charaGraphId: string): string
   loadScript(region: Region, scriptId: string, signal?: AbortSignal): Promise<string>
   loadTexture(url: string, signal?: AbortSignal): Promise<import('pixi.js').Texture>
   clearCache(): Promise<void>

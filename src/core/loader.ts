@@ -39,6 +39,10 @@ export class AssetLoader implements AssetLoaderController {
     return `${ATLAS_STATIC_BASE}/${region}/Audio/Bgm/${bgmName}/${bgmName}.mp3`
   }
 
+  getCharaFigureUrl(region: Region, charaGraphId: string): string {
+    return `${ATLAS_STATIC_BASE}/${region}/CharaFigure/${charaGraphId}/${charaGraphId}.png`
+  }
+
   async loadScript(
     region: Region,
     scriptId: string,
