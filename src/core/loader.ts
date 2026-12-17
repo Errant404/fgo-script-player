@@ -28,6 +28,16 @@ export function getImageUrl(region: Region, imageName: string): string {
   const encoded = encodeURIComponent(imageName.trim())
   return `${ATLAS_STATIC_BASE}/${region}/Image/${encoded}/${encoded}.png`
 }
+
+/**
+ * Resolves the Atlas Academy CDN URL for a Craft Essence portrait registered via
+ * `[equipSet <slot> <equipId> ...]` (verified HTTP 200 `image/png` on `9402180`,
+ * `9400780`, `9807080`).
+ */
+export function getEquipGraphUrl(region: Region, equipId: string): string {
+  const encoded = encodeURIComponent(equipId.trim())
+  return `${ATLAS_STATIC_BASE}/${region}/CharaGraph/${encoded}/${encoded}a.png`
+}
 const ASSET_CACHE_NAME = 'fgo-script-player-assets-v1'
 // LRU texture cache upper bound to cap GPU/Blob memory usage across long chapters.
 const MAX_CACHE_ENTRIES = 256
@@ -109,6 +119,10 @@ export class AssetLoader implements AssetLoaderController {
 
   getImageUrl(region: Region, imageName: string): string {
     return getImageUrl(region, imageName)
+  }
+
+  getEquipGraphUrl(region: Region, equipId: string): string {
+    return getEquipGraphUrl(region, equipId)
   }
 
   /**

@@ -56,6 +56,8 @@ export interface CharacterSlotState {
   isImage?: boolean
   /** True when registered via `[sceneSet]` (loads directly from `Back/`). */
   isScene?: boolean
+  /** True when registered via `[equipSet]` (loads Craft Essence art from `CharaGraph/<id>/<id>a.png`). */
+  isEquip?: boolean
   /** True when the slot is currently rendered on the camera-independent overlay layer via `[overlayFadein]`. */
   overlay?: boolean
 }
@@ -479,6 +481,8 @@ export interface StageCharacterFadeInOptions {
   isImage?: boolean
   /** True when registered via `[sceneSet]` (loads directly from `Back/`). */
   isScene?: boolean
+  /** True when registered via `[equipSet]` (loads Craft Essence art from `CharaGraph/<id>/<id>a.png`). */
+  isEquip?: boolean
   /** True when rendering into the camera-independent overlay plane via `[overlayFadein]`. */
   overlay?: boolean
 }
@@ -753,6 +757,7 @@ export interface AssetLoaderController {
   getMarkImageUrl?(region: Region, imageName: string): string
   getImageUrl?(region: Region, imageName: string): string
   getImageFallbackUrl?(region: Region, imageName: string): string | null
+  getEquipGraphUrl?(region: Region, equipId: string): string
   getMovieUrl?(region: Region, movieName: string): string
   loadScript(
     region: Region,

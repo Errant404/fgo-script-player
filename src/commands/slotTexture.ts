@@ -49,6 +49,28 @@ export async function loadSlotTexture(
     }
   }
 
+  if (slotState.isEquip) {
+    const encodedId = encodeURIComponent(slotState.charaGraphId)
+    const equipUrl = ctx.loader.getEquipGraphUrl
+      ? ctx.loader.getEquipGraphUrl(ctx.region, slotState.charaGraphId)
+      : `${ATLAS_STATIC_BASE}/${ctx.region}/CharaGraph/${encodedId}/${encodedId}a.png`
+    try {
+      const texture = await ctx.loader.loadTexture(equipUrl, ctx.signal)
+      return { texture, svtScript: null, aborted: ctx.signal.aborted }
+    } catch (err) {
+      if (ctx.signal.aborted) {
+        return { texture: null, svtScript: null, aborted: true }
+      }
+      ctx.recordGap(
+        line,
+        commandName,
+        raw,
+        `Failed to load equipSet texture ${slotState.charaGraphId}: ${err instanceof Error ? err.message : String(err)}`,
+      )
+      return { texture: null, svtScript: null, aborted: false }
+    }
+  }
+
   if (slotState.isImage) {
     const encodedId = encodeURIComponent(slotState.charaGraphId)
     const imageUrl = ctx.loader.getImageUrl
