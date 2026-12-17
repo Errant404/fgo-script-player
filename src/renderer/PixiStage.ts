@@ -11,6 +11,7 @@ import type {
   FadeState,
   FlashState,
   MaskState,
+  PictureFrameState,
   ShakeState,
   StageBackgroundOptions,
   StageCameraMoveOptions,
@@ -27,6 +28,7 @@ import type {
   StageFadeOptions,
   StageFlashOptions,
   StageMaskOptions,
+  StagePictureFrameOptions,
   StageShakeOptions,
   StageWipeOptions,
   WaitHandle,
@@ -324,6 +326,14 @@ export class PixiStage implements StageController {
 
   getMaskState(): MaskState {
     return this.overlays.getMaskState()
+  }
+
+  setPictureFrame(options: StagePictureFrameOptions | null): void {
+    this.overlays.setPictureFrame(options)
+  }
+
+  getPictureFrameState(): PictureFrameState {
+    return this.overlays.getPictureFrameState()
   }
 
   startFlash(options: StageFlashOptions): WaitHandle {

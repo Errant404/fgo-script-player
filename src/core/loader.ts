@@ -16,6 +16,16 @@ const ATLAS_API_BASE = 'https://api.atlasacademy.io'
 export function getMarkImageUrl(region: Region, imageName: string): string {
   return `${ATLAS_STATIC_BASE}/${region}/Marks/${encodeURIComponent(imageName.trim())}.png`
 }
+
+/**
+ * Resolves the Atlas Academy CDN URL for a full-stage `[pictureFrame <name>]`
+ * or `[imageSet]` image overlay (verified HTTP 200 `image/png` on
+ * `cut063_cinema`, `cut049_frame01`, `cut170_gameframe_bright`, `cut297_frame17`, `cut131_frame`).
+ */
+export function getImageUrl(region: Region, imageName: string): string {
+  const encoded = encodeURIComponent(imageName.trim())
+  return `${ATLAS_STATIC_BASE}/${region}/Image/${encoded}/${encoded}.png`
+}
 const ASSET_CACHE_NAME = 'fgo-script-player-assets-v1'
 // LRU texture cache upper bound to cap GPU/Blob memory usage across long chapters.
 const MAX_CACHE_ENTRIES = 256
@@ -95,6 +105,10 @@ export class AssetLoader implements AssetLoaderController {
 
   getMarkImageUrl(region: Region, imageName: string): string {
     return getMarkImageUrl(region, imageName)
+  }
+
+  getImageUrl(region: Region, imageName: string): string {
+    return getImageUrl(region, imageName)
   }
 
   getCharaFigureUrl(region: Region, charaGraphId: string): string {

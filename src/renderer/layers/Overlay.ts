@@ -3,9 +3,11 @@ import type {
   FadeState,
   FlashState,
   MaskState,
+  PictureFrameState,
   StageFadeOptions,
   StageFlashOptions,
   StageMaskOptions,
+  StagePictureFrameOptions,
   WaitHandle,
 } from '../../core/types.ts'
 
@@ -74,9 +76,18 @@ function lerpFlashRgba(
  * - `fadeSprite` on `fadeLayer` above `maskSprite` (`[fadein]` / `[fadeout]`)
  */
 export class OverlayLayer {
+  private pictureFrameSprite: Sprite | null = null
   private flashSprite: Sprite | null = null
   private maskSprite: Sprite | null = null
   private fadeSprite: Sprite | null = null
+  private stageWidth = 1024
+  private stageHeight = 576
+
+  private pictureFrameState: PictureFrameState = {
+    active: false,
+    imageName: null,
+    forceFullScreenSize: false,
+  }
 
   private fadeState: FadeState = {
     color: 0x000000,
@@ -112,6 +123,19 @@ export class OverlayLayer {
     width: number,
     height: number,
   ): void {
+    this.stageWidth = width
+    this.stageHeight = height
+
+    const pictureFrameSprite = new Sprite(Texture.EMPTY)
+    pictureFrameSprite.label = 'pictureFrameOverlay'
+    // FGO `Image/` frame atlases (1024x1024 / 2048x2048) pack the 16:9 frame in the
+    // top region (y = 0..576 at 1024px width), so anchor top-center at (stageWidth/2, 0).
+    pictureFrameSprite.anchor.set(0.5, 0)
+    pictureFrameSprite.position.set(width / 2, 0)
+    pictureFrameSprite.visible = false
+    effectLayer.addChild(pictureFrameSprite)
+    this.pictureFrameSprite = pictureFrameSprite
+
     const flashSprite = new Sprite(Texture.WHITE)
     flashSprite.label = 'flashOverlay'
     flashSprite.width = width
@@ -144,6 +168,9 @@ export class OverlayLayer {
   }
 
   resize(width: number, height: number): void {
+    this.stageWidth = width
+    this.stageHeight = height
+    this.layoutPictureFrame()
     if (this.maskSprite) {
       this.maskSprite.width = width
       this.maskSprite.height = height
@@ -649,7 +676,56 @@ export class OverlayLayer {
     this.flashSprite.visible = alpha > 0
   }
 
+  setPictureFrame(options: StagePictureFrameOptions | null): void {
+    if (!options) {
+      this.pictureFrameState = {
+        active: false,
+        imageName: null,
+        forceFullScreenSize: false,
+      }
+      if (this.pictureFrameSprite) {
+        this.pictureFrameSprite.texture = Texture.EMPTY
+        this.pictureFrameSprite.visible = false
+      }
+      return
+    }
+
+    this.pictureFrameState = {
+      active: true,
+      imageName: options.imageName,
+      forceFullScreenSize: Boolean(options.forceFullScreenSize),
+    }
+
+    if (this.pictureFrameSprite) {
+      this.pictureFrameSprite.texture = options.texture
+      this.layoutPictureFrame()
+      this.pictureFrameSprite.visible = true
+    }
+  }
+
+  getPictureFrameState(): PictureFrameState {
+    return { ...this.pictureFrameState }
+  }
+
+  private layoutPictureFrame(): void {
+    const sprite = this.pictureFrameSprite
+    if (!sprite || !this.pictureFrameState.active) return
+    sprite.position.set(this.stageWidth / 2, 0)
+    const texW = sprite.texture.width
+    const texH = sprite.texture.height
+    if (texW <= 0 || texH <= 0) {
+      sprite.width = this.stageWidth
+      sprite.height = this.stageHeight
+      return
+    }
+    // Scale uniformly by width so top-packed 1024x1024 (or 2048x2048) frame atlases
+    // align their top 16:9 artwork cleanly onto the logical 1024x576 stage.
+    const scale = this.stageWidth / texW
+    sprite.scale.set(scale, scale)
+  }
+
   clear(): void {
+    this.setPictureFrame(null)
     this.cancelMaskTween()
     this.cancelFadeTween()
     this.stopFlash()
@@ -674,6 +750,7 @@ export class OverlayLayer {
     this.cancelMaskTween()
     this.cancelFadeTween()
     this.cancelFlashTween()
+    this.pictureFrameSprite = null
     this.flashSprite = null
     this.maskSprite = null
     this.fadeSprite = null

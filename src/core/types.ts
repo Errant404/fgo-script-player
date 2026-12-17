@@ -107,6 +107,18 @@ export interface MaskState {
   progress: number
 }
 
+export interface PictureFrameState {
+  active: boolean
+  imageName: string | null
+  forceFullScreenSize: boolean
+}
+
+export interface StagePictureFrameOptions {
+  imageName: string
+  texture: import('pixi.js').Texture
+  forceFullScreenSize?: boolean
+}
+
 export interface ShakeState {
   active: boolean
   cycleSec: number
@@ -471,6 +483,8 @@ export interface StageController {
   getFadeState(): FadeState
   startMask?(options: StageMaskOptions): WaitHandle
   getMaskState?(): MaskState
+  setPictureFrame?(options: StagePictureFrameOptions | null): void
+  getPictureFrameState?(): PictureFrameState
   startFlash?(options: StageFlashOptions): WaitHandle
   stopFlash?(durationSec?: number, instant?: boolean): WaitHandle | void
   getFlashState?(): FlashState
@@ -581,6 +595,7 @@ export interface AssetLoaderController {
   getVoiceUrl?(region: Region, voiceId: string): string
   getVoiceFallbackUrl?(region: Region, voiceId: string): string | null
   getMarkImageUrl?(region: Region, imageName: string): string
+  getImageUrl?(region: Region, imageName: string): string
   loadScript(
     region: Region,
     scriptId: string,
