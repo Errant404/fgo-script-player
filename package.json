@@ -9,6 +9,8 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "test": "vitest run",
+    "test:corpus": "tsx scripts/test-corpus.ts",
+    "test:e2e": "tsx scripts/test-e2e.ts",
     "scan:corpus": "tsx scripts/scan-corpus.ts"
   },
   "dependencies": {
