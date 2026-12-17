@@ -542,3 +542,68 @@ describe('[font] inline dialogue font-size tag', () => {
     audio.stopAll()
   })
 })
+
+
+describe('[align] dialogue text alignment directive', () => {
+  it('parses [align center], [align right], [align] reset, and standalone [align center] lines', () => {
+    const centered = parseDialogueTokens('[align center][f large]『　畏れよ　』[align]')
+    expect(centered.every((t) => t.kind === 'char' && t.textAlign === 'center' && t.fontSize === 'large')).toBe(
+      true,
+    )
+    expect(centered.map((t) => (t.kind === 'char' ? t.text : '')).join('')).toBe('『　畏れよ　』')
+
+    const mixed = parseDialogueTokens('左寄せ[r][align right]右寄せ[align][r]戻す')
+    const line1 = mixed.filter((t) => t.kind === 'char' && t.text === '左')
+    const line2 = mixed.filter((t) => t.kind === 'char' && t.text === '右')
+    const line3 = mixed.filter((t) => t.kind === 'char' && t.text === '戻')
+    expect(line1[0].kind === 'char' && line1[0].textAlign).toBeUndefined()
+    expect(line2[0].kind === 'char' && line2[0].textAlign).toBe('right')
+    expect(line3[0].kind === 'char' && line3[0].textAlign).toBeUndefined()
+
+    // Standalone [align center] attaches onto the following line without a spurious leading \n
+    expect(joinDialogueLines(['[align center]', '（ガサゴソガサ）[align]'])).toBe(
+      '[align center]（ガサゴソガサ）[align]',
+    )
+
+    // renderDialogueTokens wraps aligned lines with block-level textAlign
+    const rendered = renderDialogueTokens(mixed, countRevealUnits(mixed))
+    expect(rendered).toHaveLength(3)
+    if (isValidElement<{ style?: CSSProperties; 'data-text-align'?: string }>(rendered[1])) {
+      expect(rendered[1].props.style?.textAlign).toBe('right')
+      expect(rendered[1].props['data-text-align']).toBe('right')
+    } else {
+      throw new Error('Expected aligned line wrapper element')
+    }
+  })
+
+  it('produces zero gaps in ScriptRuntime for inline and standalone [align] and rolls back cleanly', async () => {
+    const loader = new AssetLoader()
+    const audio = new AudioEngine(loader, 'JP')
+    const runtime = new ScriptRuntime(audio, loader)
+
+    const raw = [
+      '＠ゼウス',
+      '[align center][f large]『　畏れよ　』[align][k]',
+      '[align center]',
+      '（ガサゴソガサ）[align][k]',
+    ].join('\n')
+
+    runtime.loadParsedScript(parseScript(raw, 'JP', '0300060110'))
+    await runtime.nextStep()
+    expect(runtime.getState().gaps).toHaveLength(0)
+    expect(parseDialogueTokens(runtime.getState().dialogue.rawText)[0]).toMatchObject({
+      kind: 'char',
+      textAlign: 'center',
+    })
+
+    await runtime.nextStep()
+    expect(runtime.getState().gaps).toHaveLength(0)
+    expect(runtime.getState().dialogue.rawText).toBe('[align center]（ガサゴソガサ）[align]')
+
+    await runtime.prevStep()
+    expect(runtime.getState().step).toBe(1)
+    expect(runtime.getState().gaps).toHaveLength(0)
+
+    audio.stopAll()
+  })
+})

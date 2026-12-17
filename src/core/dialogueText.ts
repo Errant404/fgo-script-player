@@ -7,6 +7,8 @@ export type DialogueFontSize =
 
 export type DialogueVerticalAlign = 'top' | 'middle' | 'bottom'
 
+export type DialogueTextAlign = 'left' | 'center' | 'right'
+
 export interface ParsedFontSizeDirective {
   fontSize: DialogueFontSize
   verticalAlign?: DialogueVerticalAlign
@@ -19,6 +21,7 @@ export type DialogueToken =
       color?: string
       fontSize: DialogueFontSize
       verticalAlign?: DialogueVerticalAlign
+      textAlign?: DialogueTextAlign
       speedCps?: number
       emphasis?: boolean
     }
@@ -29,6 +32,7 @@ export type DialogueToken =
       color?: string
       fontSize: DialogueFontSize
       verticalAlign?: DialogueVerticalAlign
+      textAlign?: DialogueTextAlign
       speedCps?: number
     }
   | {
@@ -41,6 +45,7 @@ export type DialogueToken =
       color?: string
       fontSize: DialogueFontSize
       verticalAlign?: DialogueVerticalAlign
+      textAlign?: DialogueTextAlign
       speedCps?: number
     }
   | {
@@ -55,7 +60,7 @@ export interface DialogueParseOptions {
 const DEFAULT_PLAYER_NAME = '藤丸'
 const HEX_COLOR_RE = /^[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?$/
 const COLOR_DIRECTIVE_ONLY_LINE_RE =
-  /^(?:\[(?:[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?|-)\]\s*)+$/
+  /^(?:\[(?:[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?|-|align(?:\s+(?:left|center|right|-))?)\]\s*)+$/i
 const SPEAKER_SLOT_PREFIX_RE = /^[A-Za-z0-9?Ā]+：/
 
 /**
@@ -297,6 +302,34 @@ export function parseFontSizeDirective(args: string[]): ParsedFontSizeDirective 
 }
 
 /**
+ * Parses `[align <left|center|right|->]`, or bare `[align]` reset, for dialogue text alignment.
+ *
+ * ## JP Corpus Specification (8,897 JP scripts scanned)
+ * - **Coverage**: 249 / 8,897 JP scripts (2.8%), 1,394 total occurrences
+ *   (1,392 inline + 2 standalone lines at `JP/0400070720:L1229` & `JP/9407270311:L274`)
+ *   across 5 eras (`03*` x30, `04*` x17, `05*` x1, `91*` x11, `94*` x190).
+ * - **Case**: 100% lowercase `align`.
+ * - **Forms (all 3 corpus-observed forms)**:
+ *   - `[align]` (674 hits) — reset alignment back to `left` (closing tag).
+ *   - `[align center]` (663 hits) — center-align the current dialogue line.
+ *   - `[align right]` (57 hits) — right-align the current dialogue line.
+ *   - Also accepts `[align left]` / `[align -]` as explicit reset to `left`.
+ *
+ * ## Classic Real JP Script Examples
+ * - `JP/0300060110:L483` — `[align center][f large]『 畏れよ 』[align]` (Part 2 LB5.2 Olympus, first appearance)
+ * - `JP/0400070720:L1229` — standalone `[align center]` before centered confirmation lines (Ordeal Call)
+ * - `JP/0500010530` / `05*` — Part 2 Finale centered dialogue
+ * - `JP/9110390110` / `91*` — Interlude centered/right-aligned dialogue
+ * - `JP/9407270311:L274` — standalone `[align center]` (Event)
+ */
+export function parseAlignDirective(args: string[]): DialogueTextAlign {
+  const raw = (args[0] ?? '').trim().toLowerCase()
+  if (raw === 'center') return 'center'
+  if (raw === 'right') return 'right'
+  return 'left'
+}
+
+/**
  * Parses an FGO dialogue string (or speaker string) into renderable
  * typewriter units, handling `[r]`, `[#kanji:ruby]` (furigana), `[#text]`
  * (single-part bouten / emphasis dots: 3,923 / 8,897 JP scripts, 11,980 hits,
@@ -319,6 +352,7 @@ export function parseDialogueTokens(
   let activeColor: string | undefined
   let fontSize: DialogueFontSize = 'normal'
   let verticalAlign: DialogueVerticalAlign | undefined
+  let textAlign: DialogueTextAlign = 'left'
   let speedCps: number | undefined
 
   const pushText = (str: string, emphasis = false) => {
@@ -333,6 +367,7 @@ export function parseDialogueTokens(
           color,
           fontSize,
           ...(verticalAlign ? { verticalAlign } : {}),
+          ...(textAlign !== 'left' ? { textAlign } : {}),
           speedCps,
           ...(emphasis ? { emphasis: true } : {}),
         })
@@ -394,6 +429,7 @@ export function parseDialogueTokens(
           color,
           fontSize,
           ...(verticalAlign ? { verticalAlign } : {}),
+          ...(textAlign !== 'left' ? { textAlign } : {}),
           speedCps,
         })
         continue
@@ -446,6 +482,7 @@ export function parseDialogueTokens(
           color,
           fontSize,
           verticalAlign,
+          ...(textAlign !== 'left' ? { textAlign } : {}),
           speedCps,
         })
       }
@@ -456,6 +493,11 @@ export function parseDialogueTokens(
       const parsed = parseFontSizeDirective(parts.slice(1))
       fontSize = parsed.fontSize
       verticalAlign = parsed.verticalAlign
+      continue
+    }
+
+    if (cmd === 'align') {
+      textAlign = parseAlignDirective(parts.slice(1))
       continue
     }
 

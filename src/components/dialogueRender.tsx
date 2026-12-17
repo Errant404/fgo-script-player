@@ -2,6 +2,7 @@ import type { CSSProperties, ReactNode } from 'react'
 import {
   countRevealUnits,
   type DialogueFontSize,
+  type DialogueTextAlign,
   type DialogueToken,
   type DialogueVerticalAlign,
 } from '../core/dialogueText.ts'
@@ -30,6 +31,64 @@ export interface RenderDialogueOptions {
 }
 
 export function renderDialogueTokens(
+  tokens: readonly DialogueToken[],
+  visibleUnits: number,
+  options?: RenderDialogueOptions,
+): ReactNode[] {
+  const hasExplicitAlign = tokens.some(
+    (t) => t.kind !== 'br' && t.textAlign !== undefined && t.textAlign !== 'left',
+  )
+  if (!hasExplicitAlign) {
+    return renderFlatDialogueTokens(tokens, visibleUnits, options)
+  }
+
+  // Group tokens by line so each line receives its own block-level CSS `textAlign`.
+  const lines: DialogueToken[][] = [[]]
+  for (const token of tokens) {
+    if (token.kind === 'br') {
+      lines.push([])
+    } else {
+      lines[lines.length - 1].push(token)
+    }
+  }
+
+  const totalReveal = countRevealUnits(tokens)
+  let remaining = visibleUnits
+  const lineBlocks: ReactNode[] = []
+
+  for (let i = 0; i < lines.length; i++) {
+    const lineTokens = lines[i]
+    if (remaining <= 0 && visibleUnits < totalReveal) {
+      break
+    }
+    const lineUnits = countRevealUnits(lineTokens)
+    const sliceVisible = Math.min(remaining, lineUnits)
+    remaining -= sliceVisible
+
+    let lineAlign: DialogueTextAlign = 'left'
+    for (const t of lineTokens) {
+      if (t.kind !== 'br' && t.textAlign && t.textAlign !== 'left') {
+        lineAlign = t.textAlign
+        break
+      }
+    }
+
+    const lineNodes = renderFlatDialogueTokens(lineTokens, sliceVisible, options)
+    lineBlocks.push(
+      <span
+        key={`al-${i}`}
+        data-text-align={lineAlign}
+        style={{ display: 'block', textAlign: lineAlign }}
+      >
+        {lineNodes.length > 0 ? lineNodes : '\u00A0'}
+      </span>,
+    )
+  }
+
+  return lineBlocks
+}
+
+function renderFlatDialogueTokens(
   tokens: readonly DialogueToken[],
   visibleUnits: number,
   options?: RenderDialogueOptions,
