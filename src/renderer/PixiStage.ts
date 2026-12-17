@@ -64,7 +64,7 @@ import { CutinLayer } from './layers/Cutin.ts'
 import { EffectOverlay } from './layers/Effect.ts'
 import { MovieLayer } from './layers/Movie.ts'
 import { OverlayLayer } from './layers/Overlay.ts'
-import type { StageLayer } from './layers/types.ts'
+import type { StageLayer } from './StageLayer.ts'
 import { WipeLayer } from './layers/Wipe.ts'
 
 // Cap device pixel ratio at 2x to keep WebGL2 framebuffer fill-rate bounded on HiDPI displays.

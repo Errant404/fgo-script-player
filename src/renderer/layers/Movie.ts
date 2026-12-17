@@ -4,8 +4,8 @@ import type {
   StageMovieOptions,
   WaitHandle,
 } from '../../core/types.ts'
-import { resolvedWaitHandle } from '../tween.ts'
-import type { StageLayer } from './types.ts'
+import { resolvedWaitHandle } from '../Tween.ts'
+import type { StageLayer } from '../StageLayer.ts'
 
 // HTMLMediaElement.HAVE_CURRENT_DATA: enough decoded frame data to upload to WebGL2.
 const VIDEO_HAVE_CURRENT_DATA = 2

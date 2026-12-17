@@ -4,7 +4,7 @@ import type {
   StageBackgroundOptions,
   WaitHandle,
 } from '../../core/types.ts'
-import type { StageLayer } from './types.ts'
+import type { StageLayer } from '../StageLayer.ts'
 
 export const DEFAULT_BACK_CAMERA_COLOR = 0x000000
 

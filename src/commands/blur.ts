@@ -92,7 +92,7 @@ export function parseBlurOffArgs(args: string[]): ParsedBlurOffArgs | null {
  * Applies a PixiJS v8 `BlurFilter` across camera-managed stage containers
  * (`background`, `backgroundEffect`, `characters`) while keeping UI and top
  * overlays sharp, smoothly tweening blur strength over `durationSec` via
- * `src/renderer/tween.ts` and registering a `'blur'` wait handle (`[wait blur]`).
+ * `src/renderer/Tween.ts` and registering a `'blur'` wait handle (`[wait blur]`).
  *
  * ## Classic Real JP Script Examples
  * - `JP/0300050610:L118` (`[blur lens 1 3 20]` — Part 2 LB5, first appearance)

@@ -4,7 +4,7 @@ import '../commands/index.ts'
 import {
   DIALOGUE_FONT_SIZE_EM,
   renderDialogueTokens,
-} from '../components/dialogueRender.tsx'
+} from '../components/utils/dialogueRender.tsx'
 import { AudioEngine } from './audio.ts'
 import {
   advanceTypewriterReveal,

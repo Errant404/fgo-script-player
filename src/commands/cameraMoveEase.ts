@@ -108,7 +108,7 @@ export function parseCameraRollMoveArgs(
  *   `easeOutBack` x6, `easeOutElastic` x6, `easeInOutCubic` x3,
  *   `easeInExpo` x3, `easeInQuart` x3, `easeInCubic` x3, `easeInBack` x2,
  *   `easeInQuint` x2, `easeInOutQuart` x1, `easeInOutBounce` x1) — evaluated
- *   in `src/renderer/tween.ts`.
+ *   in `src/renderer/Tween.ts`.
  * - **Wait synchronization**: Registers on `'camera'` wait channel for all 110
  *   `[wait camera]` pairings.
  *

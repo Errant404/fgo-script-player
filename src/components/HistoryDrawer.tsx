@@ -4,7 +4,7 @@ import {
   parseSpeakerTokens,
 } from '../core/dialogueText.ts'
 import type { HistoryEntry, Region } from '../core/types.ts'
-import { renderDialogueTokens } from './dialogueRender.tsx'
+import { renderDialogueTokens } from './utils/dialogueRender.tsx'
 
 interface HistoryDrawerProps {
   entries: HistoryEntry[]

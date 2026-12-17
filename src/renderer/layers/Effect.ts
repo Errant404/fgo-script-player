@@ -4,8 +4,8 @@ import type {
   StageEffectOptions,
   WaitHandle,
 } from '../../core/types.ts'
-import { resolvedWaitHandle } from '../tween.ts'
-import type { StageLayer } from './types.ts'
+import { resolvedWaitHandle } from '../Tween.ts'
+import type { StageLayer } from '../StageLayer.ts'
 
 export type EffectFamily =
   | 'sepia'

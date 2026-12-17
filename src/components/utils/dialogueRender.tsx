@@ -5,9 +5,9 @@ import {
   type DialogueTextAlign,
   type DialogueToken,
   type DialogueVerticalAlign,
-} from '../core/dialogueText.ts'
-import { getMarkImageUrl } from '../core/loader.ts'
-import type { Region } from '../core/types.ts'
+} from '../../core/dialogueText.ts'
+import { getMarkImageUrl } from '../../core/loader.ts'
+import type { Region } from '../../core/types.ts'
 
 /**
  * W3C CSS Fonts Module Level 4 §3.5 absolute-size keyword scale ratios

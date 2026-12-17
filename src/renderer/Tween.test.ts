@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { evaluateEasing, lerp, resolvedWaitHandle, Tween } from './tween.ts'
+import { evaluateEasing, lerp, resolvedWaitHandle, Tween } from './Tween.ts'
 
 describe('renderer tween utility', () => {
   it('lerps linearly and evaluates easing endpoints cleanly', () => {

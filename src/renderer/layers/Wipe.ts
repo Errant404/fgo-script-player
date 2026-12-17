@@ -4,8 +4,8 @@ import type {
   WaitHandle,
   WipeState,
 } from '../../core/types.ts'
-import { resolvedWaitHandle, Tween } from '../tween.ts'
-import type { StageLayer } from './types.ts'
+import { resolvedWaitHandle, Tween } from '../Tween.ts'
+import type { StageLayer } from '../StageLayer.ts'
 
 const PATTERN_TO_ID: Record<string, number> = {
   cinema: 0,

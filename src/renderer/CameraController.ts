@@ -17,8 +17,8 @@ import type {
   StageShakeOptions,
   WaitHandle,
 } from '../core/types.ts'
-import type { StageLayer } from './layers/types.ts'
-import { lerp, resolvedWaitHandle, Tween } from './tween.ts'
+import type { StageLayer } from './StageLayer.ts'
+import { lerp, resolvedWaitHandle, Tween } from './Tween.ts'
 
 /**
  * Minimum oscillation cycle (1 frame at 60 FPS) used when a script specifies

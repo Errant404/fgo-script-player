@@ -7,7 +7,7 @@ import { parseScript } from '../core/parser.ts'
 import { ScriptRuntime } from '../core/runtime.ts'
 import type { StageController } from '../core/types.ts'
 import { CameraController } from '../renderer/CameraController.ts'
-import { evaluateEasing } from '../renderer/tween.ts'
+import { evaluateEasing } from '../renderer/Tween.ts'
 import {
   parseCameraMoveEaseArgs,
   parseCameraRollArgs,

@@ -11,8 +11,8 @@ import type {
   StagePictureFrameOptions,
   WaitHandle,
 } from '../../core/types.ts'
-import { lerp, resolvedWaitHandle, Tween } from '../tween.ts'
-import type { StageLayer } from './types.ts'
+import { lerp, resolvedWaitHandle, Tween } from '../Tween.ts'
+import type { StageLayer } from '../StageLayer.ts'
 
 interface ActiveFlashTween {
   mode: 'once' | 'loop'

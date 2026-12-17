@@ -17,8 +17,8 @@ import type {
 import {
   composeCharaFigureTexture,
   layoutCharaFigureSprite,
-} from '../figureComposite.ts'
-import type { StageLayer } from './types.ts'
+} from '../utils/figureComposite.ts'
+import type { StageLayer } from '../StageLayer.ts'
 
 const HOLOGRAM_TINT = 0x8be9ff // Procedural hologram cyan tint
 const HOLOGRAM_TARGET_ALPHA = 0.88 // Procedural hologram steady-state translucency

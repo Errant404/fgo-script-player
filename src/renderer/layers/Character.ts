@@ -32,9 +32,9 @@ import type {
 import {
   composeCharaFigureTexture,
   layoutCharaFigureSprite,
-} from '../figureComposite.ts'
-import { evaluateEasing, lerp, resolvedWaitHandle, Tween } from '../tween.ts'
-import type { StageLayer } from './types.ts'
+} from '../utils/figureComposite.ts'
+import { evaluateEasing, lerp, resolvedWaitHandle, Tween } from '../Tween.ts'
+import type { StageLayer } from '../StageLayer.ts'
 
 export const CHARA_TALK_HIGHLIGHT_TINT = 0xffffff // Full brightness (neutral white tint) for active speakers
 export const CHARA_TALK_DIM_TINT = 0x808080 // 50% gray multiply tint for dimmed non-speaking characters

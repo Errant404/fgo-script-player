@@ -10,8 +10,8 @@ import {
   BASE_FIGURE_HEIGHT,
   DEFAULT_FACE_SIZE,
   STAGE_WIDTH_STANDARD,
-} from '../core/constants.ts'
-import type { SvtScriptMeta } from '../core/types.ts'
+} from '../../core/constants.ts'
+import type { SvtScriptMeta } from '../../core/types.ts'
 
 export interface CharaFigureCompositeState {
   sourceTexture: Texture

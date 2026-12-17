@@ -14,7 +14,7 @@ import {
   parseSpeakerTokens,
 } from '../core/dialogueText.ts'
 import type { DialogueState, Region } from '../core/types.ts'
-import { renderDialogueTokens } from './dialogueRender.tsx'
+import { renderDialogueTokens } from './utils/dialogueRender.tsx'
 
 export interface DialogueBoxHandle {
   isComplete(): boolean
