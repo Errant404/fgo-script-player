@@ -511,6 +511,13 @@ export interface AudioController {
     opts?: { volume?: number; fadeSec?: number; loop?: boolean; instant?: boolean },
   ): Promise<WaitHandle>
   stopSe(id?: string, fadeOutSec?: number): void
+  setSeTrackVolume?(
+    id: string,
+    volume: number,
+    durationSec?: number,
+    instant?: boolean,
+  ): void
+  getSeTrackVolume?(id: string): number | undefined
   playVoice(
     id: string,
     url: string,

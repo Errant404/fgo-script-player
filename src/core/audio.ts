@@ -23,6 +23,7 @@ interface ActiveSeTrack {
   element: HTMLAudioElement
   sourceNode: MediaElementAudioSourceNode | null
   gainNode: GainNode | null
+  volume: number
   loop: boolean
   resolveEnded: () => void
   endedSettled: boolean
@@ -468,6 +469,7 @@ export class AudioEngine implements AudioController {
         element: createHeadlessAudioMock(url),
         sourceNode: null,
         gainNode: null,
+        volume,
         loop,
         resolveEnded: () => {
           if (!mockTrack.endedSettled) {
@@ -508,6 +510,7 @@ export class AudioEngine implements AudioController {
       element,
       sourceNode,
       gainNode,
+      volume,
       loop,
       resolveEnded: () => {
         if (!track.endedSettled) {
@@ -560,6 +563,46 @@ export class AudioEngine implements AudioController {
       promise: endedPromise,
       settleNow: () => track.resolveEnded(),
     }
+  }
+
+  setSeTrackVolume(
+    id: string,
+    volume: number,
+    durationSec = 0,
+    instant = false,
+  ): void {
+    const safeVolume = Math.max(0, Number.isFinite(volume) ? volume : 1)
+    const safeDuration = Math.max(
+      0,
+      Number.isFinite(durationSec) ? durationSec : 0,
+    )
+
+    for (const track of this.activeSe) {
+      if (track.id !== id) continue
+      track.volume = safeVolume
+      if (this.audioCtx && track.gainNode) {
+        const now = this.audioCtx.currentTime
+        track.gainNode.gain.cancelScheduledValues(now)
+        if (instant || safeDuration <= 0) {
+          track.gainNode.gain.setValueAtTime(safeVolume, now)
+        } else {
+          track.gainNode.gain.setValueAtTime(track.gainNode.gain.value, now)
+          track.gainNode.gain.linearRampToValueAtTime(
+            safeVolume,
+            now + safeDuration,
+          )
+        }
+      }
+    }
+  }
+
+  getSeTrackVolume(id: string): number | undefined {
+    for (const track of this.activeSe) {
+      if (track.id === id) {
+        return track.volume
+      }
+    }
+    return undefined
   }
 
   stopSe(id?: string, fadeOutSec = 0): void {
