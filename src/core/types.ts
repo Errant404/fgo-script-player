@@ -341,6 +341,7 @@ export interface StageCharacterMoveOptions {
   toY: number
   durationSec: number
   easing?: string
+  returnToStart?: boolean
   instant?: boolean
 }
 

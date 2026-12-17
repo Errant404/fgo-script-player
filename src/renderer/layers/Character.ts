@@ -248,6 +248,7 @@ interface ActiveCharaMoveTween {
   durationSec: number
   elapsedSec: number
   easing?: string
+  returnToStart?: boolean
   resolve: () => void
   settled: boolean
 }
@@ -577,6 +578,7 @@ export class CharacterLayer {
       toY,
       durationSec,
       easing,
+      returnToStart = false,
       instant = false,
     } = options
     const safeDuration = Math.max(0, Number.isFinite(durationSec) ? durationSec : 0)
@@ -589,16 +591,24 @@ export class CharacterLayer {
     }
 
     if (entry.moveTween && !entry.moveTween.settled) {
+      // If interrupting an active round-trip lunge, restore its rest position first so
+      // back-to-back [charaMoveReturn] calls never drift away from the rest anchor.
+      if (entry.moveTween.returnToStart) {
+        entry.x = entry.moveTween.fromX
+        entry.y = entry.moveTween.fromY
+      }
       entry.moveTween.settled = true
       entry.moveTween.resolve()
       entry.moveTween = null
     }
 
     if (instant || safeDuration <= 0) {
-      entry.x = toX
-      entry.y = toY
-      entry.sprite.x = this.logicalWidth / 2 + toX + entry.shakeOffsetX
-      entry.sprite.y = -toY + entry.shakeOffsetY
+      const targetX = returnToStart ? entry.x : toX
+      const targetY = returnToStart ? entry.y : toY
+      entry.x = targetX
+      entry.y = targetY
+      entry.sprite.x = this.logicalWidth / 2 + targetX + entry.shakeOffsetX
+      entry.sprite.y = -targetY + entry.shakeOffsetY
       return {
         promise: Promise.resolve(),
         settleNow: () => {},
@@ -621,6 +631,7 @@ export class CharacterLayer {
       durationSec: safeDuration,
       elapsedSec: 0,
       easing,
+      returnToStart,
       resolve: resolveFn,
       settled: false,
     }
@@ -1016,7 +1027,13 @@ export class CharacterLayer {
       if (moveTween && !moveTween.settled) {
         moveTween.elapsedSec += dtSec
         const rawProgress = Math.min(1, moveTween.elapsedSec / moveTween.durationSec)
-        const eased = evaluateEasing(moveTween.easing, rawProgress)
+        // Round-trip lunge (`[charaMoveReturn]`): outbound 0..0.5 -> peak at 0.5 -> return 0.5..1.0.
+        const travelProgress = moveTween.returnToStart
+          ? rawProgress <= 0.5
+            ? rawProgress * 2
+            : (1 - rawProgress) * 2
+          : rawProgress
+        const eased = evaluateEasing(moveTween.easing, travelProgress)
         entry.x = moveTween.fromX + (moveTween.toX - moveTween.fromX) * eased
         entry.y = moveTween.fromY + (moveTween.toY - moveTween.fromY) * eased
         entry.sprite.x = this.logicalWidth / 2 + entry.x + entry.shakeOffsetX
@@ -1058,10 +1075,12 @@ export class CharacterLayer {
   ): void {
     if (moveTween.settled) return
     moveTween.settled = true
-    entry.x = moveTween.toX
-    entry.y = moveTween.toY
-    entry.sprite.x = this.logicalWidth / 2 + moveTween.toX + entry.shakeOffsetX
-    entry.sprite.y = -moveTween.toY + entry.shakeOffsetY
+    const finalX = moveTween.returnToStart ? moveTween.fromX : moveTween.toX
+    const finalY = moveTween.returnToStart ? moveTween.fromY : moveTween.toY
+    entry.x = finalX
+    entry.y = finalY
+    entry.sprite.x = this.logicalWidth / 2 + finalX + entry.shakeOffsetX
+    entry.sprite.y = -finalY + entry.shakeOffsetY
     entry.moveTween = null
     moveTween.resolve()
   }
