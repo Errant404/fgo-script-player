@@ -320,6 +320,7 @@ export class ScriptRuntime {
     this.pauseReason = null
     this.sourceRange = null
     this.fullScreen = false
+    this.stage?.setFullScreen?.(false)
     this.skipEnabled = true
     this.characters = {}
     this.flags = {}
