@@ -55,4 +55,31 @@ describe('parser & color utilities', () => {
     expect(hex8.alpha).toBeCloseTo(0x80 / 255, 5)
     expect(parseFadeColor('D').valid).toBe(false)
   })
+
+  it('classifies all JP choice-line forms as non-dialogue while preserving bare ？ dialogue', () => {
+    const raw = [
+      '？1：……何かの鳴き声……？',
+      '？1,5010：クリストファー君！',
+      '？2,6010：別の選択肢',
+      '？1,1000,saveMaterial：それはどういう……？',
+      '？1,7000,none,trueRoute：頭突き！',
+      '？？,5006：選択無し：10.0 SE_23,23_ade891 SE_23,23_ade903',
+      '？！',
+      '？',
+      '？？？',
+    ].join('\n')
+
+    const parsed = parseScript(raw, 'JP', '9406041120')
+    expect(parsed.nodes.map((n) => n.kind)).toEqual([
+      'comment',
+      'comment',
+      'comment',
+      'comment',
+      'comment',
+      'comment',
+      'comment',
+      'text',
+      'text',
+    ])
+  })
 })

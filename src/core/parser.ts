@@ -42,6 +42,21 @@ const STANDALONE_TAGS_RE = /^(\[[^[\]]+\]\s*)+$/
 const INLINE_FORMAT_PREFIX_RE = /^(?:[#&%-]|[0-9a-fA-F]{6}$)/
 const INLINE_TEXT_ONLY_COMMANDS = new Set(['r', 'line', 'f', 's', 'speed'])
 
+/**
+ * Matches all FGO choice-block directive lines observed across the 8,897-script JP corpus:
+ * - Standard numbered choice: `？1：...` (58,379 hits, e.g. `JP/0100000011:L29`)
+ * - Choice-block terminator: `？！` (37,675 hits, e.g. `JP/0100000011:L33`)
+ * - Route/flag parameterized choice: `？1,5010：...` (121 hits, e.g. `JP/9406041120:L556`,
+ *   `JP/0300052111:L623`, `JP/0400040740:L703`, `JP/0500010320:L180`, `JP/9120530230:L973`)
+ * - Multi-parameter choice flags: `？1,1000,saveMaterial：...` (18 hits, e.g. `JP/0300090260:L270`)
+ *   and `？1,7000,none,trueRoute：...` (2 hits, `JP/9406280830:L391,L393`)
+ * - Timed/no-selection fallback choice: `？？,5006：選択無し：...` (3 hits, `JP/9408791260:L379,L388,L397`)
+ *
+ * Excludes bare dialogue lines starting with `？` (e.g. `？` at `JP/0400070710:L81`,
+ * `？？？` at `JP/9413931610:L831`).
+ */
+const CHOICE_LINE_RE = /^？(?:！|(?:[1-9]\d*|？)(?:,[^：\s]+)*：)/
+
 function isPureCommandLine(trimmed: string): boolean {
   if (!STANDALONE_TAGS_RE.test(trimmed)) {
     return false
@@ -143,7 +158,7 @@ export function parseScript(
       continue
     }
 
-    if (trimmed.startsWith('＄') || trimmed.startsWith('//') || /^？(?:[1-9]：|！)/.test(trimmed)) {
+    if (trimmed.startsWith('＄') || trimmed.startsWith('//') || CHOICE_LINE_RE.test(trimmed)) {
       nodes.push({ kind: 'comment', raw: trimmed, line: lineNum })
       continue
     }
