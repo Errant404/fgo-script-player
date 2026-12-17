@@ -37,6 +37,7 @@ function createEmptyDialogue(): DialogueState {
     instantReveal: false,
     sourceRange: null,
     shake: null,
+    turnPageEnabled: true,
   }
 }
 
@@ -673,6 +674,16 @@ export class ScriptRuntime {
           }
         }
       },
+      setTurnPageEnabled: (enabled) => {
+        if ((this.dialogue.turnPageEnabled ?? true) === enabled) return
+        this.dialogue = {
+          ...this.dialogue,
+          turnPageEnabled: enabled,
+        }
+        if (!instant) {
+          this.emit()
+        }
+      },
       requestPause: (reason) => {
         this.stepPauseRequested = reason
         if (reason === 'end') {
@@ -752,6 +763,7 @@ export class ScriptRuntime {
       instantReveal: instant,
       sourceRange: range,
       shake: this.dialogue.shake ? { ...this.dialogue.shake } : null,
+      turnPageEnabled: this.dialogue.turnPageEnabled ?? true,
     }
 
     this.history.push({

@@ -357,7 +357,7 @@ export const DialogueBox = forwardRef<DialogueBoxHandle, DialogueBoxProps>(
         <div className="dialogue-body" data-testid="dialogue-text">
           {renderedBody}
         </div>
-        {isComplete && awaitingAdvance && (
+        {isComplete && awaitingAdvance && dialogue.turnPageEnabled !== false && (
           <span
             className="dialogue-turn-page"
             data-testid="dialogue-advance-indicator"

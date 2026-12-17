@@ -172,6 +172,7 @@ export interface DialogueState {
   instantReveal: boolean
   sourceRange: [number, number] | null
   shake?: MessageShakeState | null
+  turnPageEnabled?: boolean
 }
 
 export interface HistoryEntry {
@@ -644,6 +645,7 @@ export interface CommandContext {
   commitDialogue(line: number): void
   clearPendingDialogue(): void
   clearDialogueText?(): void
+  setTurnPageEnabled?(enabled: boolean): void
   requestPause(reason: string): void
   jumpToNextLabel(labelName: string): boolean
   setFlag?(key: string, value: string): void
