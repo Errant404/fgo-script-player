@@ -61,6 +61,7 @@ interface ActiveCharaMoveTween {
   durationSec: number
   elapsedSec: number
   easing?: string
+  returnEasing?: string
   returnToStart?: boolean
   resolve: () => void
   settled: boolean
@@ -535,6 +536,7 @@ export class CharacterLayer implements StageLayer {
       toY,
       durationSec,
       easing,
+      returnEasing,
       returnToStart = false,
       instant = false,
     } = options
@@ -588,6 +590,7 @@ export class CharacterLayer implements StageLayer {
       durationSec: safeDuration,
       elapsedSec: 0,
       easing,
+      returnEasing,
       returnToStart,
       resolve: resolveFn,
       settled: false,
@@ -1227,13 +1230,21 @@ export class CharacterLayer implements StageLayer {
       if (moveTween && !moveTween.settled) {
         moveTween.elapsedSec += dtSec
         const rawProgress = Math.min(1, moveTween.elapsedSec / moveTween.durationSec)
-        // Round-trip lunge (`[charaMoveReturn]`): outbound 0..0.5 -> peak at 0.5 -> return 0.5..1.0.
-        const travelProgress = moveTween.returnToStart
-          ? rawProgress <= 0.5
-            ? rawProgress * 2
-            : (1 - rawProgress) * 2
-          : rawProgress
-        const eased = evaluateEasing(moveTween.easing, travelProgress)
+        // Round-trip lunge (`[charaMoveReturn]` / `[charaMoveReturnEase]`):
+        // outbound 0..0.5 -> peak at 0.5 -> return 0.5..1.0.
+        let eased: number
+        if (moveTween.returnToStart) {
+          if (rawProgress <= 0.5) {
+            eased = evaluateEasing(moveTween.easing, rawProgress * 2)
+          } else if (moveTween.returnEasing) {
+            eased =
+              1 - evaluateEasing(moveTween.returnEasing, (rawProgress - 0.5) * 2)
+          } else {
+            eased = evaluateEasing(moveTween.easing, (1 - rawProgress) * 2)
+          }
+        } else {
+          eased = evaluateEasing(moveTween.easing, rawProgress)
+        }
         entry.x = moveTween.fromX + (moveTween.toX - moveTween.fromX) * eased
         entry.y = moveTween.fromY + (moveTween.toY - moveTween.fromY) * eased
         entry.sprite.x = this.logicalWidth / 2 + entry.x + entry.shakeOffsetX

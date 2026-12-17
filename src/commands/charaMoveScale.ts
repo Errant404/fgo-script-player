@@ -5,6 +5,7 @@ export interface ParsedCharaMoveScaleArgs {
   slot: string
   targetScale: number
   durationSec: number
+  easing?: string
 }
 
 /**
@@ -26,7 +27,10 @@ export function parseCharaMoveScaleArgs(
   if (!slot || targetScale === null || durationSec === null) {
     return null
   }
-  return { slot, targetScale, durationSec }
+  const easing = args[3]?.trim() || undefined
+  return easing
+    ? { slot, targetScale, durationSec, easing }
+    : { slot, targetScale, durationSec }
 }
 
 /**
@@ -100,6 +104,7 @@ export const charaMoveScaleCommand = registerCommand({
         slot: parsed.slot,
         toScale: parsed.targetScale,
         durationSec: parsed.durationSec,
+        easing: parsed.easing,
         instant,
       })
       if (!instant) {

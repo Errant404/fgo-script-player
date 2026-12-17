@@ -59,6 +59,7 @@ export const charaMoveReturnCommand = registerCommand({
     }
 
     const parsed = parseCharaMoveArgs(args, slotState)
+    const returnEasing = args[4]?.trim() || undefined
 
     if (ctx.stage?.moveCharacter) {
       const handle = ctx.stage.moveCharacter({
@@ -67,6 +68,7 @@ export const charaMoveReturnCommand = registerCommand({
         toY: parsed.y,
         durationSec: parsed.durationSec,
         easing: parsed.easing,
+        returnEasing,
         returnToStart: true,
         instant: ctx.instant,
       })
