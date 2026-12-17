@@ -70,6 +70,7 @@ export class ScriptRuntime {
   private skipEnabled = true
   private characters: Record<string, CharacterSlotState> = {}
   private flags: Record<string, string> = {}
+  private masterGender: 'male' | 'female' = 'male'
   private stepJumpCount = 0
   private charaTalk: CharacterTalkState = createDefaultCharaTalk()
   private dialogue: DialogueState = createEmptyDialogue()
@@ -131,6 +132,14 @@ export class ScriptRuntime {
       activeChannels: this.waits.listActiveChannels(),
       waitingForTouch: this.waits.hasPendingTouch(),
     }
+  }
+
+  setMasterGender(gender: 'male' | 'female'): void {
+    this.masterGender = gender
+  }
+
+  getMasterGender(): 'male' | 'female' {
+    return this.masterGender
   }
 
   getState(): RuntimeState {
@@ -198,6 +207,7 @@ export class ScriptRuntime {
         Object.entries(this.characters).map(([k, v]) => [k, { ...v }]),
       ),
       flags: { ...this.flags },
+      masterGender: this.masterGender,
       charaTalk: {
         ...this.charaTalk,
         activeSlots: [...this.charaTalk.activeSlots],
@@ -499,6 +509,7 @@ export class ScriptRuntime {
     return {
       region: script?.region ?? 'JP',
       scriptId: script?.scriptId ?? '',
+      masterGender: this.masterGender,
       instant,
       signal,
       stage: this.stage,

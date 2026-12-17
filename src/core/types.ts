@@ -269,6 +269,7 @@ export interface RuntimeState {
   communicationChara?: CommunicationCharaState
   characters: Record<string, CharacterSlotState>
   flags?: Record<string, string>
+  masterGender?: 'male' | 'female'
   charaTalk: CharacterTalkState
   dialogue: DialogueState
   history: HistoryEntry[]
@@ -610,6 +611,7 @@ export interface AssetLoaderController {
 export interface CommandContext {
   readonly region: Region
   readonly scriptId: string
+  readonly masterGender?: 'male' | 'female'
   readonly instant: boolean
   readonly signal: AbortSignal
   readonly stage: StageController | null

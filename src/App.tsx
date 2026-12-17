@@ -134,6 +134,7 @@ export function App() {
     const loader = new AssetLoader()
     const audio = new AudioEngine(loader, initialUrl.region ?? settings.region)
     const runtime = new ScriptRuntime(audio, loader, null)
+    runtime.setMasterGender(settings.masterGender)
     return { loader, audio, runtime }
     // Create engine services once for the lifetime of the app.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -156,7 +157,8 @@ export function App() {
     services.audio.setBgmVolume(settings.bgmVolume)
     services.audio.setSeVolume(settings.seVolume)
     services.audio.setVoiceVolume(settings.voiceVolume)
-  }, [settings, services.audio])
+    services.runtime.setMasterGender(settings.masterGender)
+  }, [settings, services.audio, services.runtime])
 
   // Mount PixiJS v8 WebGL2 stage (StrictMode-safe: fresh PixiStage per mount).
   useEffect(() => {
