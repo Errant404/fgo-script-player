@@ -344,6 +344,19 @@ export interface SpriteMaskState {
   slotModes: Record<string, SpriteMaskMode>
 }
 
+export interface FsmObjectState {
+  slot: string
+  assetPath: string
+  objectName: string
+  layer: string | null
+  x: number
+  y: number
+  state: string | null
+  lastEvent: string | null
+  floats: Record<string, number>
+  strings: Record<string, string>
+}
+
 export interface RuntimeState {
   region: Region
   scriptId: string
@@ -367,6 +380,7 @@ export interface RuntimeState {
   effects?: ActiveEffectState[]
   communicationChara?: CommunicationCharaState
   characters: Record<string, CharacterSlotState>
+  fsmObjects?: Record<string, FsmObjectState>
   flags?: Record<string, string>
   masterGender?: 'male' | 'female'
   charaTalk: CharacterTalkState
@@ -982,6 +996,9 @@ export interface CommandContext {
   jumpToNextLabel(labelName: string): boolean
   setFlag?(key: string, value: string): void
   getFlag?(key: string): string | undefined
+  setFsmObject?(slot: string, state: FsmObjectState): void
+  getFsmObject?(slot: string): FsmObjectState | undefined
+  deleteFsmObject?(slot: string): void
   isQuestCleared?(questId: string, phase?: number): boolean
   enterIfClear?(questId: string): boolean
   enterElse?(): boolean

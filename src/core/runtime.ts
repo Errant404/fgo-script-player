@@ -9,6 +9,7 @@ import type {
   CharacterTalkState,
   CommandContext,
   DialogueState,
+  FsmObjectState,
   GapRecord,
   HistoryEntry,
   ParsedCommand,
@@ -94,6 +95,7 @@ export class ScriptRuntime {
   private tapSkip: TapSkipState = createEmptyTapSkip()
   private autoAndBackLogEnabled = true
   private characters: Record<string, CharacterSlotState> = {}
+  private fsmObjects: Record<string, FsmObjectState> = {}
   private flags: Record<string, string> = {}
   private masterGender: 'male' | 'female' = 'male'
   private defaultQuestCleared = true
@@ -386,6 +388,12 @@ export class ScriptRuntime {
       characters: Object.fromEntries(
         Object.entries(this.characters).map(([k, v]) => [k, { ...v }]),
       ),
+      fsmObjects: Object.fromEntries(
+        Object.entries(this.fsmObjects).map(([k, v]) => [
+          k,
+          { ...v, floats: { ...v.floats }, strings: { ...v.strings } },
+        ]),
+      ),
       flags: { ...this.flags },
       masterGender: this.masterGender,
       charaTalk: {
@@ -472,6 +480,7 @@ export class ScriptRuntime {
     this.tapSkip = createEmptyTapSkip()
     this.autoAndBackLogEnabled = true
     this.characters = {}
+    this.fsmObjects = {}
     this.flags = {}
     this.ifClearMatched = false
     this.stepJumpCount = 0
@@ -957,6 +966,25 @@ export class ScriptRuntime {
         this.flags[key] = value
       },
       getFlag: (key) => this.flags[key],
+      setFsmObject: (slot, state) => {
+        this.fsmObjects[slot] = {
+          ...state,
+          floats: { ...state.floats },
+          strings: { ...state.strings },
+        }
+      },
+      getFsmObject: (slot) => {
+        const current = this.fsmObjects[slot]
+        if (!current) return undefined
+        return {
+          ...current,
+          floats: { ...current.floats },
+          strings: { ...current.strings },
+        }
+      },
+      deleteFsmObject: (slot) => {
+        delete this.fsmObjects[slot]
+      },
       enterIfClear: (questId) => this.enterIfClearInternal(questId),
       enterElse: () => this.enterElseInternal(),
       exitIfClear: () => this.exitIfClearInternal(),
