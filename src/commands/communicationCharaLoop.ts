@@ -28,6 +28,7 @@ export function parseCommunicationCharaLoopArgs(
     return null
   }
 
+  // JP corpus defaults: center slot (1), Chaldea hologram frame (5), variant 0, neutral face 0.
   const posRaw = (args[1] ?? '1').trim()
   let positionIndex = 1
   let x: number | undefined

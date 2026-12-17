@@ -24,6 +24,7 @@ export function parseCommunicationCharaArgs(
   if (!charaGraphId) {
     return null
   }
+  // JP corpus defaults: center slot (1), Chaldea hologram frame (5), variant 0, neutral face 0.
   const positionIndex = Number.parseInt(args[1] ?? '1', 10)
   const effectType = Number.parseInt(args[2] ?? '5', 10)
   const variant = Number.parseInt(args[3] ?? '0', 10)

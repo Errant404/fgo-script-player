@@ -6,6 +6,7 @@ import { AssetLoader } from '../core/loader.ts'
 import { parseScript } from '../core/parser.ts'
 import { commandRegistry } from '../core/registry.ts'
 import { ScriptRuntime } from '../core/runtime.ts'
+import { MIN_SHAKE_CYCLE_SEC } from '../renderer/layers/Camera.ts'
 import { CharacterLayer } from '../renderer/layers/Character.ts'
 import { parseCharaShakeArgs } from './charaShake.ts'
 
@@ -39,7 +40,7 @@ describe('[charaShake] command', () => {
     expect(parseCharaShakeArgs(['B', '0', '3', '3', '0.3'])).toEqual({
       ok: true,
       slot: 'B',
-      cycleSec: 0.05,
+      cycleSec: MIN_SHAKE_CYCLE_SEC,
       xAmp: 3,
       yAmp: 3,
       durationSec: 0.3,

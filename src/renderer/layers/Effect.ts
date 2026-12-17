@@ -24,6 +24,14 @@ export interface EffectClassification {
   durationSec: number
 }
 
+// Cap per-tick animation delta at 100ms to prevent visual jumps after background tab pauses.
+const MAX_FRAME_DT_SEC = 0.1
+
+/**
+ * Classifies an FGO `bit_talk_*` effect prefab name into a procedural fallback family
+ * (one-shot durations and Graphics particle parameters below are procedural approximations
+ * because Unity prefab timelines are not bundled in Atlas Academy static assets).
+ */
 export function classifyEffectFamily(name: string): EffectClassification {
   const lower = name.toLowerCase()
   if (lower.includes('sepia')) {
@@ -208,7 +216,7 @@ export class EffectOverlay {
 
   update(dtSec: number): void {
     if (this.instances.length === 0) return
-    const safeDt = Math.max(0, Math.min(0.1, dtSec))
+    const safeDt = Math.max(0, Math.min(MAX_FRAME_DT_SEC, dtSec))
     for (let i = this.instances.length - 1; i >= 0; i -= 1) {
       const inst = this.instances[i]
       inst.elapsedSec += safeDt

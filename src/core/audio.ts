@@ -68,12 +68,19 @@ function sampleAnalyser(
   return { rms, peak }
 }
 
+// Web Audio AnalyserNode standard 2048-sample Float32 PCM time-domain window.
+const ANALYSER_FFT_SIZE = 2048
+// HTMLMediaElement.HAVE_FUTURE_DATA (readyState === 3) without requiring DOM globals in Node.
+const MEDIA_HAVE_FUTURE_DATA = 3
+// Standard normalized Web Audio user bus gain upper bound [0, 1].
+const MAX_BUS_VOLUME = 1
+
 /**
  * Waits until an HTMLAudioElement is ready to play (HAVE_FUTURE_DATA / canplay),
  * treating media `error` or `abort` as settled so loading never deadlocks.
  */
 function waitMediaReady(el: HTMLAudioElement): Promise<void> {
-  if (el.readyState >= 3 || el.error) {
+  if (el.readyState >= MEDIA_HAVE_FUTURE_DATA || el.error) {
     return Promise.resolve()
   }
   return new Promise<void>((resolve) => {
@@ -113,9 +120,15 @@ export class AudioEngine implements AudioController {
   private seAnalyser: AnalyserNode | null = null
   private voiceBus: GainNode | null = null
 
-  private readonly masterBuffer = new Float32Array(new ArrayBuffer(2048 * 4))
-  private readonly bgmBuffer = new Float32Array(new ArrayBuffer(2048 * 4))
-  private readonly seBuffer = new Float32Array(new ArrayBuffer(2048 * 4))
+  private readonly masterBuffer = new Float32Array(
+    new ArrayBuffer(ANALYSER_FFT_SIZE * Float32Array.BYTES_PER_ELEMENT),
+  )
+  private readonly bgmBuffer = new Float32Array(
+    new ArrayBuffer(ANALYSER_FFT_SIZE * Float32Array.BYTES_PER_ELEMENT),
+  )
+  private readonly seBuffer = new Float32Array(
+    new ArrayBuffer(ANALYSER_FFT_SIZE * Float32Array.BYTES_PER_ELEMENT),
+  )
 
   private activeBgm: ActiveBgmTrack | null = null
   private readonly fadingOutBgm = new Map<
@@ -168,12 +181,12 @@ export class AudioEngine implements AudioController {
     const ctx = new Ctor()
     const masterGain = ctx.createGain()
     const masterAnalyser = ctx.createAnalyser()
-    masterAnalyser.fftSize = 2048
+    masterAnalyser.fftSize = ANALYSER_FFT_SIZE
 
     const bgmBus = ctx.createGain()
     const seBus = ctx.createGain()
     const seAnalyser = ctx.createAnalyser()
-    seAnalyser.fftSize = 2048
+    seAnalyser.fftSize = ANALYSER_FFT_SIZE
     const voiceBus = ctx.createGain()
 
     bgmBus.connect(masterGain)
@@ -303,7 +316,7 @@ export class AudioEngine implements AudioController {
       sourceNode = ctx.createMediaElementSource(element)
       gainNode = ctx.createGain()
       analyserNode = ctx.createAnalyser()
-      analyserNode.fftSize = 2048
+      analyserNode.fftSize = ANALYSER_FFT_SIZE
 
       const now = ctx.currentTime
       const startGain = instant || safeFadeSec <= 0 ? safeVolume : 0
@@ -790,22 +803,22 @@ export class AudioEngine implements AudioController {
   }
 
   setMasterVolume(volume: number): void {
-    this.masterVolume = Math.max(0, Math.min(2, volume))
+    this.masterVolume = Math.max(0, Math.min(MAX_BUS_VOLUME, volume))
     this.applyBusVolumes()
   }
 
   setBgmVolume(volume: number): void {
-    this.bgmVolume = Math.max(0, Math.min(2, volume))
+    this.bgmVolume = Math.max(0, Math.min(MAX_BUS_VOLUME, volume))
     this.applyBusVolumes()
   }
 
   setSeVolume(volume: number): void {
-    this.seVolume = Math.max(0, Math.min(2, volume))
+    this.seVolume = Math.max(0, Math.min(MAX_BUS_VOLUME, volume))
     this.applyBusVolumes()
   }
 
   setVoiceVolume(volume: number): void {
-    this.voiceVolume = Math.max(0, Math.min(2, volume))
+    this.voiceVolume = Math.max(0, Math.min(MAX_BUS_VOLUME, volume))
     this.applyBusVolumes()
   }
 

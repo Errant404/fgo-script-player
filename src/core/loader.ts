@@ -9,8 +9,12 @@ import type {
 const ATLAS_STATIC_BASE = 'https://static.atlasacademy.io'
 const ATLAS_API_BASE = 'https://api.atlasacademy.io'
 const ASSET_CACHE_NAME = 'fgo-script-player-assets-v1'
+// LRU texture cache upper bound to cap GPU/Blob memory usage across long chapters.
 const MAX_CACHE_ENTRIES = 256
+// 60s negative-cache cooldown to prevent repeated Atlas Academy API 404 storms.
 const NEGATIVE_META_TTL_MS = 60_000
+// Standard FGO 1024x1024 `_merged.png` 4x4 expression grid cell size in pixels.
+const DEFAULT_FACE_SIZE = 256
 
 /**
  * Asset & script loader:
@@ -87,7 +91,7 @@ export class AssetLoader implements AssetLoaderController {
           typeof entry.extendData?.faceSize === 'number' &&
           entry.extendData.faceSize > 0
             ? entry.extendData.faceSize
-            : 256,
+            : DEFAULT_FACE_SIZE,
         offsetX: typeof entry.offsetX === 'number' ? entry.offsetX : 0,
         offsetY: typeof entry.offsetY === 'number' ? entry.offsetY : 0,
         scale:

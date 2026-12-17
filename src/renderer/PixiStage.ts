@@ -39,9 +39,11 @@ import { EffectOverlay } from './layers/Effect.ts'
 import { OverlayLayer } from './layers/Overlay.ts'
 import { WipeLayer } from './layers/Wipe.ts'
 
+// FGO Unity logical 16:9 stage width (1024x576) and 21:9 fullscreen width (1344x576).
 export const STAGE_WIDTH_STANDARD = 1024
 export const STAGE_WIDTH_FULLSCREEN = 1344
 export const STAGE_HEIGHT = 576
+// Cap device pixel ratio at 2x to keep WebGL2 framebuffer fill-rate bounded on HiDPI displays.
 export const MAX_STAGE_DPR = 2
 export {
   CHARA_TALK_HIGHLIGHT_TINT,

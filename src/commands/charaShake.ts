@@ -1,4 +1,5 @@
 import { registerCommand } from '../core/registry.ts'
+import { MIN_SHAKE_CYCLE_SEC } from '../renderer/layers/Camera.ts'
 
 export type ParsedCharaShakeResult =
   | {
@@ -54,7 +55,7 @@ export function parseCharaShakeArgs(args: string[]): ParsedCharaShakeResult {
   return {
     ok: true,
     slot,
-    cycleSec: cycleSec > 0 ? cycleSec : 0.05,
+    cycleSec: cycleSec > 0 ? cycleSec : MIN_SHAKE_CYCLE_SEC,
     xAmp: Math.abs(xAmp),
     yAmp: Math.abs(yAmp),
     durationSec: Math.max(0, durationSec),

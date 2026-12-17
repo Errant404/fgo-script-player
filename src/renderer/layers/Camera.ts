@@ -5,6 +5,12 @@ import type {
   WaitHandle,
 } from '../../core/types.ts'
 
+/**
+ * Minimum oscillation cycle (1 frame at 60 FPS) used when a script specifies
+ * `cycleSec <= 0` (e.g. `JP/9110070111:L30`), preventing division by zero.
+ */
+export const MIN_SHAKE_CYCLE_SEC = 1 / 60
+
 interface ActiveShakeTween {
   cycleSec: number
   xAmp: number
@@ -38,7 +44,8 @@ export class CameraController {
 
   startShake(options: StageShakeOptions): WaitHandle {
     const { cycleSec, xAmp, yAmp, durationSec, instant = false } = options
-    const safeCycle = Number.isFinite(cycleSec) && cycleSec > 0 ? cycleSec : 1 / 60
+    const safeCycle =
+      Number.isFinite(cycleSec) && cycleSec > 0 ? cycleSec : MIN_SHAKE_CYCLE_SEC
     const safeX = Math.max(0, Number.isFinite(xAmp) ? xAmp : 0)
     const safeY = Math.max(0, Number.isFinite(yAmp) ? yAmp : 0)
     const safeDuration = Math.max(0, Number.isFinite(durationSec) ? durationSec : 0)

@@ -9,6 +9,7 @@ export interface ParsedEffectArgs {
   scale: number
 }
 
+// FGO 1024px stage quarter-width slot positions (JP corpus 2-arg `[effect]` uses 0/1/2).
 const POSITION_INDEX_TO_X: Record<string, number> = {
   '0': -256,
   '1': 0,

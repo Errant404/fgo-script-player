@@ -63,10 +63,14 @@ export const wipeoutCommand = registerCommand({
     const durationSec =
       Number.isFinite(parsedDuration) && parsedDuration > 0 ? parsedDuration : 0
 
+    // Default softness = 1 matches JP corpus 2-arg `[wipeout <pattern> <duration>]` calls.
+    const DEFAULT_WIPE_SOFTNESS = 1
     const parsedSoftness =
-      args[2] !== undefined ? Number.parseFloat(args[2]) : 1
+      args[2] !== undefined ? Number.parseFloat(args[2]) : DEFAULT_WIPE_SOFTNESS
     const softness =
-      Number.isFinite(parsedSoftness) && parsedSoftness > 0 ? parsedSoftness : 1
+      Number.isFinite(parsedSoftness) && parsedSoftness > 0
+        ? parsedSoftness
+        : DEFAULT_WIPE_SOFTNESS
 
     const handle = ctx.stage?.startWipe?.({
       pattern,

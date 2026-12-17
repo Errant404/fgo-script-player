@@ -84,6 +84,9 @@ const WIPE_VERTEX = `
   }
 `
 
+// Procedural GLSL mask approximations for FGO's 28 wipe pattern families
+// (analytic geometry / value-noise masks and smoothstep edge feathering,
+// since Unity asset-bundle wipe mask textures are not fetched at runtime).
 const WIPE_FRAGMENT = `
   precision mediump float;
   varying vec2 vUV;
