@@ -415,6 +415,7 @@ export interface StageCharacterSpriteState {
   charaGraphId: string
   x: number
   y: number
+  scale?: number
   depth: number
   zIndex: number
   alpha: number
@@ -446,6 +447,7 @@ export interface StageController {
   getFlashState?(): FlashState
   setCharacterFace?(slot: string, face: number): void
   setCharacterDepth?(slot: string, depth: number): void
+  setCharacterScale?(slot: string, scale: number): void
   setCharacterShadow?(slot: string, shadow: boolean): void
   setCharacterFilter?(slot: string, filter: CharacterFilterSpec | null): void
   fadeInCharacter?(options: StageCharacterFadeInOptions): WaitHandle

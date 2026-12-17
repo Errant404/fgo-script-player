@@ -411,6 +411,15 @@ export class CharacterLayer {
     this.applyCharaTalkToEntry(entry)
   }
 
+  setCharacterScale(slot: string, scale: number): void {
+    const entry = this.characterSprites.get(slot)
+    if (!entry) return
+    const safeScale = Number.isFinite(scale) && scale >= 0 ? scale : 1
+    if (entry.scale === safeScale) return
+    entry.scale = safeScale
+    this.layoutCharacterSprite(entry)
+  }
+
   private composeCharacterTexture(entry: CharacterSpriteEntry): void {
     composeCharaFigureTexture(entry, entry.sprite, this.getRenderer())
   }
@@ -1174,6 +1183,7 @@ export class CharacterLayer {
         charaGraphId: entry.charaGraphId,
         x: entry.x,
         y: entry.y,
+        scale: entry.scale,
         depth: entry.depth,
         zIndex: entry.sprite.zIndex,
         alpha: entry.sprite.alpha,
