@@ -384,3 +384,94 @@ describe('standalone and inline hex-color dialogue lines', () => {
     })
   })
 })
+
+describe('[f] inline dialogue font-size tag', () => {
+  it('handles all 10 JP-corpus [f] forms including bare [f] reset and 2-arg vertical alignment', () => {
+    // Arash Stella: `[f x-large][line 2][#流星一条:ステラ]！[-]` (`JP/0100061951:L345`)
+    const stella = parseDialogueTokens('[f x-large][line 2][#流星一条:ステラ]！[-]')
+    expect(tokensToPlainText(stella)).toBe('──流星一条！')
+    expect(stella[0]).toMatchObject({ kind: 'char', text: '─', fontSize: 'x-large' })
+    expect(stella[2]).toMatchObject({
+      kind: 'ruby',
+      base: '流星一条',
+      ruby: 'ステラ',
+      fontSize: 'x-large',
+    })
+    expect(stella[3]).toMatchObject({ kind: 'char', text: '！', fontSize: 'x-large' })
+
+    // Bare `[f]` reset (`JP/9407270110:L2353`)
+    const bareReset = parseDialogueTokens('あんた [f large]おちゃん[f] だろ？')
+    expect(tokensToPlainText(bareReset)).toBe('あんた おちゃん だろ？')
+    expect(bareReset[4]).toMatchObject({ kind: 'char', text: 'お', fontSize: 'large' })
+    expect(bareReset[9]).toMatchObject({ kind: 'char', text: 'だ', fontSize: 'normal' })
+
+    // Subscript chemical formula `[f x-small bottom]12[f -]` (`JP/9409950730:L188`)
+    const chem = parseDialogueTokens('Ｃ[f x-small bottom]12[f -]Ｈ[f x-small bottom]22[f -]')
+    expect(tokensToPlainText(chem)).toBe('Ｃ12Ｈ22')
+    expect(chem[1]).toMatchObject({
+      kind: 'char',
+      text: '1',
+      fontSize: 'x-small',
+      verticalAlign: 'bottom',
+    })
+    expect(chem[3]).toMatchObject({ kind: 'char', text: 'Ｈ', fontSize: 'normal' })
+    expect(chem[3].kind === 'char' ? chem[3].verticalAlign : undefined).toBeUndefined()
+
+    // Colored centered small annotation (`JP/0400069120:L2705`)
+    const centered = parseDialogueTokens('[FFD14C][f small center]←new！[f -][-]')
+    expect(centered[0]).toMatchObject({
+      kind: 'char',
+      text: '←',
+      color: '#FFD14C',
+      fontSize: 'small',
+      verticalAlign: 'middle',
+    })
+
+    // `[f medium]` normalizes to `'normal'`
+    const med = parseDialogueTokens('[f large]大[f medium]中')
+    expect(med[0]).toMatchObject({ kind: 'char', text: '大', fontSize: 'large' })
+    expect(med[1]).toMatchObject({ kind: 'char', text: '中', fontSize: 'normal' })
+  })
+
+  it('renders [f] font-size spans with W3C em ratios and zero ScriptRuntime gaps across rollback', async () => {
+    const loader = new AssetLoader()
+    const audio = new AudioEngine(loader, 'JP')
+    const runtime = new ScriptRuntime(audio, loader)
+
+    const sample = [
+      '＠アーラシュ',
+      '[f x-large][line 2][#流星一条:ステラ]！[-]',
+      '[k]',
+      '＠マシュ',
+      '[f x-small]……あのぅ……',
+      '[k]',
+      '[end]',
+    ].join('\n')
+
+    runtime.loadParsedScript(parseScript(sample, 'JP', '0100061951'))
+
+    const s1 = await runtime.nextStep()
+    expect(s1.gaps).toHaveLength(0)
+    const nodes1 = renderDialogueTokens(parseDialogueTokens(s1.dialogue.rawText), 20)
+    expect(isValidElement<{ style?: CSSProperties }>(nodes1[0])).toBe(true)
+    if (isValidElement<{ style?: CSSProperties }>(nodes1[0])) {
+      expect(nodes1[0].props.style?.fontSize).toBe('1.5em')
+    }
+
+    const s2 = await runtime.nextStep()
+    expect(s2.gaps).toHaveLength(0)
+    const nodes2 = renderDialogueTokens(parseDialogueTokens(s2.dialogue.rawText), 20)
+    if (isValidElement<{ style?: CSSProperties }>(nodes2[0])) {
+      expect(nodes2[0].props.style?.fontSize).toBe('0.75em')
+    }
+
+    const rb1 = await runtime.prevStep()
+    expect(parseDialogueTokens(rb1.dialogue.rawText)[0]).toMatchObject({
+      kind: 'char',
+      fontSize: 'x-large',
+    })
+
+    runtime.dispose()
+    audio.dispose()
+  })
+})

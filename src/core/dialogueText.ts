@@ -212,7 +212,28 @@ export function parseLineCount(rawArg: string | undefined): number {
  *   `[fontSize -]`, `[f -]` (e.g. `JP/9406040941:L229`), bare `[-]` when no color
  *   span is open (`JP/9110260130:L164`), or implicitly at `[k]`.
  *
+ * ## JP Corpus Specification — `[f]` (8,897 JP scripts scanned)
+ * - **Coverage**: 1,575 / 8,897 JP scripts (17.7%), 3,899 lowercase `[f]` occurrences
+ *   across all 7 eras (`01*` x107, `02*` x360, `03*` x747, `04*` x155, `05*` x5,
+ *   `91*` x375, `94*` x2,150; 100% inline inside dialogue lines, 0 standalone).
+ *   (Excludes 16 unrelated uppercase `=spot[F]` speaker spotlight directives.)
+ * - **Forms (10 distinct lowercase forms)**:
+ *   - 1-arg: `[f large]` (2,238), `[f small]` (804), `[f -]` (606, reset),
+ *     `[f x-large]` (162), `[f medium]` (55), `[f x-small]` (26).
+ *   - 2-arg with vertical align: `[f x-small bottom]` (3, e.g. `JP/9409950730:L188`
+ *     `C12H22O11` subscripts), `[f small center]` (2, e.g. `JP/0400069120:L2705`),
+ *     `[f x-small center]` (1, `JP/0300130010:L680`).
+ *   - 0-arg reset: bare `[f]` (2, `JP/9125020110:L959`, `JP/9407270110:L2353`) —
+ *     resets font size & vertical alignment back to `normal`, identical to `[f -]`.
+ *
  * ## Classic Real JP Script Examples
+ * - `JP/0100060420:L146` — `[f small]  [f -]` (Part 1 Camelot, first `[f]` in FGO)
+ * - `JP/0100061951:L345` — `[f x-large][line 2][#流星一条:ステラ]！[-]` (Part 1 Camelot, Arash NP)
+ * - `JP/0200010511:L314` — `[f x-large]は？` (Part 1.5 Shinjuku)
+ * - `JP/0300080410:L521` — `[f x-small]……あのぅ……` (Part 2 LB6)
+ * - `JP/0300130010:L680` — `オルテナウス[f x-small center]突貫[f -]スライダーモード` (Part 2 LB7)
+ * - `JP/0400069120:L2705` — `[FFD14C][f small center]←new！[f -][-]` (Ordeal Call)
+ * - `JP/9409950730:L188` — `Ｃ[f x-small bottom]12[f -]Ｈ[f x-small bottom]22[f -]Ｏ[f x-small bottom]11[f -]` (Event)
  * - `JP/0100020220:L123` — `[fontSize x-large]す べ て を[fontSize -]` (Part 1 Septem)
  * - `JP/0100041330:L36` — `[fontSize x-large][#黄金衝撃:ゴールデンスパーク]！` (Part 1 London, with ruby)
  * - `JP/0500010130:L1340,L1375` — `[fontSize large]本当に！` / `[fontSize x-large]だ！！` (Part 2 Finale)
