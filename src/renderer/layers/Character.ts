@@ -1,0 +1,637 @@
+import {
+  Container,
+  Rectangle,
+  RenderTexture,
+  Sprite,
+  Texture,
+  type Renderer,
+} from 'pixi.js'
+import type {
+  CharacterTalkState,
+  CharacterTalkVisual,
+  StageCharacterFadeInOptions,
+  StageCharacterFadeOutOptions,
+  StageCharacterMoveOptions,
+  StageCharacterSpriteState,
+  SvtScriptMeta,
+  WaitHandle,
+} from '../../core/types.ts'
+
+export const CHARA_TALK_HIGHLIGHT_TINT = 0xffffff
+export const CHARA_TALK_DIM_TINT = 0x808080
+export const CHARA_TALK_DEPTH_BOOST = 1000
+
+const BASE_STAGE_WIDTH = 1024
+
+interface ActiveCharaTween {
+  slot: string
+  fromAlpha: number
+  toAlpha: number
+  durationSec: number
+  elapsedSec: number
+  resolve: () => void
+  settled: boolean
+}
+
+interface ActiveCharaMoveTween {
+  slot: string
+  fromX: number
+  fromY: number
+  toX: number
+  toY: number
+  durationSec: number
+  elapsedSec: number
+  easing?: string
+  resolve: () => void
+  settled: boolean
+}
+
+interface CharacterSpriteEntry {
+  slot: string
+  charaGraphId: string
+  sprite: Sprite
+  sourceTexture: Texture
+  svtScript: SvtScriptMeta | null
+  face: number
+  renderTexture: RenderTexture | null
+  x: number
+  y: number
+  scale: number
+  depth: number
+  tween: ActiveCharaTween | null
+  moveTween: ActiveCharaMoveTween | null
+}
+
+function evaluateEasing(name: string | undefined, t: number): number {
+  if (!name || t <= 0 || t >= 1) return t
+  switch (name) {
+    case 'easeInSine':
+      return 1 - Math.cos((t * Math.PI) / 2)
+    case 'easeOutSine':
+      return Math.sin((t * Math.PI) / 2)
+    case 'easeInOutSine':
+      return -(Math.cos(Math.PI * t) - 1) / 2
+    case 'easeInQuad':
+      return t * t
+    case 'easeOutQuad':
+      return 1 - (1 - t) * (1 - t)
+    case 'easeInOutQuad':
+      return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2
+    case 'easeInCubic':
+      return t * t * t
+    case 'easeOutCubic':
+      return 1 - Math.pow(1 - t, 3)
+    case 'easeInOutCubic':
+      return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2
+    case 'easeInQuart':
+      return t * t * t * t
+    case 'easeOutQuart':
+      return 1 - Math.pow(1 - t, 4)
+    case 'easeInOutQuart':
+      return t < 0.5 ? 8 * t * t * t * t : 1 - Math.pow(-2 * t + 2, 4) / 2
+    default:
+      return t
+  }
+}
+
+/**
+ * Owns character sprite slots, GPU face-sheet compositing, fade/move tweens,
+ * and `[charaTalk]` dim/highlight/z-order styling.
+ */
+export class CharacterLayer {
+  readonly container = new Container({ label: 'characterLayer' })
+
+  private logicalWidth: number
+  private readonly getRenderer: () => Renderer | null
+  private readonly characterFaces = new Map<string, number>()
+  private readonly characterSprites = new Map<string, CharacterSpriteEntry>()
+  private charaTalkState: CharacterTalkState = {
+    enabled: true,
+    depthEnabled: true,
+    activeSlots: [],
+  }
+
+  constructor(width: number, getRenderer: () => Renderer | null) {
+    this.logicalWidth = width
+    this.getRenderer = getRenderer
+    this.container.sortableChildren = true
+  }
+
+  resize(width: number): void {
+    this.logicalWidth = width
+    for (const entry of this.characterSprites.values()) {
+      this.layoutCharacterSprite(entry)
+      this.applyCharaTalkToEntry(entry)
+    }
+  }
+
+  private layoutCharacterSprite(entry: CharacterSpriteEntry): void {
+    const { sprite, x, y, scale } = entry
+    sprite.anchor.set(0.5, 0)
+    // Normalize 2048x2048 HD figures into 1024-wide logical coordinates.
+    const texW = sprite.texture.width || BASE_STAGE_WIDTH
+    const baseScale = BASE_STAGE_WIDTH / texW
+    sprite.scale.set(baseScale * scale)
+    // FGO Unity coords: origin at stage horizontal center, +X right, +Y up.
+    sprite.x = this.logicalWidth / 2 + x
+    sprite.y = -y
+    this.applyCharaTalkToEntry(entry)
+  }
+
+  setCharacterDepth(slot: string, depth: number): void {
+    const entry = this.characterSprites.get(slot)
+    if (!entry) return
+    entry.depth = depth
+    this.container.sortableChildren = true
+    this.applyCharaTalkToEntry(entry)
+  }
+
+  /**
+   * Composites the character's base body (top 1024x768 region of `*_merged.png`)
+   * with the active expression face crop (1-indexed grid cells below y=768 at
+   * `svtScript.faceX`, `svtScript.faceY`, `faceSize`) into a per-slot
+   * `RenderTexture` so half-alpha fades never bleed body pixels through the face.
+   */
+  private composeCharacterTexture(entry: CharacterSpriteEntry): void {
+    const src = entry.sourceTexture
+    const texW = src.width || BASE_STAGE_WIDTH
+    const texH = src.height || BASE_STAGE_WIDTH
+    const bodyH = Math.min(Math.round(texW * 0.75), texH)
+    const hasFaceSheet = texH > bodyH
+    const renderer = this.getRenderer()
+
+    if (!hasFaceSheet || !renderer) {
+      if (entry.renderTexture) {
+        entry.renderTexture.destroy(true)
+        entry.renderTexture = null
+      }
+      entry.sprite.texture = src
+      return
+    }
+
+    if (
+      !entry.renderTexture ||
+      entry.renderTexture.width !== texW ||
+      entry.renderTexture.height !== bodyH
+    ) {
+      entry.renderTexture?.destroy(true)
+      entry.renderTexture = RenderTexture.create({
+        width: texW,
+        height: bodyH,
+        resolution: 1,
+      })
+    }
+
+    const composeRoot = new Container()
+    const bodyTex = new Texture({
+      source: src.source,
+      frame: new Rectangle(0, 0, texW, bodyH),
+    })
+    const bodySprite = new Sprite(bodyTex)
+    composeRoot.addChild(bodySprite)
+
+    let faceTex: Texture | null = null
+    if (entry.face >= 1) {
+      const ratio = texW / BASE_STAGE_WIDTH
+      const faceSize = Math.round((entry.svtScript?.faceSize ?? 256) * ratio)
+      const cols = Math.max(1, Math.floor(texW / faceSize))
+      const idx = entry.face - 1
+      const sx = (idx % cols) * faceSize
+      const sy = bodyH + Math.floor(idx / cols) * faceSize
+
+      if (sy + faceSize <= texH) {
+        faceTex = new Texture({
+          source: src.source,
+          frame: new Rectangle(sx, sy, faceSize, faceSize),
+        })
+        const faceSprite = new Sprite(faceTex)
+        faceSprite.x = Math.round((entry.svtScript?.faceX ?? 384) * ratio)
+        faceSprite.y = Math.round((entry.svtScript?.faceY ?? 149) * ratio)
+        composeRoot.addChild(faceSprite)
+      }
+    }
+
+    renderer.render({
+      container: composeRoot,
+      target: entry.renderTexture,
+      clear: true,
+    })
+
+    entry.sprite.texture = entry.renderTexture
+    composeRoot.destroy({ children: true })
+    bodyTex.destroy(false)
+    faceTex?.destroy(false)
+  }
+
+  fadeInCharacter(options: StageCharacterFadeInOptions): WaitHandle {
+    const {
+      slot,
+      charaGraphId,
+      texture,
+      x,
+      y,
+      depth,
+      scale,
+      durationSec,
+      instant = false,
+      face,
+      svtScript = null,
+    } = options
+    const safeDuration = Math.max(0, Number.isFinite(durationSec) ? durationSec : 0)
+    const resolvedFace = face ?? this.characterFaces.get(slot) ?? 0
+    this.characterFaces.set(slot, resolvedFace)
+
+    let entry = this.characterSprites.get(slot)
+    let fromAlpha = 0
+
+    if (entry) {
+      if (entry.tween && !entry.tween.settled) {
+        entry.tween.settled = true
+        entry.tween.resolve()
+        entry.tween = null
+      }
+      if (entry.moveTween && !entry.moveTween.settled) {
+        entry.moveTween.settled = true
+        entry.moveTween.resolve()
+        entry.moveTween = null
+      }
+      fromAlpha = entry.sprite.visible ? entry.sprite.alpha : 0
+      entry.sourceTexture = texture
+      entry.svtScript = svtScript
+      entry.face = resolvedFace
+      entry.charaGraphId = charaGraphId
+      entry.x = x
+      entry.y = y
+      entry.scale = scale
+      entry.depth = depth
+    } else {
+      const sprite = new Sprite(texture)
+      sprite.label = `chara:${slot}`
+      this.container.addChild(sprite)
+      entry = {
+        slot,
+        charaGraphId,
+        sprite,
+        sourceTexture: texture,
+        svtScript,
+        face: resolvedFace,
+        renderTexture: null,
+        x,
+        y,
+        scale,
+        depth,
+        tween: null,
+        moveTween: null,
+      }
+      this.characterSprites.set(slot, entry)
+    }
+
+    this.composeCharacterTexture(entry)
+    this.layoutCharacterSprite(entry)
+    this.applyCharaTalkToEntry(entry)
+    entry.sprite.visible = true
+
+    if (instant || safeDuration <= 0) {
+      entry.sprite.alpha = 1
+      return {
+        promise: Promise.resolve(),
+        settleNow: () => {},
+      }
+    }
+
+    entry.sprite.alpha = fromAlpha
+    let resolveFn!: () => void
+    const promise = new Promise<void>((resolve) => {
+      resolveFn = resolve
+    })
+
+    const tween: ActiveCharaTween = {
+      slot,
+      fromAlpha,
+      toAlpha: 1,
+      durationSec: safeDuration,
+      elapsedSec: 0,
+      resolve: resolveFn,
+      settled: false,
+    }
+    entry.tween = tween
+
+    return {
+      promise,
+      settleNow: () => {
+        const current = this.characterSprites.get(slot)
+        if (current && current.tween === tween) {
+          this.finishCharacterTween(current, tween)
+        }
+      },
+    }
+  }
+
+  fadeOutCharacter(options: StageCharacterFadeOutOptions): WaitHandle {
+    const { slot, fromAlpha, durationSec, instant = false } = options
+    const safeDuration = Math.max(0, Number.isFinite(durationSec) ? durationSec : 0)
+
+    const entry = this.characterSprites.get(slot)
+    if (!entry) {
+      return {
+        promise: Promise.resolve(),
+        settleNow: () => {},
+      }
+    }
+
+    if (entry.tween && !entry.tween.settled) {
+      entry.tween.settled = true
+      entry.tween.resolve()
+      entry.tween = null
+    }
+
+    const startAlpha =
+      fromAlpha !== undefined
+        ? Math.max(0, Math.min(1, fromAlpha))
+        : entry.sprite.alpha
+
+    if (instant || safeDuration <= 0 || startAlpha <= 0) {
+      entry.sprite.alpha = 0
+      entry.sprite.visible = false
+      return {
+        promise: Promise.resolve(),
+        settleNow: () => {},
+      }
+    }
+
+    entry.sprite.alpha = startAlpha
+    entry.sprite.visible = true
+
+    let resolveFn!: () => void
+    const promise = new Promise<void>((resolve) => {
+      resolveFn = resolve
+    })
+
+    const tween: ActiveCharaTween = {
+      slot,
+      fromAlpha: startAlpha,
+      toAlpha: 0,
+      durationSec: safeDuration,
+      elapsedSec: 0,
+      resolve: resolveFn,
+      settled: false,
+    }
+    entry.tween = tween
+
+    return {
+      promise,
+      settleNow: () => {
+        const current = this.characterSprites.get(slot)
+        if (current && current.tween === tween) {
+          this.finishCharacterTween(current, tween)
+        }
+      },
+    }
+  }
+
+  moveCharacter(options: StageCharacterMoveOptions): WaitHandle {
+    const {
+      slot,
+      toX,
+      toY,
+      durationSec,
+      easing,
+      instant = false,
+    } = options
+    const safeDuration = Math.max(0, Number.isFinite(durationSec) ? durationSec : 0)
+    const entry = this.characterSprites.get(slot)
+    if (!entry) {
+      return {
+        promise: Promise.resolve(),
+        settleNow: () => {},
+      }
+    }
+
+    if (entry.moveTween && !entry.moveTween.settled) {
+      entry.moveTween.settled = true
+      entry.moveTween.resolve()
+      entry.moveTween = null
+    }
+
+    if (instant || safeDuration <= 0) {
+      entry.x = toX
+      entry.y = toY
+      entry.sprite.x = this.logicalWidth / 2 + toX
+      entry.sprite.y = -toY
+      return {
+        promise: Promise.resolve(),
+        settleNow: () => {},
+      }
+    }
+
+    const fromX = entry.x
+    const fromY = entry.y
+    let resolveFn!: () => void
+    const promise = new Promise<void>((resolve) => {
+      resolveFn = resolve
+    })
+
+    const moveTween: ActiveCharaMoveTween = {
+      slot,
+      fromX,
+      fromY,
+      toX,
+      toY,
+      durationSec: safeDuration,
+      elapsedSec: 0,
+      easing,
+      resolve: resolveFn,
+      settled: false,
+    }
+    entry.moveTween = moveTween
+
+    return {
+      promise,
+      settleNow: () => {
+        const current = this.characterSprites.get(slot)
+        if (current && current.moveTween === moveTween) {
+          this.finishCharacterMoveTween(current, moveTween)
+        }
+      },
+    }
+  }
+
+  setCharacterFace(slot: string, face: number): void {
+    this.characterFaces.set(slot, face)
+    const entry = this.characterSprites.get(slot)
+    if (entry && entry.face !== face) {
+      entry.face = face
+      this.composeCharacterTexture(entry)
+    }
+  }
+
+  getCharacterFace(slot: string): number | undefined {
+    return this.characterFaces.get(slot)
+  }
+
+  getCharacterAlpha(slot: string): number | undefined {
+    return this.characterSprites.get(slot)?.sprite.alpha
+  }
+
+  getCharacterSprites(): Record<string, StageCharacterSpriteState> {
+    const out: Record<string, StageCharacterSpriteState> = {}
+    for (const [slot, entry] of this.characterSprites.entries()) {
+      const tween = entry.tween
+      const moveTween = entry.moveTween
+      const alphaTransitioning = Boolean(tween && !tween.settled)
+      const moveTransitioning = Boolean(moveTween && !moveTween.settled)
+      const transitioning = alphaTransitioning || moveTransitioning
+      const progress =
+        moveTransitioning && moveTween && moveTween.durationSec > 0
+          ? Math.min(1, moveTween.elapsedSec / moveTween.durationSec)
+          : tween && tween.durationSec > 0
+            ? Math.min(1, tween.elapsedSec / tween.durationSec)
+            : 1
+      out[slot] = {
+        slot,
+        charaGraphId: entry.charaGraphId,
+        x: entry.x,
+        y: entry.y,
+        depth: entry.depth,
+        zIndex: entry.sprite.zIndex,
+        alpha: entry.sprite.alpha,
+        visible: entry.sprite.visible,
+        transitioning,
+        progress,
+        face: entry.face,
+      }
+    }
+    return out
+  }
+
+  setCharaTalk(state: CharacterTalkState): void {
+    this.charaTalkState = {
+      enabled: state.enabled,
+      depthEnabled: state.depthEnabled,
+      activeSlots: [...state.activeSlots],
+    }
+    this.applyCharaTalkToLayer()
+  }
+
+  getCharaTalkState(): CharacterTalkState {
+    return {
+      ...this.charaTalkState,
+      activeSlots: [...this.charaTalkState.activeSlots],
+    }
+  }
+
+  computeCharaTalkVisual(slot: string, baseDepth = 0): CharacterTalkVisual {
+    const { enabled, depthEnabled, activeSlots } = this.charaTalkState
+    if (!enabled || activeSlots.length === 0) {
+      return {
+        highlighted: true,
+        tint: CHARA_TALK_HIGHLIGHT_TINT,
+        zIndex: baseDepth,
+      }
+    }
+    const isActive = activeSlots.includes(slot)
+    return {
+      highlighted: isActive,
+      tint: isActive ? CHARA_TALK_HIGHLIGHT_TINT : CHARA_TALK_DIM_TINT,
+      zIndex: isActive && depthEnabled ? baseDepth + CHARA_TALK_DEPTH_BOOST : baseDepth,
+    }
+  }
+
+  private applyCharaTalkToEntry(entry: CharacterSpriteEntry): void {
+    const visual = this.computeCharaTalkVisual(entry.slot, entry.depth)
+    entry.sprite.tint = visual.tint
+    entry.sprite.zIndex = visual.zIndex
+  }
+
+  private applyCharaTalkToLayer(): void {
+    this.container.sortableChildren = true
+    for (const entry of this.characterSprites.values()) {
+      this.applyCharaTalkToEntry(entry)
+    }
+  }
+
+  update(dtSec: number): void {
+    for (const entry of this.characterSprites.values()) {
+      const tween = entry.tween
+      if (tween && !tween.settled) {
+        tween.elapsedSec += dtSec
+        const progress = Math.min(1, tween.elapsedSec / tween.durationSec)
+        entry.sprite.alpha =
+          tween.fromAlpha + (tween.toAlpha - tween.fromAlpha) * progress
+        if (progress >= 1) {
+          this.finishCharacterTween(entry, tween)
+        }
+      }
+
+      const moveTween = entry.moveTween
+      if (moveTween && !moveTween.settled) {
+        moveTween.elapsedSec += dtSec
+        const rawProgress = Math.min(1, moveTween.elapsedSec / moveTween.durationSec)
+        const eased = evaluateEasing(moveTween.easing, rawProgress)
+        entry.x = moveTween.fromX + (moveTween.toX - moveTween.fromX) * eased
+        entry.y = moveTween.fromY + (moveTween.toY - moveTween.fromY) * eased
+        entry.sprite.x = this.logicalWidth / 2 + entry.x
+        entry.sprite.y = -entry.y
+        if (rawProgress >= 1) {
+          this.finishCharacterMoveTween(entry, moveTween)
+        }
+      }
+    }
+  }
+
+  private finishCharacterMoveTween(
+    entry: CharacterSpriteEntry,
+    moveTween: ActiveCharaMoveTween,
+  ): void {
+    if (moveTween.settled) return
+    moveTween.settled = true
+    entry.x = moveTween.toX
+    entry.y = moveTween.toY
+    entry.sprite.x = this.logicalWidth / 2 + moveTween.toX
+    entry.sprite.y = -moveTween.toY
+    entry.moveTween = null
+    moveTween.resolve()
+  }
+
+  private finishCharacterTween(
+    entry: CharacterSpriteEntry,
+    tween: ActiveCharaTween,
+  ): void {
+    if (tween.settled) return
+    tween.settled = true
+    entry.sprite.alpha = tween.toAlpha
+    entry.sprite.visible = tween.toAlpha > 0
+    entry.tween = null
+    tween.resolve()
+  }
+
+  clear(): void {
+    this.characterFaces.clear()
+    for (const entry of this.characterSprites.values()) {
+      if (entry.tween && !entry.tween.settled) {
+        entry.tween.settled = true
+        entry.tween.resolve()
+        entry.tween = null
+      }
+      if (entry.moveTween && !entry.moveTween.settled) {
+        entry.moveTween.settled = true
+        entry.moveTween.resolve()
+        entry.moveTween = null
+      }
+      this.container.removeChild(entry.sprite)
+      entry.sprite.destroy()
+      entry.renderTexture?.destroy(true)
+      entry.renderTexture = null
+    }
+    this.characterSprites.clear()
+    this.charaTalkState = {
+      enabled: true,
+      depthEnabled: true,
+      activeSlots: [],
+    }
+  }
+
+  destroy(): void {
+    this.clear()
+  }
+}

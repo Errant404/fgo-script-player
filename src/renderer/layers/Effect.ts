@@ -3,7 +3,7 @@ import type {
   ActiveEffectState,
   StageEffectOptions,
   WaitHandle,
-} from '../core/types.ts'
+} from '../../core/types.ts'
 
 export type EffectFamily =
   | 'sepia'

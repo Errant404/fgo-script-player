@@ -1,11 +1,21 @@
 import { Texture } from 'pixi.js'
 import { describe, expect, it, vi } from 'vitest'
-import '../commands/index.ts'
-import { AudioEngine } from '../core/audio.ts'
-import { AssetLoader } from '../core/loader.ts'
-import { parseScript } from '../core/parser.ts'
-import { ScriptRuntime } from '../core/runtime.ts'
-import type { StageCharacterFadeInOptions, StageController, SvtScriptMeta } from '../core/types.ts'
+import '../../commands/index.ts'
+import { AudioEngine } from '../../core/audio.ts'
+import { AssetLoader } from '../../core/loader.ts'
+import { parseScript } from '../../core/parser.ts'
+import { ScriptRuntime } from '../../core/runtime.ts'
+import type {
+  StageCharacterFadeInOptions,
+  StageController,
+  SvtScriptMeta,
+} from '../../core/types.ts'
+import {
+  CHARA_TALK_DEPTH_BOOST,
+  CHARA_TALK_DIM_TINT,
+  CHARA_TALK_HIGHLIGHT_TINT,
+  CharacterLayer,
+} from './Character.ts'
 
 function createTrackingStage() {
   const fadeCalls: StageCharacterFadeInOptions[] = []
@@ -42,6 +52,76 @@ function createTrackingStage() {
   }
   return { stage, fadeCalls, faceCalls }
 }
+
+describe('CharacterLayer', () => {
+  it('manages fadeIn, move, depth, charaTalk, resize, fadeOut, and clear', () => {
+    const layer = new CharacterLayer(1024, () => null)
+
+    layer.fadeInCharacter({
+      slot: 'A',
+      charaGraphId: '98001000',
+      texture: Texture.WHITE,
+      x: -256,
+      y: 0,
+      depth: 2,
+      scale: 1,
+      durationSec: 0,
+      face: 3,
+    })
+    layer.fadeInCharacter({
+      slot: 'B',
+      charaGraphId: '98002000',
+      texture: Texture.WHITE,
+      x: 256,
+      y: 0,
+      depth: 5,
+      scale: 1,
+      durationSec: 0,
+      face: 1,
+    })
+
+    layer.setCharaTalk({ enabled: true, depthEnabled: true, activeSlots: ['A'] })
+    const visualA = layer.computeCharaTalkVisual('A', 2)
+    const visualB = layer.computeCharaTalkVisual('B', 5)
+    expect(visualA).toEqual({
+      highlighted: true,
+      tint: CHARA_TALK_HIGHLIGHT_TINT,
+      zIndex: 2 + CHARA_TALK_DEPTH_BOOST,
+    })
+    expect(visualB).toEqual({
+      highlighted: false,
+      tint: CHARA_TALK_DIM_TINT,
+      zIndex: 5,
+    })
+
+    layer.setCharacterDepth('A', 7)
+    expect(layer.getCharacterSprites().A.depth).toBe(7)
+    expect(layer.getCharacterSprites().A.zIndex).toBe(7 + CHARA_TALK_DEPTH_BOOST)
+
+    layer.resize(1344)
+    expect(layer.getCharacterSprites().A.zIndex).toBe(7 + CHARA_TALK_DEPTH_BOOST)
+
+    layer.moveCharacter({
+      slot: 'A',
+      toX: 0,
+      toY: 20,
+      durationSec: 0.5,
+      easing: 'easeOutQuad',
+    })
+    layer.update(0.25)
+    expect(layer.getCharacterSprites().A.transitioning).toBe(true)
+    layer.update(0.25)
+    expect(layer.getCharacterSprites().A.x).toBe(0)
+    expect(layer.getCharacterSprites().A.y).toBe(20)
+
+    layer.fadeOutCharacter({ slot: 'B', durationSec: 0 })
+    expect(layer.getCharacterAlpha('B')).toBe(0)
+
+    layer.clear()
+    expect(layer.getCharacterSprites()).toEqual({})
+    expect(layer.getCharacterFace('A')).toBeUndefined()
+  })
+})
 
 describe('CharaFigure body+face compositing integration', () => {
   it('loads _merged.png + svtScript metadata and passes active face into fadeInCharacter', async () => {

@@ -11,7 +11,7 @@ import type {
   StageController,
   WipeState,
 } from '../core/types.ts'
-import { resolveWipePatternId } from '../renderer/WipeOverlay.ts'
+import { resolveWipePatternId } from '../renderer/layers/Wipe.ts'
 import { parseWipeFilterArgs, WIPE_FILTER_PATTERNS } from './wipeFilter.ts'
 
 function createMockStage() {

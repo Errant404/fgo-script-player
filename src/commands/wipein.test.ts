@@ -13,7 +13,7 @@ import type {
   WaitHandle,
   WipeState,
 } from '../core/types.ts'
-import { resolveWipePatternId } from '../renderer/WipeOverlay.ts'
+import { resolveWipePatternId } from '../renderer/layers/Wipe.ts'
 import { parseWipeInArgs } from './wipein.ts'
 
 function createMockStage() {

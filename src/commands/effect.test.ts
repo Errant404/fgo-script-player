@@ -14,7 +14,7 @@ import type {
   WaitHandle,
   WipeState,
 } from '../core/types.ts'
-import { classifyEffectFamily } from '../renderer/EffectOverlay.ts'
+import { classifyEffectFamily } from '../renderer/layers/Effect.ts'
 import { parseEffectArgs } from './effect.ts'
 
 function createMockStage() {
