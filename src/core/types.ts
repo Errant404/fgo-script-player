@@ -232,6 +232,24 @@ export interface BlurState {
   progress: number
 }
 
+export interface DistortionState {
+  active: boolean
+  centerX: number
+  centerY: number
+  strength: number
+  scale: number
+  angleDeg: number
+  progress: number
+  transitioning: boolean
+}
+
+export interface StretchState {
+  active: boolean
+  scale: number
+  transitioning: boolean
+  progress: number
+}
+
 export interface HistoryEntry {
   step: number
   speaker: string
@@ -389,6 +407,22 @@ export interface StageCameraMoveOptions {
   scale?: number
   durationSec: number
   easing?: string
+  instant?: boolean
+}
+
+export interface StageDistortionOptions {
+  durationSec: number
+  centerX: number
+  centerY: number
+  strength: number
+  scale: number
+  angleDeg: number
+  instant?: boolean
+}
+
+export interface StageStretchOptions {
+  durationSec: number
+  scale: number
   instant?: boolean
 }
 
@@ -686,6 +720,11 @@ export interface StageController {
   setBlur?(options: StageBlurOptions): WaitHandle
   clearBlur?(durationSec?: number, instant?: boolean): WaitHandle
   getBlurState?(): BlurState
+  startDistortion?(options: StageDistortionOptions): WaitHandle
+  stopDistortion?(durationSec?: number, instant?: boolean): WaitHandle
+  getDistortionState?(): DistortionState
+  setStretch?(options: StageStretchOptions): WaitHandle
+  getStretchState?(): StretchState
   setCharaTalk?(state: CharacterTalkState): void
   getCharaTalkState?(): CharacterTalkState
   computeCharaTalkVisual?(slot: string, baseDepth?: number): CharacterTalkVisual

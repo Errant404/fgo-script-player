@@ -1,8 +1,9 @@
 import {
   BlurFilter,
   ColorMatrixFilter,
+  Filter,
+  GlProgram,
   type Container,
-  type Filter,
 } from 'pixi.js'
 import { STAGE_HEIGHT, STAGE_WIDTH_STANDARD } from '../core/constants.ts'
 import type {
@@ -10,11 +11,15 @@ import type {
   BlurType,
   CameraFilterSpec,
   CameraState,
+  DistortionState,
   ShakeState,
   StageBlurOptions,
   StageCameraMoveOptions,
   StageCameraRollOptions,
+  StageDistortionOptions,
   StageShakeOptions,
+  StageStretchOptions,
+  StretchState,
   WaitHandle,
 } from '../core/types.ts'
 import type { StageLayer } from './StageLayer.ts'
@@ -34,6 +39,64 @@ const ABERRATION_CONTRAST_AMOUNT = 0.25
 const BLUR_STRENGTH_TO_PX = 2
 // PixiJS v8 BlurFilter default pass count (4 passes for smooth Gaussian falloff).
 const BLUR_FILTER_QUALITY = 4
+
+// PixiJS v8 GLSL ES 3.00 radial swirl distortion shader for `[distortionstart]` / `[distortionstop]`.
+const DISTORTION_VERTEX = `
+  in vec2 aPosition;
+  out vec2 vTextureCoord;
+  out vec2 vLocalUV;
+  out vec2 vUvScale;
+
+  uniform vec4 uInputSize;
+  uniform vec4 uOutputFrame;
+  uniform vec4 uOutputTexture;
+
+  void main(void) {
+    vec2 position = aPosition * uOutputFrame.zw + uOutputFrame.xy;
+    position.x = position.x * (2.0 / uOutputTexture.x) - 1.0;
+    position.y = position.y * (2.0 * uOutputTexture.z / uOutputTexture.y) - uOutputTexture.z;
+    gl_Position = vec4(position, 0.0, 1.0);
+    vec2 uvScale = uOutputFrame.zw * uInputSize.zw;
+    vTextureCoord = aPosition * uvScale;
+    vLocalUV = aPosition;
+    vUvScale = uvScale;
+  }
+`
+
+const DISTORTION_FRAGMENT = `
+  in vec2 vTextureCoord;
+  in vec2 vLocalUV;
+  in vec2 vUvScale;
+  out vec4 finalColor;
+
+  uniform sampler2D uTexture;
+  uniform float uCenterX;
+  uniform float uCenterY;
+  uniform float uStrength;
+  uniform float uScale;
+  uniform float uAngleRad;
+  uniform float uProgress;
+
+  void main(void) {
+    float radius = max(0.001, uScale);
+    vec2 center = vec2(uCenterX, uCenterY);
+    vec2 delta = vLocalUV - center;
+    float dist = length(delta);
+    vec2 warpedLocal = vLocalUV;
+    if (dist < radius && uProgress > 0.0) {
+      float pct = (radius - dist) / radius;
+      float radialScale = 1.0 - clamp(uStrength * 0.12, -0.8, 0.8) * pct * pct * uProgress;
+      float theta = pct * pct * uAngleRad * max(0.25, abs(uStrength)) * uProgress;
+      float s = sin(theta);
+      float c = cos(theta);
+      vec2 scaled = delta * radialScale;
+      vec2 rotated = vec2(scaled.x * c - scaled.y * s, scaled.x * s + scaled.y * c);
+      warpedLocal = clamp(center + rotated, 0.0, 1.0);
+    }
+    vec2 sampleCoord = warpedLocal * vUvScale;
+    finalColor = texture(uTexture, sampleCoord);
+  }
+`
 
 interface ActiveShakeTween {
   cycleSec: number
@@ -68,6 +131,16 @@ export class CameraController implements StageLayer {
   private blurStrength = 0
   private activeBlurTween: Tween | null = null
   private blurFilter: BlurFilter | null = null
+  private distortionCenterX = 0.5
+  private distortionCenterY = 0.5
+  private distortionStrength = 0
+  private distortionScale = 1
+  private distortionAngleDeg = 0
+  private distortionProgress = 0
+  private activeDistortionTween: Tween | null = null
+  private distortionFilter: Filter | null = null
+  private stretchScale = 1
+  private activeStretchTween: Tween | null = null
 
   private activeShakeTween: ActiveShakeTween | null = null
   private shakeState: ShakeState = {
@@ -372,9 +445,213 @@ export class CameraController implements StageLayer {
     const list: Filter[] = []
     if (this.colorFilter) list.push(this.colorFilter)
     if (this.blurFilter) list.push(this.blurFilter)
+    if (this.distortionFilter) list.push(this.distortionFilter)
     const next = list.length > 0 ? list : null
     for (const target of this.targets) {
       target.filters = next
+    }
+  }
+
+  startDistortion(options: StageDistortionOptions): WaitHandle {
+    const {
+      durationSec,
+      centerX,
+      centerY,
+      strength,
+      scale,
+      angleDeg,
+      instant = false,
+    } = options
+    const safeDuration = Math.max(
+      0,
+      Number.isFinite(durationSec) ? durationSec : 0,
+    )
+    this.distortionCenterX = Number.isFinite(centerX) ? centerX : 0.5
+    this.distortionCenterY = Number.isFinite(centerY) ? centerY : 0.5
+    this.distortionStrength = Math.max(0, Number.isFinite(strength) ? strength : 0)
+    this.distortionScale = Math.max(0.001, Number.isFinite(scale) ? scale : 1)
+    this.distortionAngleDeg = Number.isFinite(angleDeg) ? angleDeg : 0
+
+    if (this.activeDistortionTween) {
+      this.activeDistortionTween.cancel()
+      this.activeDistortionTween = null
+    }
+
+    if (instant || safeDuration <= 0) {
+      this.distortionProgress = 1
+      this.applyDistortionUniforms()
+      return resolvedWaitHandle()
+    }
+
+    const fromProgress = this.distortionProgress
+    const tween = new Tween({
+      durationSec: safeDuration,
+      onUpdate: (t) => {
+        this.distortionProgress = lerp(fromProgress, 1, t)
+        this.applyDistortionUniforms()
+      },
+      onComplete: () => {
+        if (this.activeDistortionTween === tween) {
+          this.activeDistortionTween = null
+        }
+      },
+    })
+    this.activeDistortionTween = tween
+    this.applyDistortionUniforms()
+    return tween.toWaitHandle()
+  }
+
+  stopDistortion(durationSec = 0, instant = false): WaitHandle {
+    if (
+      this.distortionProgress <= 0 &&
+      !this.distortionFilter &&
+      !this.activeDistortionTween
+    ) {
+      return resolvedWaitHandle()
+    }
+    const safeDuration = Math.max(
+      0,
+      Number.isFinite(durationSec) ? durationSec : 0,
+    )
+
+    if (this.activeDistortionTween) {
+      this.activeDistortionTween.cancel()
+      this.activeDistortionTween = null
+    }
+
+    if (instant || safeDuration <= 0) {
+      this.teardownDistortionFilter()
+      return resolvedWaitHandle()
+    }
+
+    const fromProgress = this.distortionProgress
+    const tween = new Tween({
+      durationSec: safeDuration,
+      onUpdate: (t) => {
+        this.distortionProgress = lerp(fromProgress, 0, t)
+        this.applyDistortionUniforms()
+      },
+      onComplete: () => {
+        if (this.activeDistortionTween === tween) {
+          this.activeDistortionTween = null
+        }
+        if (this.distortionProgress <= 0) {
+          this.teardownDistortionFilter()
+        }
+      },
+    })
+    this.activeDistortionTween = tween
+    return tween.toWaitHandle()
+  }
+
+  getDistortionState(): DistortionState {
+    const tween = this.activeDistortionTween
+    const transitioning = Boolean(tween?.isActive)
+    return {
+      active: this.distortionProgress > 0 || transitioning,
+      centerX: this.distortionCenterX,
+      centerY: this.distortionCenterY,
+      strength: this.distortionStrength,
+      scale: this.distortionScale,
+      angleDeg: this.distortionAngleDeg,
+      progress: this.distortionProgress,
+      transitioning,
+    }
+  }
+
+  private applyDistortionUniforms(): void {
+    if (typeof document === 'undefined') return
+    const angleRad = (this.distortionAngleDeg * Math.PI) / 180
+    if (!this.distortionFilter) {
+      try {
+        const glProgram = GlProgram.from({
+          vertex: DISTORTION_VERTEX,
+          fragment: DISTORTION_FRAGMENT,
+          name: 'camera-distortion-filter',
+        })
+        this.distortionFilter = new Filter({
+          glProgram,
+          resources: {
+            distortionUniforms: {
+              uCenterX: { value: this.distortionCenterX, type: 'f32' },
+              uCenterY: { value: this.distortionCenterY, type: 'f32' },
+              uStrength: { value: this.distortionStrength, type: 'f32' },
+              uScale: { value: this.distortionScale, type: 'f32' },
+              uAngleRad: { value: angleRad, type: 'f32' },
+              uProgress: { value: this.distortionProgress, type: 'f32' },
+            },
+          },
+        })
+        this.syncTargetFilters()
+      } catch {
+        // Headless unit-test environments without WebGL2 fall back cleanly to state tracking.
+      }
+      return
+    }
+    const uniforms = this.distortionFilter.resources.distortionUniforms.uniforms
+    uniforms.uCenterX = this.distortionCenterX
+    uniforms.uCenterY = this.distortionCenterY
+    uniforms.uStrength = this.distortionStrength
+    uniforms.uScale = this.distortionScale
+    uniforms.uAngleRad = angleRad
+    uniforms.uProgress = this.distortionProgress
+  }
+
+  private teardownDistortionFilter(): void {
+    this.distortionProgress = 0
+    this.distortionStrength = 0
+    if (this.distortionFilter) {
+      this.distortionFilter.destroy()
+      this.distortionFilter = null
+      this.syncTargetFilters()
+    }
+  }
+
+  setStretch(options: StageStretchOptions): WaitHandle {
+    const { durationSec, scale, instant = false } = options
+    const targetScale = Number.isFinite(scale) && scale > 0 ? scale : 1
+    const safeDuration = Math.max(
+      0,
+      Number.isFinite(durationSec) ? durationSec : 0,
+    )
+
+    if (this.activeStretchTween) {
+      this.activeStretchTween.cancel()
+      this.activeStretchTween = null
+    }
+
+    if (instant || safeDuration <= 0) {
+      this.stretchScale = targetScale
+      this.applyTransform()
+      return resolvedWaitHandle()
+    }
+
+    const fromScale = this.stretchScale
+    const tween = new Tween({
+      durationSec: safeDuration,
+      onUpdate: (t) => {
+        this.stretchScale = lerp(fromScale, targetScale, t)
+        this.applyTransform()
+      },
+      onComplete: () => {
+        if (this.activeStretchTween === tween) {
+          this.activeStretchTween = null
+        }
+      },
+    })
+    this.activeStretchTween = tween
+    return tween.toWaitHandle()
+  }
+
+  getStretchState(): StretchState {
+    const tween = this.activeStretchTween
+    const transitioning = Boolean(tween?.isActive)
+    const progress = transitioning && tween ? tween.progress : 1
+    return {
+      active: Math.abs(this.stretchScale - 1) > 1e-4 || transitioning,
+      scale: this.stretchScale,
+      transitioning,
+      progress,
     }
   }
 
@@ -452,6 +729,8 @@ export class CameraController implements StageLayer {
     this.activeMoveTween?.step(dtSec)
     this.activeRollTween?.step(dtSec)
     this.activeBlurTween?.step(dtSec)
+    this.activeDistortionTween?.step(dtSec)
+    this.activeStretchTween?.step(dtSec)
 
     const tween = this.activeShakeTween
     if (!tween) return
@@ -493,10 +772,11 @@ export class CameraController implements StageLayer {
   private applyTransform(): void {
     const sx = this.shakeState.offsetX
     const sy = this.shakeState.offsetY
+    const combinedScale = this.cameraScale * this.stretchScale
     const isIdentityCamera =
       this.cameraX === 0 &&
       this.cameraY === 0 &&
-      this.cameraScale === 1 &&
+      combinedScale === 1 &&
       this.cameraRollDeg === 0
     if (isIdentityCamera) {
       for (const target of this.targets) {
@@ -513,7 +793,7 @@ export class CameraController implements StageLayer {
     const rad = (-this.cameraRollDeg * Math.PI) / 180
     for (const target of this.targets) {
       target.pivot.set(cx, cy)
-      target.scale.set(this.cameraScale, this.cameraScale)
+      target.scale.set(combinedScale, combinedScale)
       target.rotation = rad
       // FGO Unity coords: +X right, +Y up (invert Y for PixiJS screen space).
       target.position.set(cx + this.cameraX + sx, cy - this.cameraY + sy)
@@ -539,6 +819,16 @@ export class CameraController implements StageLayer {
       this.activeBlurTween = null
     }
     this.teardownBlurFilter()
+    if (this.activeDistortionTween) {
+      this.activeDistortionTween.cancel()
+      this.activeDistortionTween = null
+    }
+    this.teardownDistortionFilter()
+    if (this.activeStretchTween) {
+      this.activeStretchTween.cancel()
+      this.activeStretchTween = null
+    }
+    this.stretchScale = 1
     this.stopShake()
   }
 

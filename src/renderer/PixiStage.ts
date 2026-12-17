@@ -11,6 +11,7 @@ import type {
   CameraFilterSpec,
   CameraState,
   CaptureState,
+  DistortionState,
   CharacterCutState,
   CharacterEdgeBlurState,
   CharacterFilterSpec,
@@ -27,6 +28,9 @@ import type {
   StageBlurOptions,
   StageCameraMoveOptions,
   StageCameraRollOptions,
+  StageDistortionOptions,
+  StageStretchOptions,
+  StretchState,
   StageCharacterChangeOptions,
   StageCharacterCutinOptions,
   StageCharacterCutoutOptions,
@@ -632,6 +636,26 @@ export class PixiStage implements StageController {
 
   getBlurState(): BlurState {
     return this.camera.getBlurState()
+  }
+
+  startDistortion(options: StageDistortionOptions): WaitHandle {
+    return this.camera.startDistortion(options)
+  }
+
+  stopDistortion(durationSec?: number, instant?: boolean): WaitHandle {
+    return this.camera.stopDistortion(durationSec, instant)
+  }
+
+  getDistortionState(): DistortionState {
+    return this.camera.getDistortionState()
+  }
+
+  setStretch(options: StageStretchOptions): WaitHandle {
+    return this.camera.setStretch(options)
+  }
+
+  getStretchState(): StretchState {
+    return this.camera.getStretchState()
   }
 
   // --- Forwarding helpers for deterministic unit-test stepping ---
