@@ -230,6 +230,7 @@ export interface RuntimeState {
   effects?: ActiveEffectState[]
   communicationChara?: CommunicationCharaState
   characters: Record<string, CharacterSlotState>
+  flags?: Record<string, string>
   charaTalk: CharacterTalkState
   dialogue: DialogueState
   history: HistoryEntry[]
@@ -576,6 +577,8 @@ export interface CommandContext {
   clearPendingDialogue(): void
   requestPause(reason: string): void
   jumpToNextLabel(labelName: string): boolean
+  setFlag?(key: string, value: string): void
+  getFlag?(key: string): string | undefined
   registerWait(
     channel: string,
     handle: WaitHandle | Promise<void>,

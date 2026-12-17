@@ -68,6 +68,8 @@ export class ScriptRuntime {
   private fullScreen = false
   private skipEnabled = true
   private characters: Record<string, CharacterSlotState> = {}
+  private flags: Record<string, string> = {}
+  private stepJumpCount = 0
   private charaTalk: CharacterTalkState = createDefaultCharaTalk()
   private dialogue: DialogueState = createEmptyDialogue()
   private history: HistoryEntry[] = []
@@ -193,6 +195,7 @@ export class ScriptRuntime {
       characters: Object.fromEntries(
         Object.entries(this.characters).map(([k, v]) => [k, { ...v }]),
       ),
+      flags: { ...this.flags },
       charaTalk: {
         ...this.charaTalk,
         activeSlots: [...this.charaTalk.activeSlots],
@@ -251,6 +254,8 @@ export class ScriptRuntime {
     this.fullScreen = false
     this.skipEnabled = true
     this.characters = {}
+    this.flags = {}
+    this.stepJumpCount = 0
     this.charaTalk = createDefaultCharaTalk()
     this.dialogue = createEmptyDialogue()
     this.history = []
@@ -261,6 +266,7 @@ export class ScriptRuntime {
     this.pendingStartLine = null
     this.pendingEndLine = null
     this.stepPauseRequested = null
+    this.stepJumpCount = 0
     this.ended = false
   }
 
@@ -313,6 +319,7 @@ export class ScriptRuntime {
     this.paused = false
     this.pauseReason = null
     this.stepPauseRequested = null
+    this.stepJumpCount = 0
     const stepStartPc = this.pc
     let stepStartLine: number | null = null
     let stepEndLine: number | null = null
@@ -546,6 +553,10 @@ export class ScriptRuntime {
         }
       },
       jumpToNextLabel: (labelName) => this.jumpToNextLabelInternal(labelName),
+      setFlag: (key, value) => {
+        this.flags[key] = value
+      },
+      getFlag: (key) => this.flags[key],
       registerWait: (
         channel: string,
         handle: WaitHandle | Promise<void>,
@@ -629,6 +640,10 @@ export class ScriptRuntime {
 
   private jumpToNextLabelInternal(labelName: string): boolean {
     if (!this.script || !labelName) return false
+    // Guard against malformed unconditional backward jump cycles within a single step.
+    const MAX_JUMPS_PER_STEP = 64
+    if (this.stepJumpCount >= MAX_JUMPS_PER_STEP) return false
+
     const nodes = this.script.nodes
     for (let i = this.pc; i < nodes.length; i++) {
       const node = nodes[i]
@@ -637,6 +652,20 @@ export class ScriptRuntime {
         node.command.name === 'label' &&
         node.command.args[0] === labelName
       ) {
+        this.stepJumpCount += 1
+        this.pc = i + 1
+        return true
+      }
+    }
+    // Fall back to backward label lookup for shared/loop anchors (e.g. JP/0300120210:L155).
+    for (let i = 0; i < this.pc; i++) {
+      const node = nodes[i]
+      if (
+        node.kind === 'command' &&
+        node.command.name === 'label' &&
+        node.command.args[0] === labelName
+      ) {
+        this.stepJumpCount += 1
         this.pc = i + 1
         return true
       }
