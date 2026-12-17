@@ -68,6 +68,7 @@ export class ScriptRuntime {
   private pendingStartLine: number | null = null
   private pendingEndLine: number | null = null
   private stepPauseRequested: string | null = null
+  private inFlightStep: Promise<RuntimeState> | null = null
 
   constructor(
     audio: AudioController,
@@ -94,6 +95,25 @@ export class ScriptRuntime {
 
   getScript(): ParsedScript | null {
     return this.script
+  }
+
+  registerWait(
+    channel: string,
+    handle: WaitHandle | Promise<void>,
+    target?: string,
+    subTarget?: string,
+  ): void {
+    this.waits.register(channel, handle, target, subTarget)
+  }
+
+  getWaitStatus(): {
+    activeChannels: Array<{ channel: string; target?: string; subTarget?: string }>
+    waitingForTouch: boolean
+  } {
+    return {
+      activeChannels: this.waits.listActiveChannels(),
+      waitingForTouch: this.waits.hasPendingTouch(),
+    }
   }
 
   getState(): RuntimeState {
@@ -199,8 +219,30 @@ export class ScriptRuntime {
     if (!this.script) return this.getState()
     const instant = opts?.instant ?? false
 
-    // If waiting on touch, release touch wait first.
-    this.waits.notifyTouch()
+    // Prevent concurrent re-entrancy when a step is already suspended on an
+    // async wait (`[wait touch]`, `[wait fade]`, `[wait time]`, etc.).
+    if (this.inFlightStep) {
+      if (this.waits.hasPendingTouch()) {
+        this.waits.notifyTouch()
+      } else {
+        this.waits.settleAll()
+      }
+      return this.inFlightStep
+    }
+
+    const run = this.runNextStepInternal(instant)
+    this.inFlightStep = run
+    try {
+      return await run
+    } finally {
+      if (this.inFlightStep === run) {
+        this.inFlightStep = null
+      }
+    }
+  }
+
+  private async runNextStepInternal(instant: boolean): Promise<RuntimeState> {
+    if (!this.script) return this.getState()
 
     if (this.pc >= this.script.nodes.length) {
       this.paused = true
@@ -434,14 +476,34 @@ export class ScriptRuntime {
         target?: string,
         subTarget?: string,
         waitSignal?: AbortSignal,
-      ) => this.waits.awaitChannel(channel, target, subTarget, waitSignal ?? signal),
+      ) =>
+        this.waits.awaitChannel(
+          channel,
+          target,
+          subTarget,
+          waitSignal ?? signal,
+          instant,
+        ),
       settleAllWaits: () => {
         this.waits.settleAll()
       },
       waitSeconds: (sec, waitSignal) =>
         this.waits.waitSeconds(sec, instant, waitSignal ?? signal),
-      waitTouch: (waitSignal) =>
-        this.waits.waitTouch(instant, waitSignal ?? signal),
+      waitTouch: async (waitSignal) => {
+        const effectiveSignal = waitSignal ?? signal
+        if (instant || effectiveSignal.aborted) return
+        this.paused = true
+        this.pauseReason = 'wait:touch'
+        this.emit()
+        try {
+          await this.waits.waitTouch(instant, effectiveSignal)
+        } finally {
+          if (this.pauseReason === 'wait:touch') {
+            this.paused = false
+            this.pauseReason = null
+          }
+        }
+      },
       recordGap: (line, command, raw, reason) => {
         this.recordGapInternal(line, command, raw, reason)
       },

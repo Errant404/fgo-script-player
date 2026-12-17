@@ -41,12 +41,57 @@ export class WaitChannelRegistry {
     })
   }
 
+  hasActiveChannel(
+    channel: string,
+    target?: string,
+    subTarget?: string,
+  ): boolean {
+    for (const entry of this.entries) {
+      if (entry.channel !== channel) continue
+      if (target !== undefined && entry.target !== target) continue
+      if (subTarget !== undefined && entry.subTarget !== subTarget) continue
+      return true
+    }
+    return false
+  }
+
+  hasPendingTouch(): boolean {
+    return this.touchResolvers.length > 0
+  }
+
+  listActiveChannels(): Array<{
+    channel: string
+    target?: string
+    subTarget?: string
+  }> {
+    return Array.from(this.entries, (entry) => ({
+      channel: entry.channel,
+      ...(entry.target !== undefined ? { target: entry.target } : {}),
+      ...(entry.subTarget !== undefined ? { subTarget: entry.subTarget } : {}),
+    }))
+  }
+
+  settleChannel(channel: string, target?: string, subTarget?: string): void {
+    for (const entry of Array.from(this.entries)) {
+      if (entry.channel !== channel) continue
+      if (target !== undefined && entry.target !== target) continue
+      if (subTarget !== undefined && entry.subTarget !== subTarget) continue
+      this.entries.delete(entry)
+      entry.handle.settleNow()
+    }
+  }
+
   async awaitChannel(
     channel: string,
     target?: string,
     subTarget?: string,
     signal?: AbortSignal,
+    instant = false,
   ): Promise<void> {
+    if (instant) {
+      this.settleChannel(channel, target, subTarget)
+      return
+    }
     if (signal?.aborted) return
 
     const matching: RegisteredWaitEntry[] = []
