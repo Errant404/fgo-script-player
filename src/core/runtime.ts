@@ -874,7 +874,12 @@ export class ScriptRuntime {
         if (name === 'wait' && args[0] === 'se' && (args.length === 1 || args[1] === seId)) {
           return false
         }
-        if (name === 'seStop' || name === 'cueSeStop' || name === 'seContinueStop') {
+        if (
+          name === 'seStop' ||
+          name === 'cueSeStop' ||
+          name === 'seContinueStop' ||
+          name === 'cueSeContinueStop'
+        ) {
           if (args.length === 0 || args[0] === seId || args[1] === seId) {
             return true
           }
@@ -884,13 +889,15 @@ export class ScriptRuntime {
         node.line >= fromLine &&
         (node.raw.includes('[seStop') ||
           node.raw.includes('[cueSeStop') ||
-          node.raw.includes('[seContinueStop'))
+          node.raw.includes('[seContinueStop') ||
+          node.raw.includes('[cueSeContinueStop'))
       ) {
         if (
           node.raw.includes(`[seStop ${seId}`) ||
           node.raw.includes('[seStop]') ||
           node.raw.includes(`[cueSeStop ${seId}`) ||
-          node.raw.includes(`[seContinueStop ${seId}`)
+          node.raw.includes(`[seContinueStop ${seId}`) ||
+          node.raw.includes(`[cueSeContinueStop ${seId}`)
         ) {
           return true
         }
