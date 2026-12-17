@@ -334,6 +334,15 @@ export class PixiStage implements StageController {
     this.characters.setCharacterFace(slot, face)
   }
 
+  fadeCharacterFace(
+    slot: string,
+    face: number,
+    durationSec: number,
+    instant?: boolean,
+  ): WaitHandle {
+    return this.characters.fadeCharacterFace(slot, face, durationSec, instant)
+  }
+
   setCharacterDepth(slot: string, depth: number): void {
     this.characters.setCharacterDepth(slot, depth)
   }

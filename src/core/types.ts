@@ -577,6 +577,12 @@ export interface StageController {
   stopFlash?(durationSec?: number, instant?: boolean): WaitHandle | void
   getFlashState?(): FlashState
   setCharacterFace?(slot: string, face: number): void
+  fadeCharacterFace?(
+    slot: string,
+    face: number,
+    durationSec: number,
+    instant?: boolean,
+  ): WaitHandle
   setCharacterDepth?(slot: string, depth: number): void
   setCharacterScale?(slot: string, scale: number): void
   setCharacterShadow?(slot: string, shadow: boolean): void

@@ -863,9 +863,33 @@ export class CharacterLayer implements StageLayer {
     this.characterFaces.set(slot, face)
     const entry = this.characterSprites.get(slot)
     if (entry && entry.face !== face) {
+      this.cancelChangeTween(entry)
       entry.face = face
       this.composeCharacterTexture(entry)
     }
+  }
+
+  fadeCharacterFace(
+    slot: string,
+    face: number,
+    durationSec: number,
+    instant = false,
+  ): WaitHandle {
+    this.characterFaces.set(slot, face)
+    const entry = this.characterSprites.get(slot)
+    if (!entry || entry.face === face) {
+      return resolvedWaitHandle()
+    }
+    return this.changeCharacter({
+      slot,
+      charaGraphId: entry.charaGraphId,
+      texture: entry.sourceTexture,
+      svtScript: entry.svtScript,
+      face,
+      transition: 'fade',
+      durationSec,
+      instant,
+    })
   }
 
   changeCharacter(options: StageCharacterChangeOptions): WaitHandle {
