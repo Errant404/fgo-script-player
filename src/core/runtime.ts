@@ -75,6 +75,7 @@ export class ScriptRuntime {
   private defaultQuestCleared = true
   private questClearOverrides: Record<string, boolean> = {}
   private ifClearMatched = false
+  private materialReplay = true
   private stepJumpCount = 0
   private charaTalk: CharacterTalkState = createDefaultCharaTalk()
   private dialogue: DialogueState = createEmptyDialogue()
@@ -193,6 +194,15 @@ export class ScriptRuntime {
       return this.questClearOverrides[key]
     }
     return this.defaultQuestCleared
+  }
+
+  setMaterialReplay(enabled: boolean): void {
+    this.materialReplay = Boolean(enabled)
+    this.emit()
+  }
+
+  getMaterialReplay(): boolean {
+    return this.materialReplay
   }
 
   getState(): RuntimeState {
@@ -594,6 +604,7 @@ export class ScriptRuntime {
         this.skipEnabled = enabled
       },
       isQuestCleared: (questId) => this.isQuestCleared(questId),
+      isMaterialReplay: () => this.materialReplay,
       setDialogueVisible: (visible) => {
         const nextShake = visible ? (this.dialogue.shake ?? null) : null
         if (this.dialogue.visible === visible && this.dialogue.shake === nextShake) {

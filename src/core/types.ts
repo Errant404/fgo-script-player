@@ -654,6 +654,7 @@ export interface CommandContext {
   enterIfClear?(questId: string): boolean
   enterElse?(): boolean
   exitIfClear?(): void
+  isMaterialReplay?(): boolean
   registerWait(
     channel: string,
     handle: WaitHandle | Promise<void>,
