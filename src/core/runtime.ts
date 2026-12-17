@@ -73,6 +73,7 @@ export class ScriptRuntime {
   private masterGender: 'male' | 'female' = 'male'
   private defaultQuestCleared = true
   private questClearOverrides: Record<string, boolean> = {}
+  private ifClearMatched = false
   private stepJumpCount = 0
   private charaTalk: CharacterTalkState = createDefaultCharaTalk()
   private dialogue: DialogueState = createEmptyDialogue()
@@ -162,6 +163,27 @@ export class ScriptRuntime {
       this.questClearOverrides[key] = Boolean(cleared)
     }
     this.emit()
+  }
+
+  setClearedQuests(questIds: Iterable<string>): void {
+    for (const key of Object.keys(this.questClearOverrides)) {
+      if (this.questClearOverrides[key] === true) {
+        delete this.questClearOverrides[key]
+      }
+    }
+    for (const rawId of questIds) {
+      const key = rawId.trim().replace(/^0+(?=\d)/, '')
+      if (key) {
+        this.questClearOverrides[key] = true
+      }
+    }
+    this.emit()
+  }
+
+  getClearedQuests(): string[] {
+    return Object.keys(this.questClearOverrides).filter(
+      (key) => this.questClearOverrides[key] === true,
+    )
   }
 
   isQuestCleared(questId: string): boolean {
@@ -300,6 +322,7 @@ export class ScriptRuntime {
     this.skipEnabled = true
     this.characters = {}
     this.flags = {}
+    this.ifClearMatched = false
     this.stepJumpCount = 0
     this.charaTalk = createDefaultCharaTalk()
     this.dialogue = createEmptyDialogue()
@@ -661,6 +684,9 @@ export class ScriptRuntime {
         this.flags[key] = value
       },
       getFlag: (key) => this.flags[key],
+      enterIfClear: (questId) => this.enterIfClearInternal(questId),
+      enterElse: () => this.enterElseInternal(),
+      exitIfClear: () => this.exitIfClearInternal(),
       registerWait: (
         channel: string,
         handle: WaitHandle | Promise<void>,
@@ -776,6 +802,51 @@ export class ScriptRuntime {
       }
     }
     return false
+  }
+
+  private enterIfClearInternal(questId: string): boolean {
+    const key = questId.trim().replace(/^0+(?=\d)/, '')
+    if (key && this.questClearOverrides[key] === true) {
+      this.ifClearMatched = true
+      return true
+    }
+    if (!this.script) return false
+    const nodes = this.script.nodes
+    for (let i = this.pc; i < nodes.length; i++) {
+      const node = nodes[i]
+      if (
+        node.kind === 'command' &&
+        (node.command.name === 'ifClear' ||
+          node.command.name === 'else' ||
+          node.command.name === 'endIf')
+      ) {
+        this.pc = i
+        return false
+      }
+    }
+    this.pc = nodes.length
+    return false
+  }
+
+  private enterElseInternal(): boolean {
+    if (!this.ifClearMatched) {
+      return true
+    }
+    if (!this.script) return false
+    const nodes = this.script.nodes
+    for (let i = this.pc; i < nodes.length; i++) {
+      const node = nodes[i]
+      if (node.kind === 'command' && node.command.name === 'endIf') {
+        this.pc = i
+        return false
+      }
+    }
+    this.pc = nodes.length
+    return false
+  }
+
+  private exitIfClearInternal(): void {
+    this.ifClearMatched = false
   }
 
   private recordGapInternal(

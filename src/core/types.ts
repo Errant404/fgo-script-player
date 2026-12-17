@@ -649,6 +649,9 @@ export interface CommandContext {
   setFlag?(key: string, value: string): void
   getFlag?(key: string): string | undefined
   isQuestCleared?(questId: string, phase?: number): boolean
+  enterIfClear?(questId: string): boolean
+  enterElse?(): boolean
+  exitIfClear?(): void
   registerWait(
     channel: string,
     handle: WaitHandle | Promise<void>,
