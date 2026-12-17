@@ -3,6 +3,11 @@ export const STAGE_WIDTH_STANDARD = 1024
 export const STAGE_WIDTH_FULLSCREEN = 1344
 export const STAGE_HEIGHT = 576
 
+// Standard FGO `Back/` texture height (25px vertical bleed over STAGE_HEIGHT = 576).
+export const SCENE_TEXTURE_HEIGHT = 626
+// FGO `[sceneSet]` sprite local Y offset inside its slot container (scaled by slot.scale).
+export const SCENE_SET_CENTER_Y = -200
+
 // FGO standard CharaFigure canvas height (bodyH = 1024 - faceH = 768 for 256px faces).
 export const BASE_FIGURE_HEIGHT = 1024
 // Standard FGO 1024x1024 `_merged.png` 4x4 expression grid cell size in pixels.

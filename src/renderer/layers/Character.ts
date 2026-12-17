@@ -6,7 +6,12 @@ import {
   Texture,
   type Renderer,
 } from 'pixi.js'
-import { STAGE_HEIGHT, STAGE_WIDTH_STANDARD } from '../../core/constants.ts'
+import {
+  SCENE_SET_CENTER_Y,
+  SCENE_TEXTURE_HEIGHT,
+  STAGE_HEIGHT,
+  STAGE_WIDTH_STANDARD,
+} from '../../core/constants.ts'
 import type {
   CharacterChangeTransition,
   CharacterFilterSpec,
@@ -122,6 +127,7 @@ interface CharacterSpriteEntry {
   shadow: boolean
   filter: CharacterFilterSpec | null
   isImage: boolean
+  isScene: boolean
   colorFilter: ColorMatrixFilter | null
   tween: ActiveCharaTween | null
   moveTween: ActiveCharaMoveTween | null
@@ -169,10 +175,28 @@ export class CharacterLayer implements StageLayer {
     y: number,
     shakeOffsetY = 0,
   ): number {
+    if (entry.isScene) {
+      return STAGE_HEIGHT / 2 - y + SCENE_SET_CENTER_Y * entry.scale + shakeOffsetY
+    }
     return (entry.isImage ? STAGE_HEIGHT / 2 : 0) - y + shakeOffsetY
   }
 
   private layoutCharacterSprite(entry: CharacterSpriteEntry): void {
+    if (entry.isScene) {
+      const texW = entry.sprite.texture.width || this.logicalWidth
+      const texH = entry.sprite.texture.height || SCENE_TEXTURE_HEIGHT
+      const coverScale = Math.max(
+        this.logicalWidth / texW,
+        SCENE_TEXTURE_HEIGHT / texH,
+      )
+      entry.sprite.anchor.set(0.5, 0.5)
+      entry.sprite.pivot.set(0, 0)
+      entry.sprite.scale.set(coverScale * entry.scale)
+      entry.sprite.x = this.logicalWidth / 2 + entry.x + entry.shakeOffsetX
+      entry.sprite.y = this.resolveSpriteY(entry, entry.y, entry.shakeOffsetY)
+      this.applyCharaTalkToEntry(entry)
+      return
+    }
     if (entry.isImage) {
       const texW = entry.sprite.texture.width || STAGE_WIDTH_STANDARD
       const texH = entry.sprite.texture.height || STAGE_WIDTH_STANDARD
@@ -258,7 +282,7 @@ export class CharacterLayer implements StageLayer {
   }
 
   private composeCharacterTexture(entry: CharacterSpriteEntry): void {
-    if (entry.isImage) {
+    if (entry.isImage || entry.isScene) {
       if (entry.renderTexture) {
         entry.renderTexture.destroy(true)
         entry.renderTexture = null
@@ -291,6 +315,7 @@ export class CharacterLayer implements StageLayer {
       toAlpha = 1,
       preserveMotion = false,
       isImage = false,
+      isScene = false,
     } = options
     const safeDuration = Math.max(0, Number.isFinite(durationSec) ? durationSec : 0)
     const targetAlpha = Math.max(
@@ -340,6 +365,7 @@ export class CharacterLayer implements StageLayer {
       entry.shadow = resolvedShadow
       entry.filter = resolvedFilter
       entry.isImage = isImage
+      entry.isScene = isScene
     } else {
       const sprite = new Sprite(texture)
       sprite.label = `chara:${slot}`
@@ -362,6 +388,7 @@ export class CharacterLayer implements StageLayer {
         shadow: resolvedShadow,
         filter: resolvedFilter,
         isImage,
+        isScene,
         colorFilter: null,
         tween: null,
         moveTween: null,
@@ -1108,7 +1135,7 @@ export class CharacterLayer implements StageLayer {
   }
 
   private applyCharaTalkToEntry(entry: CharacterSpriteEntry): void {
-    if (entry.isImage) {
+    if (entry.isImage || entry.isScene) {
       entry.sprite.tint = entry.shadow ? CHARA_SHADOW_TINT : CHARA_TALK_HIGHLIGHT_TINT
       entry.sprite.zIndex = entry.depth
       return

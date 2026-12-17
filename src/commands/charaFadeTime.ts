@@ -1,5 +1,6 @@
 import { POSITION_LIST } from '../core/positions.ts'
 import { registerCommand } from '../core/registry.ts'
+import { loadSlotTexture } from './slotTexture.ts'
 
 export interface ParsedCharaFadeTimeArgs {
   slot: string
@@ -156,48 +157,16 @@ export const charaFadeTimeCommand = registerCommand({
     let texture: import('pixi.js').Texture | null = null
     let svtScript: import('../core/types.ts').SvtScriptMeta | null = null
     if (ctx.stage?.fadeInCharacter) {
-      const mergedUrl = ctx.loader.getCharaFigureMergedUrl
-        ? ctx.loader.getCharaFigureMergedUrl(ctx.region, slotState.charaGraphId)
-        : `https://static.atlasacademy.io/${ctx.region}/CharaFigure/${slotState.charaGraphId}/${slotState.charaGraphId}_merged.png`
-      const fallbackUrl = ctx.loader.getCharaFigureUrl
-        ? ctx.loader.getCharaFigureUrl(ctx.region, slotState.charaGraphId)
-        : `https://static.atlasacademy.io/${ctx.region}/CharaFigure/${slotState.charaGraphId}/${slotState.charaGraphId}.png`
-
-      const loadFigure = async () => {
-        try {
-          return await ctx.loader.loadTexture(mergedUrl, ctx.signal)
-        } catch (mergedErr) {
-          if (ctx.signal.aborted) throw mergedErr
-          return await ctx.loader.loadTexture(fallbackUrl, ctx.signal)
-        }
-      }
-
-      const loadMeta = async () =>
-        ctx.loader.loadSvtScript
-          ? await ctx.loader.loadSvtScript(
-              ctx.region,
-              slotState.charaGraphId,
-              ctx.signal,
-            )
-          : null
-
-      try {
-        const [loadedTex, loadedMeta] = await Promise.all([
-          loadFigure(),
-          loadMeta(),
-        ])
-        texture = loadedTex
-        svtScript = loadedMeta
-      } catch (err) {
-        if (ctx.signal.aborted) return
-        ctx.recordGap(
-          line,
-          'charaFadeTime',
-          raw,
-          `Failed to load CharaFigure texture ${slotState.charaGraphId}: ${err instanceof Error ? err.message : String(err)}`,
-        )
-      }
-      if (ctx.signal.aborted) return
+      const loaded = await loadSlotTexture(
+        ctx,
+        slotState,
+        'charaFadeTime',
+        raw,
+        line,
+      )
+      if (loaded.aborted) return
+      texture = loaded.texture
+      svtScript = loaded.svtScript
     }
 
     ctx.setCharacterSlot(parsed.slot, {
@@ -225,6 +194,8 @@ export const charaFadeTimeCommand = registerCommand({
         filter: slotState.filter ?? null,
         toAlpha: parsed.targetAlpha,
         preserveMotion: true,
+        isImage: slotState.isImage ?? false,
+        isScene: slotState.isScene ?? false,
       })
       if (!instant) {
         ctx.registerWait('charaFade', handle, parsed.slot)

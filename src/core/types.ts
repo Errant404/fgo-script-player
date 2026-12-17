@@ -54,6 +54,8 @@ export interface CharacterSlotState {
   filter?: CharacterFilterSpec | null
   /** True when the slot was registered via `[imageSet]` rather than `[charaSet]`. */
   isImage?: boolean
+  /** True when registered via `[sceneSet]` (loads directly from `Back/`). */
+  isScene?: boolean
 }
 
 export interface CharacterTalkState {
@@ -428,6 +430,8 @@ export interface StageCharacterFadeInOptions {
   preserveMotion?: boolean
   /** True when the slot is an `[imageSet]` full-image overlay (skip CharaFigure face-sheet cropping). */
   isImage?: boolean
+  /** True when registered via `[sceneSet]` (loads directly from `Back/`). */
+  isScene?: boolean
 }
 
 export interface StageCharacterFadeOutOptions {
