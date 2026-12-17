@@ -60,7 +60,8 @@ export interface DialogueParseOptions {
 const DEFAULT_PLAYER_NAME = '藤丸'
 const HEX_COLOR_RE = /^[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?$/
 const STANDALONE_DIALOGUE_DIRECTIVE_LINE_RE =
-  /^(?:\[(?:[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?|-|align(?:\s+(?:left|center|right|-))?|(?:s|speed)(?:\s+[^[\]]+)?)\]\s*)+$/
+  /^(?:\[(?:[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?|-|align(?:\s+(?:left|center|right|-))?|(?:s|speed)(?:\s+[^[\]]+)?|servantName(?:\s+[^[\]]+)?)\]\s*)+$/
+const LINE_TYPO_CMD_RE = /^line(\d+)$/
 const SPEAKER_SLOT_PREFIX_RE = /^[A-Za-z0-9?Ā]+：/
 
 /**
@@ -199,6 +200,35 @@ export function parseLineCount(rawArg: string | undefined): number {
     return 0
   }
   return Math.floor(parsed)
+}
+
+/**
+ * Parses `[servantName <svtId>:<maskedName>:<trueName>]` True Name Reveal macro.
+ *
+ * ## JP Corpus Specification (8,897 JP scripts scanned)
+ * - **Coverage**: 56 / 8,897 JP scripts, 560 total occurrences (3 standalone
+ *   dialogue lines at `JP/9403010121:L253`, `JP/9403010210:L368`,
+ *   `JP/9403010610:L318` + 557 inline dialogue & speaker occurrences across
+ *   `91*` and `94*`).
+ * - **Format**: 100% 3-part colon-delimited `<svtId>:<maskedName>:<trueName>`
+ *   (e.g. `[servantName 602900:パライソ:千代女]`,
+ *   `[servantName 202100:アーチャー・インフェルノ:巴御前]`,
+ *   `[servantName 402500:レジライ:コロンブス]`).
+ * - Resolves to `<trueName>` (falling back to `<maskedName>` if empty).
+ */
+export function parseServantNameDirective(rawBody: string): string {
+  const body = rawBody.trim()
+  if (!body) return ''
+  const parts = body.split(':')
+  if (parts.length >= 3) {
+    const trueName = parts.slice(2).join(':').trim()
+    if (trueName) return trueName
+    return (parts[1] ?? '').trim()
+  }
+  if (parts.length === 2) {
+    return (parts[1] ?? '').trim()
+  }
+  return body
 }
 
 /**
@@ -578,6 +608,25 @@ export function parseDialogueTokens(
       const count = parseLineCount(parts[1])
       if (count > 0) {
         pushText('─'.repeat(count))
+      }
+      continue
+    }
+
+    const lineTypoMatch = cmd ? LINE_TYPO_CMD_RE.exec(cmd) : null
+    if (lineTypoMatch) {
+      const count = parseLineCount(lineTypoMatch[1])
+      if (count > 0) {
+        pushText('─'.repeat(count))
+      }
+      continue
+    }
+
+    if (cmd === 'servantName') {
+      const resolved = parseServantNameDirective(
+        inner.trim().slice('servantName'.length),
+      )
+      if (resolved) {
+        pushText(resolved)
       }
       continue
     }

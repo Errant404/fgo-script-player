@@ -54,7 +54,13 @@ const INLINE_TEXT_ONLY_COMMANDS = new Set([
   'speed',
   'image',
   'i',
+  'servantName',
 ])
+const INLINE_LINE_TYPO_RE = /^line\d+$/
+
+function isInlineTextOnlyCommand(name: string): boolean {
+  return INLINE_TEXT_ONLY_COMMANDS.has(name) || INLINE_LINE_TYPO_RE.test(name)
+}
 
 /**
  * Matches all FGO choice-block directive lines observed across the 8,897-script JP corpus:
@@ -84,41 +90,41 @@ function isPureCommandLine(trimmed: string): boolean {
     const head = inner.split(/\s+/)[0] ?? ''
     if (!head) return false
     if (INLINE_FORMAT_PREFIX_RE.test(head)) return false
-    if (INLINE_TEXT_ONLY_COMMANDS.has(head)) return false
+    if (isInlineTextOnlyCommand(head)) return false
   }
   return true
 }
 
 /**
- * Parses inline `[k]` splits inside a dialogue line so mid-line `[k]`
- * (e.g. `JP/9408880220:L455`) commits the preceding text, pauses, and
- * continues executing remaining text/commands on the same line.
+ * Parses inline `[k]` and `[q]` splits inside a dialogue line so mid-line `[k]`
+ * (e.g. `JP/9408880220:L455`) or trailing inline `[q]` (e.g. `JP/0400070720:L1230`,
+ * `JP/9413930120:L322`) commits the preceding text cleanly before continuing.
  */
 function parseDialogueLineNodes(rawLine: string, line: number): ScriptNode[] {
-  if (!rawLine.includes('[k]')) {
+  if (!rawLine.includes('[k]') && !rawLine.includes('[q]')) {
     return [{ kind: 'text', raw: rawLine, line }]
   }
 
   const result: ScriptNode[] = []
-  const parts = rawLine.split('[k]')
-  for (let i = 0; i < parts.length; i++) {
-    const segment = parts[i]
-    if (segment.length > 0) {
-      if (isPureCommandLine(segment.trim())) {
-        const tags = segment.trim().match(/\[[^[\]]+\]/g) ?? []
-        for (const tag of tags) {
-          const cmd = parseCommandTag(tag, line, true)
-          if (cmd) result.push({ kind: 'command', command: cmd })
-        }
-      } else {
-        result.push({ kind: 'text', raw: segment, line })
-      }
-    }
-    if (i < parts.length - 1) {
+  const parts = rawLine.split(/(\[(?:k|q)\])/)
+  for (const part of parts) {
+    if (part.length === 0) continue
+    if (part === '[k]' || part === '[q]') {
+      const name = part === '[k]' ? 'k' : 'q'
       result.push({
         kind: 'command',
-        command: { name: 'k', args: [], raw: '[k]', line, inline: true },
+        command: { name, args: [], raw: part, line, inline: true },
       })
+      continue
+    }
+    if (isPureCommandLine(part.trim())) {
+      const tags = part.trim().match(/\[[^[\]]+\]/g) ?? []
+      for (const tag of tags) {
+        const cmd = parseCommandTag(tag, line, true)
+        if (cmd) result.push({ kind: 'command', command: cmd })
+      }
+    } else {
+      result.push({ kind: 'text', raw: part, line })
     }
   }
   return result
@@ -139,7 +145,7 @@ export function extractInlineCommands(
     const parsed = parseCommandTag(match, line, true)
     if (!parsed) return match
     if (INLINE_FORMAT_PREFIX_RE.test(parsed.name)) return match
-    if (INLINE_TEXT_ONLY_COMMANDS.has(parsed.name)) return match
+    if (isInlineTextOnlyCommand(parsed.name)) return match
     if (isRegisteredCommand(parsed.name)) {
       commands.push(parsed)
       return ''
