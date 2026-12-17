@@ -151,6 +151,14 @@ export class ScriptRuntime {
         progress: 1,
         withFrameFade: false,
       },
+      flash: this.stage?.getFlashState?.() ?? {
+        active: false,
+        mode: null,
+        color: 0x000000,
+        alpha: 0,
+        phase: 'idle',
+        progress: 1,
+      },
       wipe: this.stage?.getWipeState?.() ?? {
         active: false,
         pattern: null,

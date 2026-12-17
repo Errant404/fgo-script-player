@@ -66,6 +66,15 @@ export interface FadeState {
   withFrameFade: boolean
 }
 
+export interface FlashState {
+  active: boolean
+  mode: 'once' | 'loop' | null
+  color: number
+  alpha: number
+  phase: 'idle' | 'in' | 'out' | 'settled'
+  progress: number
+}
+
 export interface WipeState {
   active: boolean
   pattern: string | null
@@ -160,6 +169,7 @@ export interface RuntimeState {
   fullScreen: boolean
   background: BackgroundState
   fade: FadeState
+  flash?: FlashState
   wipe: WipeState
   shake: ShakeState
   characters: Record<string, CharacterSlotState>
@@ -207,6 +217,17 @@ export interface StageShakeOptions {
   xAmp: number
   yAmp: number
   durationSec: number
+  instant?: boolean
+}
+
+export interface StageFlashOptions {
+  mode: 'once' | 'loop'
+  inSec: number
+  outSec: number
+  peakColor: number
+  peakAlpha: number
+  endColor: number
+  endAlpha: number
   instant?: boolean
 }
 
@@ -267,6 +288,9 @@ export interface StageController {
   getFadeState(): FadeState
   startMask?(options: StageMaskOptions): WaitHandle
   getMaskState?(): MaskState
+  startFlash?(options: StageFlashOptions): WaitHandle
+  stopFlash?(): void
+  getFlashState?(): FlashState
   setCharacterFace?(slot: string, face: number): void
   fadeInCharacter?(options: StageCharacterFadeInOptions): WaitHandle
   fadeOutCharacter?(options: StageCharacterFadeOutOptions): WaitHandle

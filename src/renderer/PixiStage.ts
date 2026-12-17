@@ -6,6 +6,7 @@ import type {
   FadeState,
   MaskState,
   ShakeState,
+  FlashState,
   StageBackgroundOptions,
   StageCharacterFadeInOptions,
   StageCharacterFadeOutOptions,
@@ -16,6 +17,7 @@ import type {
   StageMaskOptions,
   StageWipeOptions,
   StageShakeOptions,
+  StageFlashOptions,
   WaitHandle,
   WipeState,
 } from '../core/types.ts'
@@ -50,6 +52,42 @@ interface ActiveMaskTween {
   settled: boolean
 }
 
+interface ActiveFlashTween {
+  mode: 'once' | 'loop'
+  inSec: number
+  outSec: number
+  peakColor: number
+  peakAlpha: number
+  endColor: number
+  endAlpha: number
+  elapsedSec: number
+  resolve: () => void
+  settled: boolean
+}
+
+function lerpFlashRgba(
+  c1: number,
+  a1: number,
+  c2: number,
+  a2: number,
+  t: number,
+): { color: number; alpha: number } {
+  const clamped = Math.max(0, Math.min(1, t))
+  const alpha = a1 + (a2 - a1) * clamped
+  // Avoid interpolating RGB through black/muddy tones when one endpoint is transparent.
+  if (a1 <= 0 && a2 > 0) return { color: c2, alpha }
+  if (a2 <= 0 && a1 > 0) return { color: c1, alpha }
+  const r1 = (c1 >> 16) & 0xff
+  const g1 = (c1 >> 8) & 0xff
+  const b1 = c1 & 0xff
+  const r2 = (c2 >> 16) & 0xff
+  const g2 = (c2 >> 8) & 0xff
+  const b2 = c2 & 0xff
+  const r = Math.round(r1 + (r2 - r1) * clamped)
+  const g = Math.round(g1 + (g2 - g1) * clamped)
+  const b = Math.round(b1 + (b2 - b1) * clamped)
+  return { color: (r << 16) | (g << 8) | b, alpha }
+}
 interface ActiveBgTween {
   outgoing: Sprite
   incoming: Sprite
@@ -167,6 +205,7 @@ export class PixiStage implements StageController {
 
   private fadeSprite: Sprite | null = null
   private maskSprite: Sprite | null = null
+  private flashSprite: Sprite | null = null
   private currentBgSprite: Sprite | null = null
   private readonly characterFaces = new Map<string, number>()
   private readonly characterSprites = new Map<string, CharacterSpriteEntry>()
@@ -195,6 +234,15 @@ export class PixiStage implements StageController {
     withFrameFade: false,
   }
 
+  private flashState: FlashState = {
+    active: false,
+    mode: null,
+    color: 0x000000,
+    alpha: 0,
+    phase: 'idle',
+    progress: 1,
+  }
+
   private wipeState: WipeState = {
     active: false,
     pattern: null,
@@ -221,6 +269,7 @@ export class PixiStage implements StageController {
 
   private activeFadeTween: ActiveFadeTween | null = null
   private activeMaskTween: ActiveMaskTween | null = null
+  private activeFlashTween: ActiveFlashTween | null = null
   private activeBgTween: ActiveBgTween | null = null
   private activeWipeTween: ActiveWipeTween | null = null
   private activeShakeTween: ActiveShakeTween | null = null
@@ -231,6 +280,7 @@ export class PixiStage implements StageController {
     this.updateCharacterTweens(dtSec)
     this.updateWipeTween(dtSec)
     this.updateMaskTween(dtSec)
+    this.updateFlashTween(dtSec)
     this.updateFadeTween(dtSec)
     this.updateShakeTween(dtSec)
   }
@@ -296,6 +346,16 @@ export class PixiStage implements StageController {
     this.effectLayer.addChild(wipeOverlay.mesh)
     this.wipeOverlay = wipeOverlay
 
+    const flashSprite = new Sprite(Texture.WHITE)
+    flashSprite.label = 'flashOverlay'
+    flashSprite.width = this._logicalWidth
+    flashSprite.height = this._logicalHeight
+    flashSprite.tint = this.flashState.color
+    flashSprite.alpha = this.flashState.alpha
+    flashSprite.visible = this.flashState.alpha > 0
+    this.effectLayer.addChild(flashSprite)
+    this.flashSprite = flashSprite
+
     const maskSprite = new Sprite(Texture.WHITE)
     maskSprite.label = 'maskOverlay'
     maskSprite.width = this._logicalWidth
@@ -341,6 +401,10 @@ export class PixiStage implements StageController {
     if (this.fadeSprite) {
       this.fadeSprite.width = this._logicalWidth
       this.fadeSprite.height = this._logicalHeight
+    }
+    if (this.flashSprite) {
+      this.flashSprite.width = this._logicalWidth
+      this.flashSprite.height = this._logicalHeight
     }
     if (this.wipeOverlay) {
       this.wipeOverlay.resize(this._logicalWidth, this._logicalHeight)
@@ -1410,12 +1474,214 @@ export class PixiStage implements StageController {
     }
   }
 
+  startFlash(options: StageFlashOptions): WaitHandle {
+    const {
+      mode,
+      inSec,
+      outSec,
+      peakColor,
+      peakAlpha,
+      endColor,
+      endAlpha,
+      instant = false,
+    } = options
+    const safeIn = Math.max(0, Number.isFinite(inSec) ? inSec : 0)
+    const safeOut = Math.max(0, Number.isFinite(outSec) ? outSec : 0)
+    const clampedPeakAlpha = Math.max(0, Math.min(1, peakAlpha))
+    const clampedEndAlpha = Math.max(0, Math.min(1, endAlpha))
+
+    this.cancelFlashTween()
+
+    if (mode === 'once' && (instant || safeIn + safeOut <= 0)) {
+      this.applyFlashVisual(endColor, clampedEndAlpha)
+      this.flashState = {
+        active: false,
+        mode: 'once',
+        color: endColor,
+        alpha: clampedEndAlpha,
+        phase: 'settled',
+        progress: 1,
+      }
+      return { promise: Promise.resolve(), settleNow: () => {} }
+    }
+
+    if (mode === 'loop' && safeIn + safeOut <= 0) {
+      this.applyFlashVisual(peakColor, clampedPeakAlpha)
+      this.flashState = {
+        active: true,
+        mode: 'loop',
+        color: peakColor,
+        alpha: clampedPeakAlpha,
+        phase: 'in',
+        progress: 1,
+      }
+      return { promise: Promise.resolve(), settleNow: () => {} }
+    }
+
+    const initialAlpha = mode === 'loop' ? clampedEndAlpha : 0
+    const initialColor = initialAlpha > 0 ? endColor : peakColor
+    this.applyFlashVisual(initialColor, initialAlpha)
+    this.flashState = {
+      active: true,
+      mode,
+      color: initialColor,
+      alpha: initialAlpha,
+      phase: safeIn > 0 ? 'in' : 'out',
+      progress: 0,
+    }
+
+    let resolveFn!: () => void
+    const promise =
+      mode === 'loop'
+        ? Promise.resolve()
+        : new Promise<void>((resolve) => {
+            resolveFn = resolve
+          })
+
+    const tween: ActiveFlashTween = {
+      mode,
+      inSec: safeIn,
+      outSec: safeOut,
+      peakColor,
+      peakAlpha: clampedPeakAlpha,
+      endColor,
+      endAlpha: clampedEndAlpha,
+      elapsedSec: 0,
+      resolve: mode === 'loop' ? () => {} : resolveFn,
+      settled: false,
+    }
+    this.activeFlashTween = tween
+
+    return {
+      promise,
+      settleNow: () => {
+        if (this.activeFlashTween === tween && mode === 'once') {
+          this.finishFlashTween(tween)
+        }
+      },
+    }
+  }
+
+  stopFlash(): void {
+    this.cancelFlashTween()
+    this.applyFlashVisual(0x000000, 0)
+    this.flashState = {
+      active: false,
+      mode: null,
+      color: 0x000000,
+      alpha: 0,
+      phase: 'idle',
+      progress: 1,
+    }
+  }
+
+  getFlashState(): FlashState {
+    return { ...this.flashState }
+  }
+
+  private updateFlashTween(dtSec: number): void {
+    const tween = this.activeFlashTween
+    if (!tween || tween.settled) return
+    tween.elapsedSec += dtSec
+    const total = tween.inSec + tween.outSec
+    if (total <= 0) {
+      if (tween.mode === 'once') {
+        this.finishFlashTween(tween)
+      }
+      return
+    }
+
+    if (tween.mode === 'once' && tween.elapsedSec >= total) {
+      this.finishFlashTween(tween)
+      return
+    }
+
+    const cycleElapsed =
+      tween.mode === 'loop' ? tween.elapsedSec % total : tween.elapsedSec
+    const progress = Math.min(1, cycleElapsed / total)
+
+    if (tween.inSec > 0 && cycleElapsed < tween.inSec) {
+      const t = cycleElapsed / tween.inSec
+      const fromAlpha = tween.mode === 'loop' ? tween.endAlpha : 0
+      const fromColor = fromAlpha > 0 ? tween.endColor : tween.peakColor
+      const { color, alpha } = lerpFlashRgba(
+        fromColor,
+        fromAlpha,
+        tween.peakColor,
+        tween.peakAlpha,
+        t,
+      )
+      this.applyFlashVisual(color, alpha)
+      this.flashState = {
+        active: true,
+        mode: tween.mode,
+        color,
+        alpha,
+        phase: 'in',
+        progress,
+      }
+      return
+    }
+
+    const outElapsed = Math.max(0, cycleElapsed - tween.inSec)
+    const t = tween.outSec > 0 ? Math.min(1, outElapsed / tween.outSec) : 1
+    const { color, alpha } = lerpFlashRgba(
+      tween.peakColor,
+      tween.peakAlpha,
+      tween.endColor,
+      tween.endAlpha,
+      t,
+    )
+    this.applyFlashVisual(color, alpha)
+    this.flashState = {
+      active: true,
+      mode: tween.mode,
+      color,
+      alpha,
+      phase: 'out',
+      progress,
+    }
+  }
+
+  private finishFlashTween(tween: ActiveFlashTween): void {
+    if (tween.settled) return
+    tween.settled = true
+    this.activeFlashTween = null
+    this.applyFlashVisual(tween.endColor, tween.endAlpha)
+    this.flashState = {
+      active: false,
+      mode: tween.mode,
+      color: tween.endColor,
+      alpha: tween.endAlpha,
+      phase: 'settled',
+      progress: 1,
+    }
+    tween.resolve()
+  }
+
+  private cancelFlashTween(): void {
+    if (this.activeFlashTween) {
+      const tween = this.activeFlashTween
+      tween.settled = true
+      this.activeFlashTween = null
+      tween.resolve()
+    }
+  }
+
+  private applyFlashVisual(color: number, alpha: number): void {
+    if (!this.flashSprite) return
+    this.flashSprite.tint = color
+    this.flashSprite.alpha = alpha
+    this.flashSprite.visible = alpha > 0
+  }
+
   clearSceneAndOverlays(): void {
     this.cancelBgTween()
     this.cancelWipeTween()
     this.cancelMaskTween()
     this.cancelFadeTween()
     this.stopShake()
+    this.stopFlash()
     this.characterFaces.clear()
     for (const entry of this.characterSprites.values()) {
       if (entry.tween && !entry.tween.settled) {
@@ -1475,6 +1741,7 @@ export class PixiStage implements StageController {
     this.cancelMaskTween()
     this.cancelFadeTween()
     this.stopShake()
+    this.cancelFlashTween()
     if (this.wipeOverlay) {
       this.wipeOverlay.destroy()
       this.wipeOverlay = null
