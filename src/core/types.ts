@@ -268,6 +268,7 @@ export interface CommandContext {
   commitDialogue(line: number): void
   clearPendingDialogue(): void
   requestPause(reason: string): void
+  jumpToNextLabel(labelName: string): boolean
   registerWait(
     channel: string,
     handle: WaitHandle | Promise<void>,

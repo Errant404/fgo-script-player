@@ -485,6 +485,7 @@ export class ScriptRuntime {
           this.ended = true
         }
       },
+      jumpToNextLabel: (labelName) => this.jumpToNextLabelInternal(labelName),
       registerWait: (
         channel: string,
         handle: WaitHandle | Promise<void>,
@@ -564,6 +565,23 @@ export class ScriptRuntime {
     this.pendingTextLines = []
     this.pendingStartLine = null
     this.pendingEndLine = null
+  }
+
+  private jumpToNextLabelInternal(labelName: string): boolean {
+    if (!this.script || !labelName) return false
+    const nodes = this.script.nodes
+    for (let i = this.pc; i < nodes.length; i++) {
+      const node = nodes[i]
+      if (
+        node.kind === 'command' &&
+        node.command.name === 'label' &&
+        node.command.args[0] === labelName
+      ) {
+        this.pc = i + 1
+        return true
+      }
+    }
+    return false
   }
 
   private recordGapInternal(
