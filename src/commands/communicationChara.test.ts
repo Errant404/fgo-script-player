@@ -16,7 +16,7 @@ import type {
   WaitHandle,
   WipeState,
 } from '../core/types.ts'
-import { COMM_POSITION_INDEX_X } from '../renderer/layers/Communication.ts'
+import { POSITION_LIST } from '../core/positions.ts'
 import { parseCommunicationCharaArgs } from './communicationChara.ts'
 
 function createMockStage() {
@@ -72,7 +72,7 @@ function createMockStage() {
           active: true,
           charaGraphId: options.charaGraphId,
           positionIndex: options.positionIndex,
-          x: COMM_POSITION_INDEX_X[options.positionIndex] ?? 0,
+          x: POSITION_LIST[options.positionIndex] ?? 0,
           effectType: options.effectType,
           variant: options.variant,
           face: options.face,

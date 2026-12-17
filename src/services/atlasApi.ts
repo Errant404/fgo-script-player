@@ -1,6 +1,8 @@
 import type { QuestNice, Region, WarBasic, WarNice } from '../types/atlas.ts'
 
-export const API_HOST = 'https://api.atlasacademy.io'
+import { ATLAS_API_BASE } from '../core/constants.ts'
+
+export const API_HOST = ATLAS_API_BASE
 
 const jsonMemoryCache = new Map<string, unknown>()
 const inFlightJsonRequests = new Map<string, Promise<unknown>>()

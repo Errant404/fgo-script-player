@@ -4,6 +4,8 @@ import type {
   WaitHandle,
   WipeState,
 } from '../../core/types.ts'
+import { resolvedWaitHandle, Tween } from '../tween.ts'
+import type { StageLayer } from './types.ts'
 
 const PATTERN_TO_ID: Record<string, number> = {
   cinema: 0,
@@ -259,16 +261,6 @@ export function resolveWipePatternId(pattern: string): number {
   return PATTERN_TO_ID[key] ?? PATTERN_TO_ID.circlein
 }
 
-interface ActiveWipeTween {
-  pattern: string
-  direction: 'out' | 'in'
-  softness: number
-  durationSec: number
-  elapsedSec: number
-  resolve: () => void
-  settled: boolean
-}
-
 /**
  * WebGL2 full-stage wipe overlay rendered via a single-pass PixiJS v8 `Mesh` shader.
  * Sits in `effectLayer` (above background/characters, below `fadeLayer`) so
@@ -386,9 +378,9 @@ export class WipeOverlay {
  * Coordinates `[wipeFilter]`, `[wipeout]`, `[wipein]`, and `[wipeOff]` state,
  * animation tweens, and the underlying WebGL2 `WipeOverlay` mesh.
  */
-export class WipeLayer {
+export class WipeLayer implements StageLayer {
   private overlay: WipeOverlay | null = null
-  private activeTween: ActiveWipeTween | null = null
+  private activeTween: Tween | null = null
   private wipeState: WipeState = {
     active: false,
     pattern: null,
@@ -461,10 +453,7 @@ export class WipeLayer {
         transitioning: false,
         progress: 1,
       }
-      return {
-        promise: Promise.resolve(),
-        settleNow: () => {},
-      }
+      return resolvedWaitHandle()
     }
 
     const startRange = direction === 'out' ? 0 : 1
@@ -485,89 +474,46 @@ export class WipeLayer {
       progress: 0,
     }
 
-    let resolveFn!: () => void
-    const promise = new Promise<void>((resolve) => {
-      resolveFn = resolve
-    })
-
-    const tween: ActiveWipeTween = {
-      pattern,
-      direction,
-      softness: safeSoftness,
+    const tween = new Tween({
       durationSec: safeDuration,
-      elapsedSec: 0,
-      resolve: resolveFn,
-      settled: false,
-    }
-    this.activeTween = tween
-
-    return {
-      promise,
-      settleNow: () => {
-        if (this.activeTween === tween) {
-          this.finishTween(tween)
+      onUpdate: (progress) => {
+        const range = direction === 'out' ? progress : 1 - progress
+        if (this.overlay) {
+          if (range > 0) {
+            this.overlay.setFilter(pattern, range, safeSoftness)
+          } else {
+            this.overlay.clear()
+          }
+        }
+        const stillActive = progress < 1 || range > 0
+        this.wipeState = {
+          active: stillActive,
+          pattern: stillActive ? pattern : null,
+          range,
+          softness: safeSoftness,
+          direction,
+          transitioning: progress < 1,
+          progress,
         }
       },
-    }
+      onComplete: () => {
+        if (this.activeTween === tween) {
+          this.activeTween = null
+        }
+      },
+    })
+    this.activeTween = tween
+    return tween.toWaitHandle()
   }
 
   update(dtSec: number): void {
-    const tween = this.activeTween
-    if (!tween || tween.settled) return
-    tween.elapsedSec += dtSec
-    const progress = Math.min(1, tween.elapsedSec / tween.durationSec)
-    const range = tween.direction === 'out' ? progress : 1 - progress
-    if (this.overlay) {
-      if (range > 0) {
-        this.overlay.setFilter(tween.pattern, range, tween.softness)
-      } else {
-        this.overlay.clear()
-      }
-    }
-    this.wipeState = {
-      active: progress < 1 || range > 0,
-      pattern: progress < 1 || range > 0 ? tween.pattern : null,
-      range,
-      softness: tween.softness,
-      direction: tween.direction,
-      transitioning: progress < 1,
-      progress,
-    }
-    if (progress >= 1) {
-      this.finishTween(tween)
-    }
-  }
-
-  private finishTween(tween: ActiveWipeTween): void {
-    if (tween.settled) return
-    tween.settled = true
-    const finalRange = tween.direction === 'out' ? 1 : 0
-    if (this.overlay) {
-      if (finalRange > 0) {
-        this.overlay.setFilter(tween.pattern, finalRange, tween.softness)
-      } else {
-        this.overlay.clear()
-      }
-    }
-    this.activeTween = null
-    this.wipeState = {
-      active: finalRange > 0,
-      pattern: finalRange > 0 ? tween.pattern : null,
-      range: finalRange,
-      softness: tween.softness,
-      direction: tween.direction,
-      transitioning: false,
-      progress: 1,
-    }
-    tween.resolve()
+    this.activeTween?.step(dtSec)
   }
 
   private cancelTween(): void {
     if (this.activeTween) {
-      const tween = this.activeTween
-      tween.settled = true
+      this.activeTween.cancel()
       this.activeTween = null
-      tween.resolve()
     }
   }
 

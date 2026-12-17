@@ -1,12 +1,12 @@
 import {
   ColorMatrixFilter,
   Container,
-  Rectangle,
   RenderTexture,
   Sprite,
   Texture,
   type Renderer,
 } from 'pixi.js'
+import { STAGE_HEIGHT, STAGE_WIDTH_STANDARD } from '../../core/constants.ts'
 import type {
   CharacterChangeTransition,
   CharacterFilterSpec,
@@ -23,216 +23,18 @@ import type {
   SvtScriptMeta,
   WaitHandle,
 } from '../../core/types.ts'
+import {
+  composeCharaFigureTexture,
+  layoutCharaFigureSprite,
+} from '../figureComposite.ts'
+import { evaluateEasing } from '../tween.ts'
+import type { StageLayer } from './types.ts'
 
 export const CHARA_TALK_HIGHLIGHT_TINT = 0xffffff // Full brightness (neutral white tint) for active speakers
 export const CHARA_TALK_DIM_TINT = 0x808080 // 50% gray multiply tint for dimmed non-speaking characters
 /** Pure black RGB tint (0, 0, 0) for `[charaShadow <slot> true]` silhouette rendering. */
 export const CHARA_SHADOW_TINT = 0x000000
 export const CHARA_TALK_DEPTH_BOOST = 1000 // Z-index lift above base depth (0..10) so active speakers render in front
-
-const BASE_STAGE_WIDTH = 1024 // FGO 16:9 logical stage width (1024x576) and standard CharaFigure width
-const BASE_STAGE_HEIGHT = 576 // FGO 16:9 logical stage height (1024x576); centered UIImageM origin is Y = 288
-const BASE_FIGURE_HEIGHT = 1024 // FGO standard CharaFigure canvas height (bodyH = 1024 - faceH = 768 for 256px faces)
-const DEFAULT_FACE_SIZE = 256 // Standard FGO CharaFigure expression grid cell size (256x256, 4 columns per 1024px)
-
-export interface CharaFigureCompositeState {
-  sourceTexture: Texture
-  svtScript: SvtScriptMeta | null
-  face: number
-  renderTexture: RenderTexture | null
-  croppedTexture: Texture | null
-}
-
-export interface CharaFigureLayoutOptions {
-  stageCenterX: number
-  x: number
-  y: number
-  scale: number
-  svtScript: SvtScriptMeta | null
-  /**
-   * Whether to apply `svtScript.offsetY` upward shift. Defaults to `true` for
-   * full-body `CharacterLayer` sprites; `CommunicationLayer` passes `false`
-   * because communication bust `*_merged.png` textures already have their head
-   * baked near the top of the frame (`faceY ≈ 21..28`).
-   */
-  applyOffsetY?: boolean
-  shakeOffsetX?: number
-  shakeOffsetY?: number
-}
-
-/**
- * Shared FGO CharaFigure sprite layout used by both `CharacterLayer` and
- * `CommunicationLayer`. Applies `svtScript.offsetX` (+right), `svtScript.offsetY`
- * (+up), `svtScript.scale` (`<= 0` -> `1.0`), and 2048x2048 HD normalization while
- * preserving native 1x scale for 2048x768 wide CharaFigure bodies.
- */
-export function layoutCharaFigureSprite(
-  sprite: Sprite,
-  options: CharaFigureLayoutOptions,
-): void {
-  const {
-    stageCenterX,
-    x,
-    y,
-    scale,
-    svtScript,
-    applyOffsetY = true,
-    shakeOffsetX = 0,
-    shakeOffsetY = 0,
-  } = options
-  // Use (0, 0) anchor with explicit pivot so svtScript offsetX/offsetY
-  // apply cleanly in texture space without double-offsetting.
-  sprite.anchor.set(0, 0)
-  const texW = sprite.texture.width || BASE_STAGE_WIDTH
-  const texH = sprite.texture.height || BASE_FIGURE_HEIGHT - DEFAULT_FACE_SIZE
-  const offsetX = svtScript?.offsetX ?? 0
-  const offsetY = applyOffsetY ? (svtScript?.offsetY ?? 0) : 0
-  // FGO svtScript offsetX (+right) and offsetY (+up) shift the figure relative to stage origin.
-  sprite.pivot.set(texW / 2 - offsetX, offsetY)
-  // Normalize 2048x2048 HD figures into 1024x1024 logical coordinates while
-  // preserving native 1x scale for 2048x768 wide CharaFigure bodies.
-  const baseScale =
-    texW > BASE_STAGE_WIDTH && texH > BASE_STAGE_WIDTH
-      ? BASE_STAGE_WIDTH / texW
-      : 1
-  // svtScript.scale <= 0 means default 1.0 in FGO mstSvtScript data.
-  const svtScale = svtScript && svtScript.scale > 0 ? svtScript.scale : 1
-  sprite.scale.set(baseScale * scale * svtScale)
-  // FGO Unity coords: origin at stage horizontal center, +X right, +Y up.
-  sprite.x = stageCenterX + x + shakeOffsetX
-  sprite.y = -y + shakeOffsetY
-}
-
-/**
- * Shared FGO `*_merged.png` body + expression face GPU compositor used by both
- * `CharacterLayer` and `CommunicationLayer`.
- *
- * Crops the top `texW x (1024 - faceH)` body region (e.g. `768` for standard `256px`
- * faces across both `1024`-wide and `2048`-wide figures) and stamps the 1-indexed
- * `(faceW x faceH)` grid cell below `y = bodyH` at native `(svtScript.faceX, faceY)`
- * into a per-slot `RenderTexture`. When `svtScript` or its `faceX`/`faceY` is absent,
- * face stamping is cleanly skipped while still cropping out the bottom expression strip.
- */
-export function composeCharaFigureTexture(
-  state: CharaFigureCompositeState,
-  targetSprite: Sprite,
-  renderer: Renderer | null,
-): void {
-  const src = state.sourceTexture
-  const texW = src.width || BASE_STAGE_WIDTH
-  const texH = src.height || BASE_STAGE_WIDTH
-  const { faceW, faceH } = resolveFaceDimensions(state.svtScript)
-  const bodyH = Math.min(Math.max(1, BASE_FIGURE_HEIGHT - faceH), texH)
-  const hasFaceSheet = texH > bodyH
-
-  if (!hasFaceSheet) {
-    if (state.renderTexture) {
-      state.renderTexture.destroy(true)
-      state.renderTexture = null
-    }
-    if (state.croppedTexture) {
-      state.croppedTexture.destroy(false)
-      state.croppedTexture = null
-    }
-    targetSprite.texture = src
-    return
-  }
-
-  if (!renderer) {
-    if (state.renderTexture) {
-      state.renderTexture.destroy(true)
-      state.renderTexture = null
-    }
-    state.croppedTexture?.destroy(false)
-    state.croppedTexture = new Texture({
-      source: src.source,
-      frame: new Rectangle(0, 0, texW, bodyH),
-    })
-    targetSprite.texture = state.croppedTexture
-    return
-  }
-
-  if (state.croppedTexture) {
-    state.croppedTexture.destroy(false)
-    state.croppedTexture = null
-  }
-
-  if (
-    !state.renderTexture ||
-    state.renderTexture.width !== texW ||
-    state.renderTexture.height !== bodyH
-  ) {
-    state.renderTexture?.destroy(true)
-    state.renderTexture = RenderTexture.create({
-      width: texW,
-      height: bodyH,
-      resolution: 1,
-    })
-  }
-
-  const composeRoot = new Container()
-  const bodyTex = new Texture({
-    source: src.source,
-    frame: new Rectangle(0, 0, texW, bodyH),
-  })
-  const bodySprite = new Sprite(bodyTex)
-  composeRoot.addChild(bodySprite)
-
-  let faceTex: Texture | null = null
-  const svt = state.svtScript
-  if (
-    state.face >= 1 &&
-    svt &&
-    typeof svt.faceX === 'number' &&
-    Number.isFinite(svt.faceX) &&
-    typeof svt.faceY === 'number' &&
-    Number.isFinite(svt.faceY)
-  ) {
-    const cols = Math.max(1, Math.floor(BASE_STAGE_WIDTH / faceW))
-    const idx = state.face - 1
-    const sx = (idx % cols) * faceW
-    const sy = bodyH + Math.floor(idx / cols) * faceH
-
-    if (sx + faceW <= texW && sy + faceH <= texH) {
-      faceTex = new Texture({
-        source: src.source,
-        frame: new Rectangle(sx, sy, faceW, faceH),
-      })
-      const faceSprite = new Sprite(faceTex)
-      faceSprite.x = Math.round(svt.faceX)
-      faceSprite.y = Math.round(svt.faceY)
-      composeRoot.addChild(faceSprite)
-    }
-  }
-
-  renderer.render({
-    container: composeRoot,
-    target: state.renderTexture,
-    clear: true,
-  })
-
-  targetSprite.texture = state.renderTexture
-  composeRoot.destroy({ children: true })
-  bodyTex.destroy(false)
-  faceTex?.destroy(false)
-}
-
-function resolveFaceDimensions(svtScript: SvtScriptMeta | null): {
-  faceW: number
-  faceH: number
-} {
-  const fallback =
-    svtScript && svtScript.faceSize > 0 ? svtScript.faceSize : DEFAULT_FACE_SIZE
-  const faceW =
-    svtScript?.faceWidth && svtScript.faceWidth > 0
-      ? svtScript.faceWidth
-      : fallback
-  const faceH =
-    svtScript?.faceHeight && svtScript.faceHeight > 0
-      ? svtScript.faceHeight
-      : fallback
-  return { faceW, faceH }
-}
 
 interface ActiveCharaTween {
   slot: string
@@ -327,43 +129,11 @@ interface CharacterSpriteEntry {
   changeTween: ActiveCharaChangeTween | null
 }
 
-function evaluateEasing(name: string | undefined, t: number): number {
-  if (!name || t <= 0 || t >= 1) return t
-  switch (name) {
-    case 'easeInSine':
-      return 1 - Math.cos((t * Math.PI) / 2)
-    case 'easeOutSine':
-      return Math.sin((t * Math.PI) / 2)
-    case 'easeInOutSine':
-      return -(Math.cos(Math.PI * t) - 1) / 2
-    case 'easeInQuad':
-      return t * t
-    case 'easeOutQuad':
-      return 1 - (1 - t) * (1 - t)
-    case 'easeInOutQuad':
-      return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2
-    case 'easeInCubic':
-      return t * t * t
-    case 'easeOutCubic':
-      return 1 - Math.pow(1 - t, 3)
-    case 'easeInOutCubic':
-      return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2
-    case 'easeInQuart':
-      return t * t * t * t
-    case 'easeOutQuart':
-      return 1 - Math.pow(1 - t, 4)
-    case 'easeInOutQuart':
-      return t < 0.5 ? 8 * t * t * t * t : 1 - Math.pow(-2 * t + 2, 4) / 2
-    default:
-      return t
-  }
-}
-
 /**
  * Owns character sprite slots, GPU face-sheet compositing, fade/move tweens,
  * and `[charaTalk]` dim/highlight/z-order styling.
  */
-export class CharacterLayer {
+export class CharacterLayer implements StageLayer {
   readonly container = new Container({ label: 'characterLayer' })
 
   private logicalWidth: number
@@ -397,16 +167,16 @@ export class CharacterLayer {
     y: number,
     shakeOffsetY = 0,
   ): number {
-    return (entry.isImage ? BASE_STAGE_HEIGHT / 2 : 0) - y + shakeOffsetY
+    return (entry.isImage ? STAGE_HEIGHT / 2 : 0) - y + shakeOffsetY
   }
 
   private layoutCharacterSprite(entry: CharacterSpriteEntry): void {
     if (entry.isImage) {
-      const texW = entry.sprite.texture.width || BASE_STAGE_WIDTH
-      const texH = entry.sprite.texture.height || BASE_STAGE_WIDTH
+      const texW = entry.sprite.texture.width || STAGE_WIDTH_STANDARD
+      const texH = entry.sprite.texture.height || STAGE_WIDTH_STANDARD
       const maxDim = Math.max(texW, texH)
       const baseScale =
-        maxDim > BASE_STAGE_WIDTH ? BASE_STAGE_WIDTH / maxDim : 1
+        maxDim > STAGE_WIDTH_STANDARD ? STAGE_WIDTH_STANDARD / maxDim : 1
       entry.sprite.anchor.set(0.5, 0.5)
       entry.sprite.pivot.set(0, 0)
       entry.sprite.scale.set(baseScale * entry.scale)

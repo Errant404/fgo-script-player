@@ -1,4 +1,5 @@
 import { ColorMatrixFilter, type Container } from 'pixi.js'
+import { STAGE_HEIGHT, STAGE_WIDTH_STANDARD } from '../core/constants.ts'
 import type {
   CameraFilterSpec,
   CameraState,
@@ -6,7 +7,9 @@ import type {
   StageCameraMoveOptions,
   StageShakeOptions,
   WaitHandle,
-} from '../../core/types.ts'
+} from '../core/types.ts'
+import type { StageLayer } from './layers/types.ts'
+import { lerp, resolvedWaitHandle, Tween } from './tween.ts'
 
 /**
  * Minimum oscillation cycle (1 frame at 60 FPS) used when a script specifies
@@ -14,9 +17,6 @@ import type {
  */
 export const MIN_SHAKE_CYCLE_SEC = 1 / 60
 
-// Default FGO 16:9 logical stage dimensions (1024x576) for camera center pivot.
-const DEFAULT_STAGE_WIDTH = 1024
-const DEFAULT_STAGE_HEIGHT = 576
 // W3C CSS Color Module Level 4 named `darkred` (#8B0000) for `[cameraFilter darkred]`.
 const CSS_DARKRED_HEX = 0x8b0000
 // Procedural contrast boost for ColorMatrixFilter approximation of `[cameraFilter aberration]`.
@@ -32,33 +32,21 @@ interface ActiveShakeTween {
   settled: boolean
 }
 
-interface ActiveCameraMoveTween {
-  fromX: number
-  fromY: number
-  fromScale: number
-  toX: number
-  toY: number
-  toScale: number
-  durationSec: number
-  elapsedSec: number
-  resolve: () => void
-  settled: boolean
-}
-
 /**
- * Drives stage-level camera transforms (`[cameraMove]`, `[shake]`, `[shakeStop]`)
- * across the background and character containers, composing pan/zoom cleanly with
- * shake offsets and restoring identity on clear.
+ * Cross-layer stage camera controller (`[cameraMove]`, `[cameraHome]`,
+ * `[cameraFilter]`, `[shake]`, `[shakeStop]`). Applies pan/zoom, shake offsets,
+ * and shared color filters across background, background-effect, and character
+ * containers while keeping UI and top overlays undisturbed.
  */
-export class CameraController {
-  private readonly targets: readonly Container[]
+export class CameraController implements StageLayer {
+  private readonly targets: Container[]
   private logicalWidth: number
   private logicalHeight: number
 
   private cameraX = 0
   private cameraY = 0
   private cameraScale = 1
-  private activeMoveTween: ActiveCameraMoveTween | null = null
+  private activeMoveTween: Tween | null = null
   private activeFilter: CameraFilterSpec | null = null
   private colorFilter: ColorMatrixFilter | null = null
 
@@ -75,12 +63,26 @@ export class CameraController {
 
   constructor(
     targets: readonly Container[],
-    logicalWidth = DEFAULT_STAGE_WIDTH,
-    logicalHeight = DEFAULT_STAGE_HEIGHT,
+    logicalWidth = STAGE_WIDTH_STANDARD,
+    logicalHeight = STAGE_HEIGHT,
   ) {
-    this.targets = targets
+    this.targets = [...targets]
     this.logicalWidth = logicalWidth
     this.logicalHeight = logicalHeight
+  }
+
+  /**
+   * Registers an additional container (e.g. `effectOverlay.backgroundContainer`
+   * created during `PixiStage.init()`) so it moves, zooms, shakes, and filters
+   * in lockstep with the camera.
+   */
+  addTarget(target: Container): void {
+    if (this.targets.includes(target)) return
+    this.targets.push(target)
+    if (this.colorFilter) {
+      target.filters = [this.colorFilter]
+    }
+    this.applyTransform()
   }
 
   resize(width: number, height: number): void {
@@ -102,9 +104,8 @@ export class CameraController {
       Number.isFinite(durationSec) ? durationSec : 0,
     )
 
-    if (this.activeMoveTween && !this.activeMoveTween.settled) {
-      this.activeMoveTween.settled = true
-      this.activeMoveTween.resolve()
+    if (this.activeMoveTween) {
+      this.activeMoveTween.cancel()
       this.activeMoveTween = null
     }
 
@@ -113,48 +114,34 @@ export class CameraController {
       this.cameraY = targetY
       this.cameraScale = targetScale
       this.applyTransform()
-      return {
-        promise: Promise.resolve(),
-        settleNow: () => {},
-      }
+      return resolvedWaitHandle()
     }
 
-    let resolveFn!: () => void
-    const promise = new Promise<void>((resolve) => {
-      resolveFn = resolve
-    })
-
-    const tween: ActiveCameraMoveTween = {
-      fromX: this.cameraX,
-      fromY: this.cameraY,
-      fromScale: this.cameraScale,
-      toX: targetX,
-      toY: targetY,
-      toScale: targetScale,
+    const fromX = this.cameraX
+    const fromY = this.cameraY
+    const fromScale = this.cameraScale
+    const tween = new Tween({
       durationSec: safeDuration,
-      elapsedSec: 0,
-      resolve: resolveFn,
-      settled: false,
-    }
-    this.activeMoveTween = tween
-
-    return {
-      promise,
-      settleNow: () => {
+      onUpdate: (t) => {
+        this.cameraX = lerp(fromX, targetX, t)
+        this.cameraY = lerp(fromY, targetY, t)
+        this.cameraScale = lerp(fromScale, targetScale, t)
+        this.applyTransform()
+      },
+      onComplete: () => {
         if (this.activeMoveTween === tween) {
-          this.finishMoveTween(tween)
+          this.activeMoveTween = null
         }
       },
-    }
+    })
+    this.activeMoveTween = tween
+    return tween.toWaitHandle()
   }
 
   getCameraState(): CameraState {
     const tween = this.activeMoveTween
-    const transitioning = Boolean(tween && !tween.settled)
-    const progress =
-      transitioning && tween && tween.durationSec > 0
-        ? Math.min(1, tween.elapsedSec / tween.durationSec)
-        : 1
+    const transitioning = Boolean(tween?.isActive)
+    const progress = transitioning && tween ? tween.progress : 1
     return {
       x: this.cameraX,
       y: this.cameraY,
@@ -164,7 +151,9 @@ export class CameraController {
       filter: this.activeFilter
         ? {
             type: this.activeFilter.type,
-            ...(this.activeFilter.offsets ? { offsets: [...this.activeFilter.offsets] } : {}),
+            ...(this.activeFilter.offsets
+              ? { offsets: [...this.activeFilter.offsets] }
+              : {}),
           }
         : null,
     }
@@ -229,15 +218,15 @@ export class CameraController {
       Number.isFinite(cycleSec) && cycleSec > 0 ? cycleSec : MIN_SHAKE_CYCLE_SEC
     const safeX = Math.max(0, Number.isFinite(xAmp) ? xAmp : 0)
     const safeY = Math.max(0, Number.isFinite(yAmp) ? yAmp : 0)
-    const safeDuration = Math.max(0, Number.isFinite(durationSec) ? durationSec : 0)
+    const safeDuration = Math.max(
+      0,
+      Number.isFinite(durationSec) ? durationSec : 0,
+    )
 
     this.stopShake()
 
     if ((safeX === 0 && safeY === 0) || (instant && safeDuration > 0)) {
-      return {
-        promise: Promise.resolve(),
-        settleNow: () => {},
-      }
+      return resolvedWaitHandle()
     }
 
     let resolveFn!: () => void
@@ -294,20 +283,7 @@ export class CameraController {
   }
 
   update(dtSec: number): void {
-    const moveTween = this.activeMoveTween
-    if (moveTween && !moveTween.settled) {
-      moveTween.elapsedSec += dtSec
-      const t = Math.min(1, moveTween.elapsedSec / moveTween.durationSec)
-      this.cameraX = moveTween.fromX + (moveTween.toX - moveTween.fromX) * t
-      this.cameraY = moveTween.fromY + (moveTween.toY - moveTween.fromY) * t
-      this.cameraScale =
-        moveTween.fromScale + (moveTween.toScale - moveTween.fromScale) * t
-      if (t >= 1) {
-        this.finishMoveTween(moveTween)
-      } else {
-        this.applyTransform()
-      }
-    }
+    this.activeMoveTween?.step(dtSec)
 
     const tween = this.activeShakeTween
     if (!tween) return
@@ -327,17 +303,6 @@ export class CameraController {
     const offsetX = tween.xAmp > 0 ? tween.xAmp * signX : 0
     const offsetY = tween.yAmp > 0 ? tween.yAmp * signY : 0
     this.applyShakeOffset(offsetX, offsetY, tween)
-  }
-
-  private finishMoveTween(tween: ActiveCameraMoveTween): void {
-    if (tween.settled) return
-    tween.settled = true
-    this.activeMoveTween = null
-    this.cameraX = tween.toX
-    this.cameraY = tween.toY
-    this.cameraScale = tween.toScale
-    this.applyTransform()
-    tween.resolve()
   }
 
   private applyShakeOffset(
@@ -381,9 +346,8 @@ export class CameraController {
   }
 
   clear(): void {
-    if (this.activeMoveTween && !this.activeMoveTween.settled) {
-      this.activeMoveTween.settled = true
-      this.activeMoveTween.resolve()
+    if (this.activeMoveTween) {
+      this.activeMoveTween.cancel()
       this.activeMoveTween = null
     }
     this.cameraX = 0

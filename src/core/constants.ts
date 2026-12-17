@@ -1,0 +1,13 @@
+// FGO Unity 16:9 logical stage width (1024x576) and 21:9 fullscreen width (1344x576).
+export const STAGE_WIDTH_STANDARD = 1024
+export const STAGE_WIDTH_FULLSCREEN = 1344
+export const STAGE_HEIGHT = 576
+
+// FGO standard CharaFigure canvas height (bodyH = 1024 - faceH = 768 for 256px faces).
+export const BASE_FIGURE_HEIGHT = 1024
+// Standard FGO 1024x1024 `_merged.png` 4x4 expression grid cell size in pixels.
+export const DEFAULT_FACE_SIZE = 256
+
+// Atlas Academy public REST API and static asset CDN hosts.
+export const ATLAS_API_BASE = 'https://api.atlasacademy.io'
+export const ATLAS_STATIC_BASE = 'https://static.atlasacademy.io'

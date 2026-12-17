@@ -6,6 +6,7 @@ import {
   Texture,
   type Renderer,
 } from 'pixi.js'
+import { STAGE_HEIGHT } from '../../core/constants.ts'
 import { POSITION_LIST } from '../../core/positions.ts'
 import type {
   CommunicationCharaState,
@@ -16,15 +17,12 @@ import type {
 import {
   composeCharaFigureTexture,
   layoutCharaFigureSprite,
-} from './Character.ts'
+} from '../figureComposite.ts'
+import type { StageLayer } from './types.ts'
 
-const STAGE_HEIGHT = 576 // FGO 16:9 logical stage height (1024x576); vertical center = 288
 const HOLOGRAM_TINT = 0x8be9ff // Procedural hologram cyan tint
 const HOLOGRAM_TARGET_ALPHA = 0.88 // Procedural hologram steady-state translucency
 const DEFAULT_COMM_DURATION_SEC = 0.4 // Default hologram aperture open duration
-
-export const COMM_POSITION_INDEX_X: Readonly<Record<number, number>> =
-  POSITION_LIST
 
 interface ActiveCommEntry {
   charaGraphId: string
@@ -58,7 +56,7 @@ interface ActiveCommEntry {
  * and renders cyan hologram tint, animated horizontal CRT scanlines, and an opening
  * projection aperture tween on the stage `effectLayer`.
  */
-export class CommunicationLayer {
+export class CommunicationLayer implements StageLayer {
   readonly container = new Container({ label: 'communicationLayer' })
   private logicalWidth: number
   private readonly getRenderer: () => Renderer | null
@@ -80,7 +78,7 @@ export class CommunicationLayer {
     this.clear()
 
     const positionIndex = options.positionIndex
-    const x = options.x ?? (COMM_POSITION_INDEX_X[positionIndex] ?? 0)
+    const x = options.x ?? (POSITION_LIST[positionIndex] ?? 0)
     const y = options.y ?? 0
     const durationSec = Math.max(
       0,

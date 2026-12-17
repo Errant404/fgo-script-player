@@ -1,5 +1,5 @@
 import { registerCommand } from '../core/registry.ts'
-import { MIN_SHAKE_CYCLE_SEC } from '../renderer/layers/Camera.ts'
+import { MIN_SHAKE_CYCLE_SEC } from '../renderer/CameraController.ts'
 
 export type ParsedCharaShakeResult =
   | {

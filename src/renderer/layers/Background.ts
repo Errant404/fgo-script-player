@@ -4,6 +4,7 @@ import type {
   StageBackgroundOptions,
   WaitHandle,
 } from '../../core/types.ts'
+import type { StageLayer } from './types.ts'
 
 interface ActiveBgTween {
   outgoing: Sprite
@@ -17,7 +18,7 @@ interface ActiveBgTween {
 /**
  * Owns the bottom-most stage background container (`[scene]` sprites and GPU crossfades).
  */
-export class BackgroundLayer {
+export class BackgroundLayer implements StageLayer {
   readonly container = new Container({ label: 'backgroundLayer' })
 
   private logicalWidth: number

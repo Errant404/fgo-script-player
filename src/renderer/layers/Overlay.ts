@@ -10,27 +10,8 @@ import type {
   StagePictureFrameOptions,
   WaitHandle,
 } from '../../core/types.ts'
-
-interface ActiveFadeTween {
-  fromAlpha: number
-  toAlpha: number
-  durationSec: number
-  elapsedSec: number
-  color: number
-  withFrameFade: boolean
-  resolve: () => void
-  settled: boolean
-}
-
-interface ActiveMaskTween {
-  fromAlpha: number
-  toAlpha: number
-  durationSec: number
-  elapsedSec: number
-  color: number
-  resolve: () => void
-  settled: boolean
-}
+import { lerp, resolvedWaitHandle, Tween } from '../tween.ts'
+import type { StageLayer } from './types.ts'
 
 interface ActiveFlashTween {
   mode: 'once' | 'loop'
@@ -75,7 +56,7 @@ function lerpFlashRgba(
  * - `maskSprite` on `fadeLayer` (`[mask]` / `[maskStop]`)
  * - `fadeSprite` on `fadeLayer` above `maskSprite` (`[fadein]` / `[fadeout]`)
  */
-export class OverlayLayer {
+export class OverlayLayer implements StageLayer {
   private pictureFrameSprite: Sprite | null = null
   private flashSprite: Sprite | null = null
   private maskSprite: Sprite | null = null
@@ -113,8 +94,8 @@ export class OverlayLayer {
     progress: 1,
   }
 
-  private activeFadeTween: ActiveFadeTween | null = null
-  private activeMaskTween: ActiveMaskTween | null = null
+  private activeFadeTween: Tween | null = null
+  private activeMaskTween: Tween | null = null
   private activeFlashTween: ActiveFlashTween | null = null
 
   mount(
@@ -221,10 +202,7 @@ export class OverlayLayer {
         progress: 1,
         withFrameFade,
       }
-      return {
-        promise: Promise.resolve(),
-        settleNow: () => {},
-      }
+      return resolvedWaitHandle()
     }
 
     this.applyFadeVisual(color, clampedFrom)
@@ -236,45 +214,34 @@ export class OverlayLayer {
       withFrameFade,
     }
 
-    let resolveFn!: () => void
-    const promise = new Promise<void>((resolve) => {
-      resolveFn = resolve
-    })
-
-    const tween: ActiveFadeTween = {
-      fromAlpha: clampedFrom,
-      toAlpha: clampedTo,
+    const tween = new Tween({
       durationSec: safeDuration,
-      elapsedSec: 0,
-      color,
-      withFrameFade,
-      resolve: resolveFn,
-      settled: false,
-    }
-    this.activeFadeTween = tween
-
-    return {
-      promise,
-      settleNow: () => {
-        if (this.activeFadeTween === tween) {
-          this.finishFadeTween(tween)
+      onUpdate: (progress) => {
+        const alpha = lerp(clampedFrom, clampedTo, progress)
+        this.applyFadeVisual(color, alpha)
+        this.fadeState = {
+          color,
+          alpha,
+          active: progress < 1,
+          progress,
+          withFrameFade,
         }
       },
-    }
+      onComplete: () => {
+        if (this.activeFadeTween === tween) {
+          this.activeFadeTween = null
+        }
+      },
+    })
+    this.activeFadeTween = tween
+    return tween.toWaitHandle()
   }
 
   waitFade(): Promise<void> {
-    if (!this.activeFadeTween || this.activeFadeTween.settled) {
+    if (!this.activeFadeTween?.isActive) {
       return Promise.resolve()
     }
-    const tween = this.activeFadeTween
-    return new Promise<void>((resolve) => {
-      const prevResolve = tween.resolve
-      tween.resolve = () => {
-        prevResolve()
-        resolve()
-      }
-    })
+    return this.activeFadeTween.promise
   }
 
   getFadeState(): FadeState {
@@ -282,46 +249,13 @@ export class OverlayLayer {
   }
 
   updateFadeTween(dtSec: number): void {
-    const tween = this.activeFadeTween
-    if (!tween || tween.settled) return
-    tween.elapsedSec += dtSec
-    const progress = Math.min(1, tween.elapsedSec / tween.durationSec)
-    const alpha =
-      tween.fromAlpha + (tween.toAlpha - tween.fromAlpha) * progress
-    this.applyFadeVisual(tween.color, alpha)
-    this.fadeState = {
-      color: tween.color,
-      alpha,
-      active: progress < 1,
-      progress,
-      withFrameFade: tween.withFrameFade,
-    }
-    if (progress >= 1) {
-      this.finishFadeTween(tween)
-    }
-  }
-
-  private finishFadeTween(tween: ActiveFadeTween): void {
-    if (tween.settled) return
-    tween.settled = true
-    this.applyFadeVisual(tween.color, tween.toAlpha)
-    this.activeFadeTween = null
-    this.fadeState = {
-      color: tween.color,
-      alpha: tween.toAlpha,
-      active: false,
-      progress: 1,
-      withFrameFade: tween.withFrameFade,
-    }
-    tween.resolve()
+    this.activeFadeTween?.step(dtSec)
   }
 
   private cancelFadeTween(): void {
     if (this.activeFadeTween) {
-      const tween = this.activeFadeTween
-      tween.settled = true
+      this.activeFadeTween.cancel()
       this.activeFadeTween = null
-      tween.resolve()
     }
   }
 
@@ -360,10 +294,7 @@ export class OverlayLayer {
         active: false,
         progress: 1,
       }
-      return {
-        promise: Promise.resolve(),
-        settleNow: () => {},
-      }
+      return resolvedWaitHandle()
     }
 
     this.applyMaskVisual(color, clampedFrom)
@@ -374,30 +305,26 @@ export class OverlayLayer {
       progress: 0,
     }
 
-    let resolveFn!: () => void
-    const promise = new Promise<void>((resolve) => {
-      resolveFn = resolve
-    })
-
-    const tween: ActiveMaskTween = {
-      fromAlpha: clampedFrom,
-      toAlpha: clampedTo,
+    const tween = new Tween({
       durationSec: safeDuration,
-      elapsedSec: 0,
-      color,
-      resolve: resolveFn,
-      settled: false,
-    }
-    this.activeMaskTween = tween
-
-    return {
-      promise,
-      settleNow: () => {
-        if (this.activeMaskTween === tween) {
-          this.finishMaskTween(tween)
+      onUpdate: (progress) => {
+        const alpha = lerp(clampedFrom, clampedTo, progress)
+        this.applyMaskVisual(color, alpha)
+        this.maskState = {
+          color,
+          alpha,
+          active: progress < 1,
+          progress,
         }
       },
-    }
+      onComplete: () => {
+        if (this.activeMaskTween === tween) {
+          this.activeMaskTween = null
+        }
+      },
+    })
+    this.activeMaskTween = tween
+    return tween.toWaitHandle()
   }
 
   getMaskState(): MaskState {
@@ -405,44 +332,13 @@ export class OverlayLayer {
   }
 
   updateMaskTween(dtSec: number): void {
-    const tween = this.activeMaskTween
-    if (!tween || tween.settled) return
-    tween.elapsedSec += dtSec
-    const progress = Math.min(1, tween.elapsedSec / tween.durationSec)
-    const alpha =
-      tween.fromAlpha + (tween.toAlpha - tween.fromAlpha) * progress
-    this.applyMaskVisual(tween.color, alpha)
-    this.maskState = {
-      color: tween.color,
-      alpha,
-      active: progress < 1,
-      progress,
-    }
-    if (progress >= 1) {
-      this.finishMaskTween(tween)
-    }
-  }
-
-  private finishMaskTween(tween: ActiveMaskTween): void {
-    if (tween.settled) return
-    tween.settled = true
-    this.applyMaskVisual(tween.color, tween.toAlpha)
-    this.activeMaskTween = null
-    this.maskState = {
-      color: tween.color,
-      alpha: tween.toAlpha,
-      active: false,
-      progress: 1,
-    }
-    tween.resolve()
+    this.activeMaskTween?.step(dtSec)
   }
 
   private cancelMaskTween(): void {
     if (this.activeMaskTween) {
-      const tween = this.activeMaskTween
-      tween.settled = true
+      this.activeMaskTween.cancel()
       this.activeMaskTween = null
-      tween.resolve()
     }
   }
 

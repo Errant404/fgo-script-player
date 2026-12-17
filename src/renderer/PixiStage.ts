@@ -1,4 +1,9 @@
 import { Application, Container, type Ticker } from 'pixi.js'
+import {
+  STAGE_HEIGHT,
+  STAGE_WIDTH_FULLSCREEN,
+  STAGE_WIDTH_STANDARD,
+} from '../core/constants.ts'
 import type {
   ActiveEffectState,
   BackgroundState,
@@ -34,8 +39,8 @@ import type {
   WaitHandle,
   WipeState,
 } from '../core/types.ts'
+import { CameraController } from './CameraController.ts'
 import { BackgroundLayer } from './layers/Background.ts'
-import { CameraController } from './layers/Camera.ts'
 import {
   CHARA_TALK_DEPTH_BOOST,
   CHARA_TALK_DIM_TINT,
@@ -45,15 +50,15 @@ import {
 import { CommunicationLayer } from './layers/Communication.ts'
 import { EffectOverlay } from './layers/Effect.ts'
 import { OverlayLayer } from './layers/Overlay.ts'
+import type { StageLayer } from './layers/types.ts'
 import { WipeLayer } from './layers/Wipe.ts'
 
-// FGO Unity logical 16:9 stage width (1024x576) and 21:9 fullscreen width (1344x576).
-export const STAGE_WIDTH_STANDARD = 1024
-export const STAGE_WIDTH_FULLSCREEN = 1344
-export const STAGE_HEIGHT = 576
 // Cap device pixel ratio at 2x to keep WebGL2 framebuffer fill-rate bounded on HiDPI displays.
 export const MAX_STAGE_DPR = 2
 export {
+  STAGE_WIDTH_STANDARD,
+  STAGE_WIDTH_FULLSCREEN,
+  STAGE_HEIGHT,
   CHARA_TALK_HIGHLIGHT_TINT,
   CHARA_TALK_DIM_TINT,
   CHARA_TALK_DEPTH_BOOST,
@@ -107,17 +112,26 @@ export class PixiStage implements StageController {
     )
   }
 
+  private getManagedLayers(): StageLayer[] {
+    const layers: StageLayer[] = [
+      this.background,
+      this.characters,
+      this.wipe,
+      this.overlays,
+      this.camera,
+      this.communication,
+    ]
+    if (this.effectOverlay) {
+      layers.push(this.effectOverlay)
+    }
+    return layers
+  }
+
   private readonly onTick = (ticker: Ticker): void => {
     const dtSec = ticker.deltaMS / 1000
-    this.background.update(dtSec)
-    this.characters.update(dtSec)
-    this.wipe.update(dtSec)
-    this.overlays.updateMaskTween(dtSec)
-    this.updateFlashTween(dtSec)
-    this.overlays.updateFadeTween(dtSec)
-    this.updateShakeTween(dtSec)
-    this.effectOverlay?.update(dtSec)
-    this.communication.update(dtSec)
+    for (const layer of this.getManagedLayers()) {
+      layer.update?.(dtSec)
+    }
   }
 
   get logicalWidth(): number {
@@ -167,6 +181,7 @@ export class PixiStage implements StageController {
       this._logicalHeight,
     )
     this.effectOverlay = effectOverlay
+    this.camera.addTarget(effectOverlay.backgroundContainer)
 
     this.characterLayer.sortableChildren = true
     this.app.stage.addChild(
@@ -207,13 +222,9 @@ export class PixiStage implements StageController {
     if (this.initialized) {
       this.app.renderer.resize(this._logicalWidth, this._logicalHeight)
     }
-    this.overlays.resize(this._logicalWidth, this._logicalHeight)
-    this.wipe.resize(this._logicalWidth, this._logicalHeight)
-    this.effectOverlay?.resize(this._logicalWidth, this._logicalHeight)
-    this.communication.resize(this._logicalWidth)
-    this.camera.resize(this._logicalWidth, this._logicalHeight)
-    this.background.resize(this._logicalWidth, this._logicalHeight)
-    this.characters.resize(this._logicalWidth)
+    for (const layer of this.getManagedLayers()) {
+      layer.resize?.(this._logicalWidth, this._logicalHeight)
+    }
   }
 
   // --- Background ---
@@ -443,39 +454,29 @@ export class PixiStage implements StageController {
 
   // --- Forwarding helpers for deterministic unit-test stepping ---
 
-  private updateShakeTween(dtSec: number): void {
+  updateShakeTween(dtSec: number): void {
     this.camera.update(dtSec)
   }
 
-  private updateFlashTween(dtSec: number): void {
+  updateFlashTween(dtSec: number): void {
     this.overlays.updateFlashTween(dtSec)
   }
 
   // --- Lifecycle ---
 
   clearSceneAndOverlays(): void {
-    this.background.clear()
-    this.characters.clear()
-    this.effectOverlay?.clear()
-    this.communication.clear()
-    this.wipe.clear()
-    this.overlays.clear()
-    this.camera.clear()
+    for (const layer of this.getManagedLayers()) {
+      layer.clear()
+    }
   }
 
   destroy(): void {
     if (this.destroyed) return
     this.destroyed = true
-    this.background.destroy()
-    this.characters.destroy()
-    if (this.effectOverlay) {
-      this.effectOverlay.destroy()
-      this.effectOverlay = null
+    for (const layer of this.getManagedLayers()) {
+      layer.destroy()
     }
-    this.communication.destroy()
-    this.wipe.destroy()
-    this.overlays.destroy()
-    this.camera.destroy()
+    this.effectOverlay = null
     if (this.initialized) {
       this.app.ticker.remove(this.onTick)
       this.app.destroy(true, { children: true })

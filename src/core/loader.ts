@@ -1,13 +1,15 @@
 import { Texture } from 'pixi.js'
 import { fetchScriptMeta } from '../services/atlasApi.ts'
+import {
+  ATLAS_API_BASE,
+  ATLAS_STATIC_BASE,
+  DEFAULT_FACE_SIZE,
+} from './constants.ts'
 import type {
   AssetLoaderController,
   Region,
   SvtScriptMeta,
 } from './types.ts'
-
-const ATLAS_STATIC_BASE = 'https://static.atlasacademy.io'
-const ATLAS_API_BASE = 'https://api.atlasacademy.io'
 
 /**
  * Resolves the Atlas Academy CDN URL for an inline `[image <name>]` dialogue glyph
@@ -31,8 +33,6 @@ const ASSET_CACHE_NAME = 'fgo-script-player-assets-v1'
 const MAX_CACHE_ENTRIES = 256
 // 60s negative-cache cooldown to prevent repeated Atlas Academy API 404 storms.
 const NEGATIVE_META_TTL_MS = 60_000
-// Standard FGO 1024x1024 `_merged.png` 4x4 expression grid cell size in pixels.
-const DEFAULT_FACE_SIZE = 256
 
 /**
  * Asset & script loader:

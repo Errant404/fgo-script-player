@@ -4,6 +4,7 @@ import type {
   StageEffectOptions,
   WaitHandle,
 } from '../../core/types.ts'
+import type { StageLayer } from './types.ts'
 
 export type EffectFamily =
   | 'sepia'
@@ -132,7 +133,7 @@ function hashSeed(index: number, salt: number): number {
  * - `container`: normal `[effect]` / `[charaEffect]` plane (above `characterLayer`, below communication/wipes)
  * - `foregroundContainer`: foreground `[fowardEffect]` plane (above communication/wipes, below flash/fade)
  */
-export class EffectOverlay {
+export class EffectOverlay implements StageLayer {
   readonly backgroundContainer = new Container({ label: 'backEffectOverlay' })
   readonly container = new Container({ label: 'effectOverlay' })
   readonly foregroundContainer = new Container({ label: 'fowardEffectOverlay' })

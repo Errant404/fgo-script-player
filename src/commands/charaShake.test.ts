@@ -6,7 +6,7 @@ import { AssetLoader } from '../core/loader.ts'
 import { parseScript } from '../core/parser.ts'
 import { commandRegistry } from '../core/registry.ts'
 import { ScriptRuntime } from '../core/runtime.ts'
-import { MIN_SHAKE_CYCLE_SEC } from '../renderer/layers/Camera.ts'
+import { MIN_SHAKE_CYCLE_SEC } from '../renderer/CameraController.ts'
 import { CharacterLayer } from '../renderer/layers/Character.ts'
 import { parseCharaShakeArgs } from './charaShake.ts'
 
