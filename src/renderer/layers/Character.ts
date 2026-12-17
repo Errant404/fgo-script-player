@@ -12,6 +12,7 @@ import type {
   StageCharacterFadeInOptions,
   StageCharacterFadeOutOptions,
   StageCharacterMoveOptions,
+  StageCharacterShakeOptions,
   StageCharacterSpriteState,
   SvtScriptMeta,
   WaitHandle,
@@ -47,6 +48,17 @@ interface ActiveCharaMoveTween {
   settled: boolean
 }
 
+interface ActiveCharaShakeTween {
+  slot: string
+  cycleSec: number
+  xAmp: number
+  yAmp: number
+  durationSec: number
+  elapsedSec: number
+  resolve: () => void
+  settled: boolean
+}
+
 interface CharacterSpriteEntry {
   slot: string
   charaGraphId: string
@@ -58,10 +70,13 @@ interface CharacterSpriteEntry {
   croppedTexture: Texture | null
   x: number
   y: number
+  shakeOffsetX: number
+  shakeOffsetY: number
   scale: number
   depth: number
   tween: ActiveCharaTween | null
   moveTween: ActiveCharaMoveTween | null
+  shakeTween: ActiveCharaShakeTween | null
 }
 
 function evaluateEasing(name: string | undefined, t: number): number {
@@ -140,8 +155,8 @@ export class CharacterLayer {
         : 1
     sprite.scale.set(baseScale * scale)
     // FGO Unity coords: origin at stage horizontal center, +X right, +Y up.
-    sprite.x = this.logicalWidth / 2 + x
-    sprite.y = -y
+    sprite.x = this.logicalWidth / 2 + x + entry.shakeOffsetX
+    sprite.y = -y + entry.shakeOffsetY
     this.applyCharaTalkToEntry(entry)
   }
 
@@ -286,6 +301,7 @@ export class CharacterLayer {
         entry.moveTween.resolve()
         entry.moveTween = null
       }
+      this.stopEntryShake(entry)
       fromAlpha = entry.sprite.visible ? entry.sprite.alpha : 0
       entry.sourceTexture = texture
       entry.svtScript = svtScript
@@ -310,10 +326,13 @@ export class CharacterLayer {
         croppedTexture: null,
         x,
         y,
+        shakeOffsetX: 0,
+        shakeOffsetY: 0,
         scale,
         depth,
         tween: null,
         moveTween: null,
+        shakeTween: null,
       }
       this.characterSprites.set(slot, entry)
     }
@@ -383,6 +402,7 @@ export class CharacterLayer {
         : entry.sprite.alpha
 
     if (instant || safeDuration <= 0 || startAlpha <= 0) {
+      this.stopEntryShake(entry)
       entry.sprite.alpha = 0
       entry.sprite.visible = false
       return {
@@ -448,8 +468,8 @@ export class CharacterLayer {
     if (instant || safeDuration <= 0) {
       entry.x = toX
       entry.y = toY
-      entry.sprite.x = this.logicalWidth / 2 + toX
-      entry.sprite.y = -toY
+      entry.sprite.x = this.logicalWidth / 2 + toX + entry.shakeOffsetX
+      entry.sprite.y = -toY + entry.shakeOffsetY
       return {
         promise: Promise.resolve(),
         settleNow: () => {},
@@ -485,6 +505,114 @@ export class CharacterLayer {
           this.finishCharacterMoveTween(current, moveTween)
         }
       },
+    }
+  }
+
+  shakeCharacter(options: StageCharacterShakeOptions): WaitHandle {
+    const {
+      slot,
+      cycleSec,
+      xAmp,
+      yAmp,
+      durationSec,
+      instant = false,
+    } = options
+    const entry = this.characterSprites.get(slot)
+    if (!entry) {
+      return {
+        promise: Promise.resolve(),
+        settleNow: () => {},
+      }
+    }
+
+    this.stopEntryShake(entry)
+
+    const safeCycle = Number.isFinite(cycleSec) && cycleSec > 0 ? cycleSec : 0.05
+    const safeX = Number.isFinite(xAmp) ? Math.abs(xAmp) : 0
+    const safeY = Number.isFinite(yAmp) ? Math.abs(yAmp) : 0
+    const safeDur = Number.isFinite(durationSec) && durationSec > 0 ? durationSec : 0
+
+    if (instant || (safeX === 0 && safeY === 0)) {
+      return {
+        promise: Promise.resolve(),
+        settleNow: () => {},
+      }
+    }
+
+    let resolveFn!: () => void
+    const promise =
+      safeDur > 0
+        ? new Promise<void>((resolve) => {
+            resolveFn = resolve
+          })
+        : Promise.resolve()
+    if (safeDur === 0) {
+      resolveFn = () => {}
+    }
+
+    const shakeTween: ActiveCharaShakeTween = {
+      slot,
+      cycleSec: safeCycle,
+      xAmp: safeX,
+      yAmp: safeY,
+      durationSec: safeDur,
+      elapsedSec: 0,
+      resolve: resolveFn,
+      settled: false,
+    }
+    entry.shakeTween = shakeTween
+    this.applyEntryShakeOffset(entry, shakeTween)
+
+    return {
+      promise,
+      settleNow: () => {
+        const current = this.characterSprites.get(slot)
+        if (current && current.shakeTween === shakeTween) {
+          this.stopEntryShake(current)
+        }
+      },
+    }
+  }
+
+  stopCharacterShake(slot?: string): void {
+    if (slot !== undefined) {
+      const entry = this.characterSprites.get(slot)
+      if (entry) this.stopEntryShake(entry)
+      return
+    }
+    for (const entry of this.characterSprites.values()) {
+      this.stopEntryShake(entry)
+    }
+  }
+
+  private applyEntryShakeOffset(
+    entry: CharacterSpriteEntry,
+    shake: ActiveCharaShakeTween,
+  ): void {
+    const stepIdx = Math.floor(shake.elapsedSec / shake.cycleSec)
+    const signX = stepIdx % 2 === 0 ? 1 : -1
+    const signY =
+      shake.xAmp > 0 && shake.yAmp > 0
+        ? Math.floor(stepIdx / 2) % 2 === 0
+          ? 1
+          : -1
+        : signX
+    entry.shakeOffsetX = shake.xAmp > 0 ? shake.xAmp * signX : 0
+    entry.shakeOffsetY = shake.yAmp > 0 ? shake.yAmp * signY : 0
+    entry.sprite.x = this.logicalWidth / 2 + entry.x + entry.shakeOffsetX
+    entry.sprite.y = -entry.y + entry.shakeOffsetY
+  }
+
+  private stopEntryShake(entry: CharacterSpriteEntry): void {
+    const shake = entry.shakeTween
+    entry.shakeTween = null
+    entry.shakeOffsetX = 0
+    entry.shakeOffsetY = 0
+    entry.sprite.x = this.logicalWidth / 2 + entry.x
+    entry.sprite.y = -entry.y
+    if (shake && !shake.settled) {
+      shake.settled = true
+      shake.resolve()
     }
   }
 
@@ -531,6 +659,9 @@ export class CharacterLayer {
         transitioning,
         progress,
         face: entry.face,
+        shakeActive: Boolean(entry.shakeTween && !entry.shakeTween.settled),
+        shakeOffsetX: entry.shakeOffsetX,
+        shakeOffsetY: entry.shakeOffsetY,
       }
     }
     return out
@@ -602,10 +733,23 @@ export class CharacterLayer {
         const eased = evaluateEasing(moveTween.easing, rawProgress)
         entry.x = moveTween.fromX + (moveTween.toX - moveTween.fromX) * eased
         entry.y = moveTween.fromY + (moveTween.toY - moveTween.fromY) * eased
-        entry.sprite.x = this.logicalWidth / 2 + entry.x
-        entry.sprite.y = -entry.y
+        entry.sprite.x = this.logicalWidth / 2 + entry.x + entry.shakeOffsetX
+        entry.sprite.y = -entry.y + entry.shakeOffsetY
         if (rawProgress >= 1) {
           this.finishCharacterMoveTween(entry, moveTween)
+        }
+      }
+
+      const shakeTween = entry.shakeTween
+      if (shakeTween && !shakeTween.settled) {
+        shakeTween.elapsedSec += dtSec
+        if (
+          shakeTween.durationSec > 0 &&
+          shakeTween.elapsedSec >= shakeTween.durationSec
+        ) {
+          this.stopEntryShake(entry)
+        } else {
+          this.applyEntryShakeOffset(entry, shakeTween)
         }
       }
     }
@@ -619,8 +763,8 @@ export class CharacterLayer {
     moveTween.settled = true
     entry.x = moveTween.toX
     entry.y = moveTween.toY
-    entry.sprite.x = this.logicalWidth / 2 + moveTween.toX
-    entry.sprite.y = -moveTween.toY
+    entry.sprite.x = this.logicalWidth / 2 + moveTween.toX + entry.shakeOffsetX
+    entry.sprite.y = -moveTween.toY + entry.shakeOffsetY
     entry.moveTween = null
     moveTween.resolve()
   }
@@ -633,6 +777,9 @@ export class CharacterLayer {
     tween.settled = true
     entry.sprite.alpha = tween.toAlpha
     entry.sprite.visible = tween.toAlpha > 0
+    if (tween.toAlpha <= 0) {
+      this.stopEntryShake(entry)
+    }
     entry.tween = null
     tween.resolve()
   }
@@ -650,6 +797,7 @@ export class CharacterLayer {
         entry.moveTween.resolve()
         entry.moveTween = null
       }
+      this.stopEntryShake(entry)
       this.container.removeChild(entry.sprite)
       entry.sprite.destroy()
       entry.renderTexture?.destroy(true)

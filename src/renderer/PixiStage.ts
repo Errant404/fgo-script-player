@@ -13,6 +13,7 @@ import type {
   StageCharacterFadeInOptions,
   StageCharacterFadeOutOptions,
   StageCharacterMoveOptions,
+  StageCharacterShakeOptions,
   StageCharacterSpriteState,
   StageCommunicationCharaOptions,
   StageController,
@@ -219,6 +220,14 @@ export class PixiStage implements StageController {
 
   moveCharacter(options: StageCharacterMoveOptions): WaitHandle {
     return this.characters.moveCharacter(options)
+  }
+
+  shakeCharacter(options: StageCharacterShakeOptions): WaitHandle {
+    return this.characters.shakeCharacter(options)
+  }
+
+  stopCharacterShake(slot?: string): void {
+    this.characters.stopCharacterShake(slot)
   }
 
   setCharacterFace(slot: string, face: number): void {
