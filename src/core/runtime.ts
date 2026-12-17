@@ -79,6 +79,7 @@ export class ScriptRuntime {
   private stepJumpCount = 0
   private charaTalk: CharacterTalkState = createDefaultCharaTalk()
   private dialogue: DialogueState = createEmptyDialogue()
+  private backlogOnly = false
   private messageShakeTriggerSeq = 0
   private history: HistoryEntry[] = []
   private gaps: GapRecord[] = []
@@ -284,6 +285,7 @@ export class ScriptRuntime {
           : null,
         shake: this.dialogue.shake ? { ...this.dialogue.shake } : null,
       },
+      backlogOnly: this.backlogOnly,
       history: this.history.map((h) => ({
         ...h,
         sourceRange: h.sourceRange ? [...h.sourceRange] : null,
@@ -338,6 +340,7 @@ export class ScriptRuntime {
     this.stepJumpCount = 0
     this.charaTalk = createDefaultCharaTalk()
     this.dialogue = createEmptyDialogue()
+    this.backlogOnly = false
     this.history = []
     this.gaps = []
     this.error = null
@@ -615,6 +618,9 @@ export class ScriptRuntime {
           this.emit()
         }
       },
+      setBacklogOnly: (active) => {
+        this.backlogOnly = active
+      },
       startMessageShake: (options) => {
         if (instant) {
           if (this.dialogue.shake) {
@@ -697,6 +703,9 @@ export class ScriptRuntime {
         }
       },
       requestPause: (reason) => {
+        if (this.backlogOnly && reason === 'k') {
+          return
+        }
         this.stepPauseRequested = reason
         if (reason === 'end') {
           this.ended = true
@@ -767,15 +776,17 @@ export class ScriptRuntime {
     const endLine = Math.max(this.pendingEndLine ?? line, line)
     const range: [number, number] = [startLine, endLine]
 
-    this.dialogue = {
-      visible: true,
-      speaker: this.pendingSpeaker,
-      rawText,
-      commitId: this.dialogue.commitId + 1,
-      instantReveal: instant,
-      sourceRange: range,
-      shake: this.dialogue.shake ? { ...this.dialogue.shake } : null,
-      turnPageEnabled: this.dialogue.turnPageEnabled ?? true,
+    if (!this.backlogOnly) {
+      this.dialogue = {
+        visible: true,
+        speaker: this.pendingSpeaker,
+        rawText,
+        commitId: this.dialogue.commitId + 1,
+        instantReveal: instant,
+        sourceRange: range,
+        shake: this.dialogue.shake ? { ...this.dialogue.shake } : null,
+        turnPageEnabled: this.dialogue.turnPageEnabled ?? true,
+      }
     }
 
     this.history.push({

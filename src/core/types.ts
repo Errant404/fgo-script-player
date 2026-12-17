@@ -299,6 +299,7 @@ export interface RuntimeState {
   masterGender?: 'male' | 'female'
   charaTalk: CharacterTalkState
   dialogue: DialogueState
+  backlogOnly?: boolean
   history: HistoryEntry[]
   audio: AudioTelemetry
   gaps: GapRecord[]
@@ -668,6 +669,7 @@ export interface CommandContext {
   setFullScreen(enabled: boolean): void
   setSkipEnabled(enabled: boolean): void
   setDialogueVisible(visible: boolean): void
+  setBacklogOnly?(active: boolean): void
   startMessageShake?(options: {
     cycleSec: number
     xAmp: number
