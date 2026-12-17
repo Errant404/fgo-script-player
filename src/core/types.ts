@@ -389,6 +389,7 @@ export interface CommandContext {
   setCharaTalk(state: CharacterTalkState): void
   setFullScreen(enabled: boolean): void
   setDialogueVisible(visible: boolean): void
+  hasLaterSeStop?(seId: string, fromLine: number): boolean
   appendDialogueLine(raw: string, line: number): void
   setSpeaker(raw: string, line: number): void
   commitDialogue(line: number): void

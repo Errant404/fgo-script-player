@@ -499,6 +499,7 @@ export class ScriptRuntime {
           this.emit()
         }
       },
+      hasLaterSeStop: (seId, fromLine) => this.hasLaterSeStopInternal(seId, fromLine),
       appendDialogueLine: (raw, line) => {
         this.pendingTextLines.push(raw)
         if (this.pendingStartLine === null) this.pendingStartLine = line
@@ -635,6 +636,31 @@ export class ScriptRuntime {
     if (!exists) {
       this.gaps.push({ line, command, raw, reason })
     }
+  }
+
+  private hasLaterSeStopInternal(seId: string, fromLine: number): boolean {
+    if (!this.script) return false
+    for (let i = this.pc; i < this.script.nodes.length; i++) {
+      const node = this.script.nodes[i]
+      if (node.kind === 'command') {
+        const { name, args, line } = node.command
+        if (line < fromLine) continue
+        if (name === 'soundStopAll' || name === 'end') return false
+        if (name === 'wait' && args[0] === 'se' && (args.length === 1 || args[1] === seId)) {
+          return false
+        }
+        if (name === 'seStop') {
+          if (args.length === 0 || args[0] === seId || args[1] === seId) {
+            return true
+          }
+        }
+      } else if (node.kind === 'text' && node.line >= fromLine && node.raw.includes('[seStop')) {
+        if (node.raw.includes(`[seStop ${seId}`) || node.raw.includes('[seStop]')) {
+          return true
+        }
+      }
+    }
+    return false
   }
 
   dispose(): void {

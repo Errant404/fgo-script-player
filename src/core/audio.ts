@@ -124,6 +124,10 @@ export class AudioEngine implements AudioController {
   >()
   private readonly prefetchedBgm = new Map<string, HTMLAudioElement>()
   private readonly activeSe = new Set<ActiveSeTrack>()
+  private readonly fadingOutSe = new Map<
+    ActiveSeTrack,
+    ReturnType<typeof setTimeout>
+  >()
   private activeVoice: ActiveVoiceTrack | null = null
 
   private muted = false
@@ -532,10 +536,21 @@ export class AudioEngine implements AudioController {
   }
 
   stopSe(id?: string, fadeOutSec = 0): void {
+    const safeFade = Math.max(0, Number.isFinite(fadeOutSec) ? fadeOutSec : 0)
+
+    if (safeFade <= 0) {
+      for (const [track, timer] of Array.from(this.fadingOutSe.entries())) {
+        if (id === undefined || track.id === id) {
+          clearTimeout(timer)
+          this.fadingOutSe.delete(track)
+          this.teardownSeTrack(track)
+        }
+      }
+    }
+
     const targets = Array.from(this.activeSe).filter(
       (track) => id === undefined || track.id === id,
     )
-    const safeFade = Math.max(0, Number.isFinite(fadeOutSec) ? fadeOutSec : 0)
 
     for (const track of targets) {
       this.activeSe.delete(track)
@@ -544,9 +559,11 @@ export class AudioEngine implements AudioController {
         track.gainNode.gain.cancelScheduledValues(now)
         track.gainNode.gain.setValueAtTime(track.gainNode.gain.value, now)
         track.gainNode.gain.linearRampToValueAtTime(0, now + safeFade)
-        setTimeout(() => {
+        const timer = setTimeout(() => {
+          this.fadingOutSe.delete(track)
           this.teardownSeTrack(track)
         }, Math.ceil(safeFade * 1000))
+        this.fadingOutSe.set(track, timer)
       } else {
         this.teardownSeTrack(track)
       }

@@ -95,8 +95,11 @@ export const seCommand = registerCommand({
       return
     }
 
-    // Do not burst historical one-shot SE cues while fast-forwarding/seeking.
-    if (ctx.instant) {
+    const shouldLoop = ctx.hasLaterSeStop?.(parsed.seId, line) ?? false
+
+    // Skip historical one-shot SE cues while fast-forwarding/seeking, while
+    // still synchronizing looping SEs (those paired with a later [seStop]).
+    if (ctx.instant && !shouldLoop) {
       return
     }
 
@@ -104,6 +107,7 @@ export const seCommand = registerCommand({
     const handle = await ctx.audio.playSe(parsed.seId, url, {
       fadeSec: parsed.fadeSec,
       volume: parsed.volume,
+      ...(shouldLoop ? { loop: true } : {}),
       instant: ctx.instant,
     })
 
