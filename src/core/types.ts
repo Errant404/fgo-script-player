@@ -353,6 +353,16 @@ export interface StageCharacterShakeOptions {
   instant?: boolean
 }
 
+export type CharacterSpecialEffectMode = 'appear' | 'erase' | 'flash'
+
+export interface StageCharacterSpecialEffectOptions {
+  slot: string
+  effectType: string
+  mode: CharacterSpecialEffectMode
+  durationSec: number
+  instant?: boolean
+}
+
 export interface StageCharacterSpriteState {
   slot: string
   charaGraphId: string
@@ -370,6 +380,7 @@ export interface StageCharacterSpriteState {
   shakeActive?: boolean
   shakeOffsetX?: number
   shakeOffsetY?: number
+  specialEffect?: string | null
 }
 export interface StageController {
   readonly logicalWidth: number
@@ -393,6 +404,9 @@ export interface StageController {
   moveCharacter?(options: StageCharacterMoveOptions): WaitHandle
   shakeCharacter?(options: StageCharacterShakeOptions): WaitHandle
   stopCharacterShake?(slot?: string): void
+  playCharacterSpecialEffect?(
+    options: StageCharacterSpecialEffectOptions,
+  ): WaitHandle
   getCharacterSprites?(): Record<string, StageCharacterSpriteState>
   getCharacterAlpha?(slot: string): number | undefined
   setWipeFilter?(pattern: string, range: number, softness: number): void

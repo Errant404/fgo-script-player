@@ -7,12 +7,14 @@ import {
   type Renderer,
 } from 'pixi.js'
 import type {
+  CharacterSpecialEffectMode,
   CharacterTalkState,
   CharacterTalkVisual,
   StageCharacterFadeInOptions,
   StageCharacterFadeOutOptions,
   StageCharacterMoveOptions,
   StageCharacterShakeOptions,
+  StageCharacterSpecialEffectOptions,
   StageCharacterSpriteState,
   SvtScriptMeta,
   WaitHandle,
@@ -261,6 +263,22 @@ interface ActiveCharaShakeTween {
   settled: boolean
 }
 
+interface ActiveCharaSpecialEffectTween {
+  slot: string
+  effectType: string
+  mode: CharacterSpecialEffectMode
+  durationSec: number
+  elapsedSec: number
+  resolve: () => void
+  settled: boolean
+}
+
+// Procedural tint approximations for FGO `[charaSpecialEffect]` dissolve/appear shaders.
+const SPECIAL_EFFECT_DARK_ERASE_TINT = 0x3b2854 // Dark violet-black dissolve for darkEnemyErasure
+const SPECIAL_EFFECT_ENEMY_ERASE_TINT = 0xff8866 // Crimson-ember disintegration for enemyErasure
+const SPECIAL_EFFECT_SPIRIT_ERASE_TINT = 0xc8f0ff // Cyan-white spirit dissolve for erasure/wipe
+const SPECIAL_EFFECT_APPEAR_TINT = 0xfff2c2 // Luminous golden-white materialization for appearance
+
 interface CharacterSpriteEntry {
   slot: string
   charaGraphId: string
@@ -280,6 +298,7 @@ interface CharacterSpriteEntry {
   tween: ActiveCharaTween | null
   moveTween: ActiveCharaMoveTween | null
   shakeTween: ActiveCharaShakeTween | null
+  specialEffectTween: ActiveCharaSpecialEffectTween | null
 }
 
 function evaluateEasing(name: string | undefined, t: number): number {
@@ -407,6 +426,7 @@ export class CharacterLayer {
         entry.moveTween = null
       }
       this.stopEntryShake(entry)
+      this.cancelSpecialEffectTween(entry)
       fromAlpha = entry.sprite.visible ? entry.sprite.alpha : 0
       entry.sourceTexture = texture
       entry.svtScript = svtScript
@@ -440,6 +460,7 @@ export class CharacterLayer {
         tween: null,
         moveTween: null,
         shakeTween: null,
+        specialEffectTween: null,
       }
       this.characterSprites.set(slot, entry)
     }
@@ -502,6 +523,7 @@ export class CharacterLayer {
       entry.tween.resolve()
       entry.tween = null
     }
+    this.cancelSpecialEffectTween(entry)
 
     const startAlpha =
       fromAlpha !== undefined
@@ -723,6 +745,142 @@ export class CharacterLayer {
     }
   }
 
+  private cancelSpecialEffectTween(entry: CharacterSpriteEntry): void {
+    const fx = entry.specialEffectTween
+    entry.specialEffectTween = null
+    if (fx && !fx.settled) {
+      fx.settled = true
+      fx.resolve()
+    }
+  }
+
+  private applySpecialEffectVisual(
+    entry: CharacterSpriteEntry,
+    fx: ActiveCharaSpecialEffectTween,
+    progress: number,
+  ): void {
+    const t = Math.max(0, Math.min(1, progress))
+    if (fx.mode === 'erase') {
+      entry.sprite.visible = true
+      if (fx.effectType === 'darkEnemyErasure') {
+        entry.sprite.tint = SPECIAL_EFFECT_DARK_ERASE_TINT
+        entry.sprite.alpha = 1 - t
+      } else if (fx.effectType === 'enemyErasure') {
+        entry.sprite.tint = SPECIAL_EFFECT_ENEMY_ERASE_TINT
+        entry.sprite.alpha = 1 - t
+      } else if (fx.effectType === 'flashErasure') {
+        entry.sprite.tint = CHARA_TALK_HIGHLIGHT_TINT
+        // Bright flash hold during first 30%, then dissolve to 0
+        entry.sprite.alpha = t < 0.3 ? 1 : 1 - (t - 0.3) / 0.7
+      } else {
+        entry.sprite.tint = SPECIAL_EFFECT_SPIRIT_ERASE_TINT
+        entry.sprite.alpha = 1 - t
+      }
+      return
+    }
+
+    if (fx.mode === 'appear') {
+      entry.sprite.visible = true
+      entry.sprite.alpha = t
+      entry.sprite.tint =
+        t < 0.7 ? SPECIAL_EFFECT_APPEAR_TINT : this.computeCharaTalkVisual(entry.slot, entry.depth).tint
+      return
+    }
+
+    // mode === 'flash': luminous highlight pulse preserving sprite visibility
+    entry.sprite.visible = true
+    const pulse = Math.sin(Math.PI * t)
+    entry.sprite.tint =
+      pulse > 0.25
+        ? CHARA_TALK_HIGHLIGHT_TINT
+        : entry.shadow
+          ? CHARA_SHADOW_TINT
+          : this.computeCharaTalkVisual(entry.slot, entry.depth).tint
+  }
+
+  private finishSpecialEffectTween(
+    entry: CharacterSpriteEntry,
+    fx: ActiveCharaSpecialEffectTween,
+  ): void {
+    if (fx.settled) return
+    fx.settled = true
+    entry.specialEffectTween = null
+    if (fx.mode === 'erase') {
+      this.stopEntryShake(entry)
+      entry.sprite.alpha = 0
+      entry.sprite.visible = false
+    } else if (fx.mode === 'appear') {
+      entry.sprite.alpha = 1
+      entry.sprite.visible = true
+    }
+    this.applyCharaTalkToEntry(entry)
+    fx.resolve()
+  }
+
+  playCharacterSpecialEffect(
+    options: StageCharacterSpecialEffectOptions,
+  ): WaitHandle {
+    const { slot, effectType, mode, durationSec, instant = false } = options
+    const entry = this.characterSprites.get(slot)
+    if (!entry) {
+      return {
+        promise: Promise.resolve(),
+        settleNow: () => {},
+      }
+    }
+
+    if (entry.tween && !entry.tween.settled) {
+      entry.tween.settled = true
+      entry.tween.resolve()
+      entry.tween = null
+    }
+    this.cancelSpecialEffectTween(entry)
+
+    const safeDuration = Math.max(0, Number.isFinite(durationSec) ? durationSec : 0)
+    if (instant || safeDuration <= 0) {
+      if (mode === 'erase') {
+        this.stopEntryShake(entry)
+        entry.sprite.alpha = 0
+        entry.sprite.visible = false
+      } else if (mode === 'appear') {
+        entry.sprite.alpha = 1
+        entry.sprite.visible = true
+      }
+      this.applyCharaTalkToEntry(entry)
+      return {
+        promise: Promise.resolve(),
+        settleNow: () => {},
+      }
+    }
+
+    let resolveFn!: () => void
+    const promise = new Promise<void>((resolve) => {
+      resolveFn = resolve
+    })
+
+    const fx: ActiveCharaSpecialEffectTween = {
+      slot,
+      effectType,
+      mode,
+      durationSec: safeDuration,
+      elapsedSec: 0,
+      resolve: resolveFn,
+      settled: false,
+    }
+    entry.specialEffectTween = fx
+    this.applySpecialEffectVisual(entry, fx, 0)
+
+    return {
+      promise,
+      settleNow: () => {
+        const current = this.characterSprites.get(slot)
+        if (current && current.specialEffectTween === fx) {
+          this.finishSpecialEffectTween(current, fx)
+        }
+      },
+    }
+  }
+
   setCharacterFace(slot: string, face: number): void {
     this.characterFaces.set(slot, face)
     const entry = this.characterSprites.get(slot)
@@ -758,15 +916,20 @@ export class CharacterLayer {
     for (const [slot, entry] of this.characterSprites.entries()) {
       const tween = entry.tween
       const moveTween = entry.moveTween
+      const fxTween = entry.specialEffectTween
       const alphaTransitioning = Boolean(tween && !tween.settled)
       const moveTransitioning = Boolean(moveTween && !moveTween.settled)
-      const transitioning = alphaTransitioning || moveTransitioning
+      const fxTransitioning = Boolean(fxTween && !fxTween.settled)
+      const transitioning =
+        alphaTransitioning || moveTransitioning || fxTransitioning
       const progress =
-        moveTransitioning && moveTween && moveTween.durationSec > 0
-          ? Math.min(1, moveTween.elapsedSec / moveTween.durationSec)
-          : tween && tween.durationSec > 0
-            ? Math.min(1, tween.elapsedSec / tween.durationSec)
-            : 1
+        fxTransitioning && fxTween && fxTween.durationSec > 0
+          ? Math.min(1, fxTween.elapsedSec / fxTween.durationSec)
+          : moveTransitioning && moveTween && moveTween.durationSec > 0
+            ? Math.min(1, moveTween.elapsedSec / moveTween.durationSec)
+            : tween && tween.durationSec > 0
+              ? Math.min(1, tween.elapsedSec / tween.durationSec)
+              : 1
       out[slot] = {
         slot,
         charaGraphId: entry.charaGraphId,
@@ -784,6 +947,7 @@ export class CharacterLayer {
         shakeActive: Boolean(entry.shakeTween && !entry.shakeTween.settled),
         shakeOffsetX: entry.shakeOffsetX,
         shakeOffsetY: entry.shakeOffsetY,
+        specialEffect: fxTransitioning && fxTween ? fxTween.effectType : null,
       }
     }
     return out
@@ -874,6 +1038,17 @@ export class CharacterLayer {
           this.applyEntryShakeOffset(entry, shakeTween)
         }
       }
+
+      const fxTween = entry.specialEffectTween
+      if (fxTween && !fxTween.settled) {
+        fxTween.elapsedSec += dtSec
+        const progress = Math.min(1, fxTween.elapsedSec / fxTween.durationSec)
+        if (progress >= 1) {
+          this.finishSpecialEffectTween(entry, fxTween)
+        } else {
+          this.applySpecialEffectVisual(entry, fxTween, progress)
+        }
+      }
     }
   }
 
@@ -921,6 +1096,7 @@ export class CharacterLayer {
         entry.moveTween = null
       }
       this.stopEntryShake(entry)
+      this.cancelSpecialEffectTween(entry)
       this.container.removeChild(entry.sprite)
       entry.sprite.destroy()
       entry.renderTexture?.destroy(true)
