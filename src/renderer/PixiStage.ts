@@ -10,6 +10,7 @@ import type {
   BlurState,
   CameraFilterSpec,
   CameraState,
+  CharacterCutState,
   CharacterFilterSpec,
   CharacterTalkState,
   CharacterTalkVisual,
@@ -24,6 +25,8 @@ import type {
   StageBlurOptions,
   StageCameraMoveOptions,
   StageCharacterChangeOptions,
+  StageCharacterCutinOptions,
+  StageCharacterCutoutOptions,
   StageCharacterFadeInOptions,
   StageCharacterFadeOutOptions,
   StageCharacterMoveOptions,
@@ -56,6 +59,7 @@ import {
   CharacterLayer,
 } from './layers/Character.ts'
 import { CommunicationLayer } from './layers/Communication.ts'
+import { CutinLayer } from './layers/Cutin.ts'
 import { EffectOverlay } from './layers/Effect.ts'
 import { MovieLayer } from './layers/Movie.ts'
 import { OverlayLayer } from './layers/Overlay.ts'
@@ -93,6 +97,7 @@ export class PixiStage implements StageController {
 
   private readonly background: BackgroundLayer
   private readonly characters: CharacterLayer
+  private readonly cutin: CutinLayer
   private readonly communication: CommunicationLayer
   private effectOverlay: EffectOverlay | null = null
   private readonly movie: MovieLayer
@@ -110,6 +115,10 @@ export class PixiStage implements StageController {
     this.background = new BackgroundLayer(this._logicalWidth, this._logicalHeight)
     this.characters = new CharacterLayer(this._logicalWidth, () =>
       this.initialized ? this.app.renderer : null,
+    )
+    this.cutin = new CutinLayer(
+      (slot) => this.characters.getSlotSprite(slot),
+      (slot) => this.characters.hideSlotImmediate(slot),
     )
     this.communication = new CommunicationLayer(this._logicalWidth, () =>
       this.initialized ? this.app.renderer : null,
@@ -129,6 +138,7 @@ export class PixiStage implements StageController {
     const layers: StageLayer[] = [
       this.background,
       this.characters,
+      this.cutin,
       this.wipe,
       this.overlays,
       this.camera,
@@ -292,6 +302,22 @@ export class PixiStage implements StageController {
 
   stopCharacterShake(slot?: string): void {
     this.characters.stopCharacterShake(slot)
+  }
+
+  startCharacterCutin(options: StageCharacterCutinOptions): WaitHandle {
+    return this.cutin.startCutin(options)
+  }
+
+  startCharacterCutout(options: StageCharacterCutoutOptions): WaitHandle {
+    return this.cutin.startCutout(options)
+  }
+
+  stopCharacterCut(slot: string): void {
+    this.cutin.stop(slot)
+  }
+
+  getCharacterCutState(slot: string): CharacterCutState | null {
+    return this.cutin.getState(slot)
   }
 
   playCharacterSpecialEffect(

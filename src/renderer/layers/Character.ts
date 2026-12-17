@@ -1058,6 +1058,17 @@ export class CharacterLayer implements StageLayer {
     entry.sprite.filters = [cm]
   }
 
+  getSlotSprite(slot: string): Sprite | null {
+    return this.characterSprites.get(slot)?.sprite ?? null
+  }
+
+  hideSlotImmediate(slot: string): void {
+    const entry = this.characterSprites.get(slot)
+    if (!entry) return
+    entry.sprite.alpha = 0
+    entry.sprite.visible = false
+  }
+
   getCharacterFace(slot: string): number | undefined {
     return this.characterFaces.get(slot)
   }

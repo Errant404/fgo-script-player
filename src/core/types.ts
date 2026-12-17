@@ -480,6 +480,28 @@ export interface StageCharacterMoveScaleOptions {
   instant?: boolean
 }
 
+export interface CharacterCutState {
+  active: boolean
+  mode: 'in' | 'out' | null
+  pattern: string | null
+  progress: number
+  range: number
+}
+
+export interface StageCharacterCutinOptions {
+  slot: string
+  pattern: string
+  durationSec: number
+  range: number
+  instant?: boolean
+}
+
+export interface StageCharacterCutoutOptions {
+  slot: string
+  durationSec: number
+  instant?: boolean
+}
+
 export interface StageCharacterShakeOptions {
   slot: string
   cycleSec: number
@@ -564,6 +586,10 @@ export interface StageController {
   moveCharacterScale?(options: StageCharacterMoveScaleOptions): WaitHandle
   shakeCharacter?(options: StageCharacterShakeOptions): WaitHandle
   stopCharacterShake?(slot?: string): void
+  startCharacterCutin?(options: StageCharacterCutinOptions): WaitHandle
+  startCharacterCutout?(options: StageCharacterCutoutOptions): WaitHandle
+  stopCharacterCut?(slot: string): void
+  getCharacterCutState?(slot: string): CharacterCutState | null
   playCharacterSpecialEffect?(
     options: StageCharacterSpecialEffectOptions,
   ): WaitHandle
