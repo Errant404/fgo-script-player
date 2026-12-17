@@ -82,6 +82,7 @@ export function App() {
   const dialogueBoxRef = useRef<DialogueBoxHandle | null>(null)
   const activeSourceLineRef = useRef<HTMLDivElement | null>(null)
   const [rendererType, setRendererType] = useState<string>('uninitialized')
+  const [stageReady, setStageReady] = useState<boolean>(false)
 
   const services = useMemo(() => {
     const loader = new AssetLoader()
@@ -119,6 +120,7 @@ export function App() {
       if (!active) return
       setRendererType(stage.rendererType)
       services.runtime.attachStage(stage)
+      setStageReady(true)
     })
 
     const unsubscribe = services.runtime.subscribe((next) => {
@@ -134,6 +136,7 @@ export function App() {
 
     return () => {
       active = false
+      setStageReady(false)
       unsubscribe()
       window.removeEventListener('pointerdown', onUserGesture)
       window.removeEventListener('keydown', onUserGesture)
@@ -156,8 +159,9 @@ export function App() {
     return () => window.clearInterval(timer)
   }, [debugOpen, services.audio])
 
-  // Load initial script and seek to URL step.
+  // Load initial script and seek to URL step once the PixiJS stage is mounted.
   useEffect(() => {
+    if (!stageReady) return
     const controller = new AbortController()
     services.audio.setDefaultRegion(region)
     services.runtime.setLoading(true, null)
@@ -179,7 +183,7 @@ export function App() {
       })
 
     return () => controller.abort()
-  }, [region, scriptId, initialParams.step, services])
+  }, [region, scriptId, initialParams.step, services, stageReady])
 
   // Keep URL query params synchronized via history.replaceState.
   useEffect(() => {
