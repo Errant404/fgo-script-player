@@ -17,6 +17,7 @@ import type {
   FadeState,
   FlashState,
   MaskState,
+  MovieState,
   PictureFrameState,
   ShakeState,
   StageBackgroundOptions,
@@ -36,6 +37,7 @@ import type {
   StageFadeOptions,
   StageFlashOptions,
   StageMaskOptions,
+  StageMovieOptions,
   StagePictureFrameOptions,
   StageShakeOptions,
   StageWipeOptions,
@@ -55,6 +57,7 @@ import {
 } from './layers/Character.ts'
 import { CommunicationLayer } from './layers/Communication.ts'
 import { EffectOverlay } from './layers/Effect.ts'
+import { MovieLayer } from './layers/Movie.ts'
 import { OverlayLayer } from './layers/Overlay.ts'
 import type { StageLayer } from './layers/types.ts'
 import { WipeLayer } from './layers/Wipe.ts'
@@ -92,6 +95,7 @@ export class PixiStage implements StageController {
   private readonly characters: CharacterLayer
   private readonly communication: CommunicationLayer
   private effectOverlay: EffectOverlay | null = null
+  private readonly movie: MovieLayer
   private readonly wipe = new WipeLayer()
   private readonly overlays = new OverlayLayer()
   private readonly camera: CameraController
@@ -110,6 +114,7 @@ export class PixiStage implements StageController {
     this.communication = new CommunicationLayer(this._logicalWidth, () =>
       this.initialized ? this.app.renderer : null,
     )
+    this.movie = new MovieLayer(this._logicalWidth, this._logicalHeight)
     this.backgroundLayer = this.background.container
     this.characterLayer = this.characters.container
     this.characterOverlayLayer = this.characters.overlayContainer
@@ -128,6 +133,7 @@ export class PixiStage implements StageController {
       this.overlays,
       this.camera,
       this.communication,
+      this.movie,
     ]
     if (this.effectOverlay) {
       layers.push(this.effectOverlay)
@@ -197,6 +203,7 @@ export class PixiStage implements StageController {
       effectOverlay.backgroundContainer,
       this.characterLayer,
       this.effectLayer,
+      this.movie.container,
       this.fadeLayer,
     )
 
@@ -448,6 +455,20 @@ export class PixiStage implements StageController {
 
   getCommunicationCharaState(): CommunicationCharaState {
     return this.communication.getState()
+  }
+
+  // --- Movie Playback ---
+
+  playMovie(options: StageMovieOptions): WaitHandle {
+    return this.movie.play(options)
+  }
+
+  stopMovie(): void {
+    this.movie.clear()
+  }
+
+  getMovieState(): MovieState {
+    return this.movie.getState()
   }
 
   // --- Camera (Shake) ---

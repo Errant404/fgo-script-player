@@ -112,6 +112,14 @@ export class AssetLoader implements AssetLoaderController {
   }
 
   /**
+   * Resolves the Atlas Academy MP4 CDN URL for `[movie <name>]` / `[criMovie <name>]`
+   * (verified HTTP 200 `video/mp4` on `talk_mov001`, `talk_mov010`, `talk_mov043`).
+   */
+  getMovieUrl(region: Region, movieName: string): string {
+    return `${ATLAS_STATIC_BASE}/${region}/Movie/${encodeURIComponent(movieName.trim())}.mp4`
+  }
+
+  /**
    * Fallback `Back/` CDN URL for `[imageSet]` assets referencing stage backgrounds
    * (e.g. `back10000` or numeric `38000` -> `Back/back38000.png`).
    */

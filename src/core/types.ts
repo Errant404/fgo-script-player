@@ -120,6 +120,22 @@ export interface PictureFrameState {
   top?: boolean
 }
 
+export interface MovieState {
+  active: boolean
+  name: string | null
+  url: string | null
+  currentTime: number
+  duration: number
+  ended: boolean
+}
+
+export interface StageMovieOptions {
+  name: string
+  url: string
+  muted?: boolean
+  instant?: boolean
+}
+
 export interface StagePictureFrameOptions {
   imageName: string
   texture: import('pixi.js').Texture
@@ -588,6 +604,9 @@ export interface StageController {
   setCommunicationCharaFace?(face: number): void
   clearCommunicationChara?(): void
   getCommunicationCharaState?(): CommunicationCharaState
+  playMovie?(options: StageMovieOptions): WaitHandle
+  stopMovie?(): void
+  getMovieState?(): MovieState
   clearSceneAndOverlays(): void
 }
 
@@ -649,6 +668,7 @@ export interface AssetLoaderController {
   getMarkImageUrl?(region: Region, imageName: string): string
   getImageUrl?(region: Region, imageName: string): string
   getImageFallbackUrl?(region: Region, imageName: string): string | null
+  getMovieUrl?(region: Region, movieName: string): string
   loadScript(
     region: Region,
     scriptId: string,
