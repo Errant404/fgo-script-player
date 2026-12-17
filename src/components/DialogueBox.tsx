@@ -5,17 +5,14 @@ import {
   useMemo,
   useRef,
   useState,
-  type CSSProperties,
-  type ReactNode,
 } from 'react'
 import {
   countRevealUnits,
   parseDialogueTokens,
   parseSpeakerTokens,
-  type DialogueFontSize,
-  type DialogueToken,
 } from '../core/dialogueText.ts'
 import type { DialogueState } from '../core/types.ts'
+import { renderDialogueTokens } from './dialogueRender.tsx'
 
 export interface DialogueBoxHandle {
   isComplete(): boolean
@@ -25,91 +22,37 @@ export interface DialogueBoxHandle {
 export interface DialogueBoxProps {
   dialogue: DialogueState
   awaitingAdvance: boolean
+  ended?: boolean
+  waitingTouch?: boolean
   onAdvanceClick?: () => void
+  onReplayScript?: () => void
+  onNextScript?: () => void
+  onTypingChange?: (typing: boolean) => void
+  labels?: {
+    tapToContinue: string
+    scriptEnd: string
+    nextScript: string
+    replay: string
+  }
 }
 
 const DEFAULT_CPS = 36
 
-function fontSizeToEm(size: DialogueFontSize): string | undefined {
-  if (size === 'large') return '1.22em'
-  if (size === 'small') return '0.85em'
-  return undefined
-}
-
-function renderTokens(
-  tokens: readonly DialogueToken[],
-  visibleUnits: number,
-): ReactNode[] {
-  const nodes: ReactNode[] = []
-  let unitIdx = 0
-  let textRun = ''
-  let runColor: string | undefined
-  let runFontSize: DialogueFontSize = 'normal'
-  let keyCounter = 0
-
-  const flushRun = () => {
-    if (!textRun) return
-    const style: CSSProperties = {}
-    if (runColor) style.color = runColor
-    const em = fontSizeToEm(runFontSize)
-    if (em) style.fontSize = em
-
-    if (style.color || style.fontSize) {
-      nodes.push(
-        <span key={`r-${keyCounter++}`} style={style}>
-          {textRun}
-        </span>,
-      )
-    } else {
-      nodes.push(textRun)
-    }
-    textRun = ''
-  }
-
-  for (const token of tokens) {
-    if (token.kind === 'br') {
-      if (unitIdx >= visibleUnits && visibleUnits < countRevealUnits(tokens)) {
-        break
-      }
-      flushRun()
-      nodes.push(<br key={`br-${keyCounter++}`} />)
-      continue
-    }
-
-    if (unitIdx >= visibleUnits) {
-      break
-    }
-    unitIdx += 1
-
-    if (token.kind === 'ruby') {
-      flushRun()
-      const style: CSSProperties = {}
-      if (token.color) style.color = token.color
-      const em = fontSizeToEm(token.fontSize)
-      if (em) style.fontSize = em
-      nodes.push(
-        <ruby key={`rb-${keyCounter++}`} style={style}>
-          {token.base}
-          <rt>{token.ruby}</rt>
-        </ruby>,
-      )
-      continue
-    }
-
-    if (token.color !== runColor || token.fontSize !== runFontSize) {
-      flushRun()
-      runColor = token.color
-      runFontSize = token.fontSize
-    }
-    textRun += token.text
-  }
-
-  flushRun()
-  return nodes
-}
-
 export const DialogueBox = forwardRef<DialogueBoxHandle, DialogueBoxProps>(
-  function DialogueBox({ dialogue, awaitingAdvance, onAdvanceClick }, ref) {
+  function DialogueBox(
+    {
+      dialogue,
+      awaitingAdvance,
+      ended = false,
+      waitingTouch = false,
+      onAdvanceClick,
+      onReplayScript,
+      onNextScript,
+      onTypingChange,
+      labels,
+    },
+    ref,
+  ) {
     const tokens = useMemo(
       () => parseDialogueTokens(dialogue.rawText),
       [dialogue.rawText],
@@ -139,6 +82,11 @@ export const DialogueBox = forwardRef<DialogueBoxHandle, DialogueBoxProps>(
           : 0
 
     const isComplete = revealedCount >= totalUnits
+    const isTyping = dialogue.visible && !ended && !isComplete
+
+    useEffect(() => {
+      onTypingChange?.(isTyping)
+    }, [isTyping, onTypingChange])
 
     useImperativeHandle(
       ref,
@@ -165,7 +113,6 @@ export const DialogueBox = forwardRef<DialogueBoxHandle, DialogueBoxProps>(
         return
       }
 
-      // Build per-unit speed lookup for smooth inline [s N] / [speed N] pacing.
       const unitSpeeds: number[] = []
       for (const token of tokens) {
         if (token.kind !== 'br') {
@@ -204,7 +151,54 @@ export const DialogueBox = forwardRef<DialogueBoxHandle, DialogueBoxProps>(
           rafIdRef.current = null
         }
       }
-    }, [dialogue.commitId, dialogue.instantReveal, dialogue.visible, tokens, totalUnits])
+    }, [
+      dialogue.commitId,
+      dialogue.instantReveal,
+      dialogue.visible,
+      tokens,
+      totalUnits,
+    ])
+
+    if (ended) {
+      return (
+        <div
+          className="dialogue-panel dialogue-ended"
+          data-testid="dialogue-ended"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="dialogue-ended-title">
+            {labels?.scriptEnd ?? '—— End of Script ——'}
+          </div>
+          <div className="dialogue-ended-actions">
+            {onReplayScript && (
+              <button type="button" onClick={onReplayScript}>
+                {labels?.replay ?? 'Replay'}
+              </button>
+            )}
+            {onNextScript && (
+              <button type="button" onClick={onNextScript}>
+                {labels?.nextScript ?? 'Next'}
+              </button>
+            )}
+          </div>
+        </div>
+      )
+    }
+
+    if (!dialogue.visible && waitingTouch) {
+      return (
+        <div
+          className="dialogue-panel dialogue-touch-hint"
+          data-testid="dialogue-touch-hint"
+          onClick={(e) => {
+            e.stopPropagation()
+            onAdvanceClick?.()
+          }}
+        >
+          <span>{labels?.tapToContinue ?? 'Click or press Space to continue'}</span>
+        </div>
+      )
+    }
 
     if (!dialogue.visible) {
       return null
@@ -212,13 +206,13 @@ export const DialogueBox = forwardRef<DialogueBoxHandle, DialogueBoxProps>(
 
     const renderedSpeaker =
       speakerTokens.length > 0
-        ? renderTokens(speakerTokens, countRevealUnits(speakerTokens))
+        ? renderDialogueTokens(speakerTokens, countRevealUnits(speakerTokens))
         : null
-    const renderedBody = renderTokens(tokens, revealedCount)
+    const renderedBody = renderDialogueTokens(tokens, revealedCount)
 
     return (
       <div
-        className="dialogue-box"
+        className="dialogue-panel"
         data-testid="dialogue-box"
         data-commit-id={dialogue.commitId}
         data-revealed={revealedCount}
@@ -238,16 +232,18 @@ export const DialogueBox = forwardRef<DialogueBoxHandle, DialogueBoxProps>(
         }}
       >
         {renderedSpeaker && (
-          <div className="dialogue-speaker" data-testid="dialogue-speaker">
-            {renderedSpeaker}
+          <div className="dialogue-header">
+            <div className="dialogue-speaker" data-testid="dialogue-speaker">
+              {renderedSpeaker}
+            </div>
           </div>
         )}
-        <div className="dialogue-text" data-testid="dialogue-text">
+        <div className="dialogue-body" data-testid="dialogue-text">
           {renderedBody}
         </div>
         {isComplete && awaitingAdvance && (
           <span
-            className="dialogue-advance-indicator"
+            className="dialogue-turn-page"
             data-testid="dialogue-advance-indicator"
             aria-hidden="true"
           >

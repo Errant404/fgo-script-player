@@ -18,8 +18,17 @@ export class AssetLoader implements AssetLoaderController {
   private readonly lruKeys: string[] = []
 
   getScriptUrl(region: Region, scriptId: string): string {
-    const prefix = scriptId.slice(0, 2)
-    return `${ATLAS_STATIC_BASE}/${region}/Script/${prefix}/${scriptId}.txt`
+    let scriptPath: string
+    if (scriptId === 'WarEpilogue108') {
+      scriptPath = '01/WarEpilogue108'
+    } else if (scriptId.startsWith('94')) {
+      scriptPath = `94/${scriptId.slice(0, 4)}/${scriptId}`
+    } else if (scriptId.startsWith('0') || scriptId.startsWith('9')) {
+      scriptPath = `${scriptId.slice(0, 2)}/${scriptId}`
+    } else {
+      scriptPath = `Common/${scriptId}`
+    }
+    return `${ATLAS_STATIC_BASE}/${region}/Script/${scriptPath}.txt`
   }
 
   getBackgroundUrl(region: Region, bgId: string): string {
@@ -39,23 +48,6 @@ export class AssetLoader implements AssetLoaderController {
     const cached = this.scriptMemoryCache.get(cacheKey)
     if (cached !== undefined) {
       return cached
-    }
-
-    // In local dev, Vite middleware can serve `.corpus-cache/JP/scripts/` directly
-    // at `/__corpus/JP/<scriptId>.txt` for fast deterministic E2E testing.
-    if (region === 'JP' && typeof window !== 'undefined') {
-      try {
-        const localRes = await fetch(`/__corpus/JP/${scriptId}.txt`, { signal })
-        if (localRes.ok) {
-          const text = await localRes.text()
-          if (!text.trimStart().startsWith('<!doctype') && !text.trimStart().startsWith('<html')) {
-            this.scriptMemoryCache.set(cacheKey, text)
-            return text
-          }
-        }
-      } catch (err) {
-        if (signal?.aborted) throw err
-      }
     }
 
     const url = this.getScriptUrl(region, scriptId)
