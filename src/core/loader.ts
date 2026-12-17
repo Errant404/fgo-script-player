@@ -47,6 +47,15 @@ export class AssetLoader implements AssetLoaderController {
   }
 
   /**
+   * Resolves the Atlas Academy MP3 URL for a CRI Atom `[cueSe <cueSheet> <cueName>]`
+   * sound effect (verified HTTP 200 across `SE_21`..`SE_26`, `Battle`, `Servants_*`,
+   * and `NoblePhantasm_*`).
+   */
+  getCueSeUrl(region: Region, cueSheet: string, cueName: string): string {
+    return `${ATLAS_STATIC_BASE}/${region}/Audio/${encodeURIComponent(cueSheet.trim())}/${encodeURIComponent(cueName.trim())}.mp3`
+  }
+
+  /**
    * Resolves the primary Atlas Academy voice MP3 URL for a `[voice <voiceId>]` cue:
    * - `NP_<svtId>_<idx>` -> `Audio/NoblePhantasm_<svtId>/<voiceId>.mp3`
    * - `<svtId>_<form>_B<...>` (battle cues) -> `Audio/Servants_<svtId>/<form>_B<...>.mp3`

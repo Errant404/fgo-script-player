@@ -577,6 +577,7 @@ export interface AssetLoaderController {
     signal?: AbortSignal,
   ): Promise<SvtScriptMeta | null>
   getSeUrl(region: Region, seId: string): string
+  getCueSeUrl?(region: Region, cueSheet: string, cueName: string): string
   getVoiceUrl?(region: Region, voiceId: string): string
   getVoiceFallbackUrl?(region: Region, voiceId: string): string | null
   getMarkImageUrl?(region: Region, imageName: string): string
