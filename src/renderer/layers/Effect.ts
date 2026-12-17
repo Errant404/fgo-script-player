@@ -106,6 +106,7 @@ interface EffectInstance {
   name: string
   family: EffectFamily
   looping: boolean
+  foreground: boolean
   durationSec: number
   elapsedSec: number
   x: number
@@ -124,11 +125,13 @@ function hashSeed(index: number, salt: number): number {
 }
 
 /**
- * PixiJS v8 procedural visual effect layer mounted inside `effectLayer`
- * (above background/characters, below `WipeOverlay`, `flashSprite`, and `fadeLayer`).
+ * PixiJS v8 procedural visual effect layer mounted inside `effectLayer`:
+ * - `container`: normal `[effect]` layer (above background/characters, below communication/wipes)
+ * - `foregroundContainer`: foreground `[fowardEffect]` layer (above communication/wipes, below flash/fade)
  */
 export class EffectOverlay {
   readonly container = new Container({ label: 'effectOverlay' })
+  readonly foregroundContainer = new Container({ label: 'fowardEffectOverlay' })
   private width: number
   private height: number
   private readonly instances: EffectInstance[] = []
@@ -155,6 +158,7 @@ export class EffectOverlay {
       flipX = false,
       flipY = false,
       scale = 1,
+      foreground = false,
       instant = false,
     } = options
     const { family, looping, durationSec } = classifyEffectFamily(name)
@@ -163,14 +167,15 @@ export class EffectOverlay {
       return { promise: Promise.resolve(), settleNow: () => {} }
     }
 
-    // Replace existing looping instance with the same name to prevent duplicate stacking.
+    // Replace existing looping instance with the same name & plane to prevent duplicate stacking.
     if (looping) {
-      this.removeByName(name)
+      this.removeByName(name, foreground)
     }
 
     const graphics = new Graphics()
-    graphics.label = `effect:${name}`
-    this.container.addChild(graphics)
+    graphics.label = foreground ? `fowardEffect:${name}` : `effect:${name}`
+    const targetContainer = foreground ? this.foregroundContainer : this.container
+    targetContainer.addChild(graphics)
 
     let resolveFn!: () => void
     const promise = new Promise<void>((resolve) => {
@@ -181,6 +186,7 @@ export class EffectOverlay {
       name,
       family,
       looping,
+      foreground,
       durationSec,
       elapsedSec: instant ? 0.5 : 0,
       x,
@@ -228,16 +234,22 @@ export class EffectOverlay {
     }
   }
 
-  stop(name?: string): void {
+  stop(name?: string, foreground?: boolean): void {
     if (name) {
-      this.removeByName(name)
+      this.removeByName(name, foreground)
+    } else if (foreground !== undefined) {
+      for (let i = this.instances.length - 1; i >= 0; i -= 1) {
+        if (this.instances[i].foreground === foreground) {
+          this.finishInstance(this.instances[i])
+        }
+      }
     } else {
       this.clear()
     }
   }
 
-  destroyEffect(name?: string): void {
-    this.stop(name)
+  destroyEffect(name?: string, foreground?: boolean): void {
+    this.stop(name, foreground)
   }
 
   clear(): void {
@@ -256,6 +268,7 @@ export class EffectOverlay {
       flipY: inst.flipY,
       scale: inst.scale,
       looping: inst.looping,
+      foreground: inst.foreground,
       progress: inst.looping
         ? 1
         : Math.min(1, inst.durationSec > 0 ? inst.elapsedSec / inst.durationSec : 1),
@@ -265,12 +278,17 @@ export class EffectOverlay {
   destroy(): void {
     this.clear()
     this.container.destroy({ children: true })
+    this.foregroundContainer.destroy({ children: true })
   }
 
-  private removeByName(name: string): void {
+  private removeByName(name: string, foreground?: boolean): void {
     for (let i = this.instances.length - 1; i >= 0; i -= 1) {
-      if (this.instances[i].name === name) {
-        this.finishInstance(this.instances[i])
+      const inst = this.instances[i]
+      if (
+        inst.name === name &&
+        (foreground === undefined || inst.foreground === foreground)
+      ) {
+        this.finishInstance(inst)
       }
     }
   }

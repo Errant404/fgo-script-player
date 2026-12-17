@@ -167,6 +167,7 @@ export class PixiStage implements StageController {
     this.effectLayer.addChild(this.communication.container)
 
     this.wipe.mount(this.effectLayer, this._logicalWidth, this._logicalHeight)
+    this.effectLayer.addChild(effectOverlay.foregroundContainer)
     this.overlays.mount(
       this.effectLayer,
       this.fadeLayer,
@@ -325,12 +326,12 @@ export class PixiStage implements StageController {
     return this.effectOverlay.play(options)
   }
 
-  stopEffect(name?: string): void {
-    this.effectOverlay?.stop(name)
+  stopEffect(name?: string, foreground?: boolean): void {
+    this.effectOverlay?.stop(name, foreground)
   }
 
-  destroyEffect(name?: string): void {
-    this.effectOverlay?.destroyEffect(name)
+  destroyEffect(name?: string, foreground?: boolean): void {
+    this.effectOverlay?.destroyEffect(name, foreground)
   }
 
   getEffectsState(): ActiveEffectState[] {
