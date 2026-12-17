@@ -1,4 +1,5 @@
 import {
+  ColorMatrixFilter,
   Container,
   Rectangle,
   RenderTexture,
@@ -7,6 +8,7 @@ import {
   type Renderer,
 } from 'pixi.js'
 import type {
+  CharacterFilterSpec,
   CharacterSpecialEffectMode,
   CharacterTalkState,
   CharacterTalkVisual,
@@ -296,6 +298,8 @@ interface CharacterSpriteEntry {
   scale: number
   depth: number
   shadow: boolean
+  filter: CharacterFilterSpec | null
+  colorFilter: ColorMatrixFilter | null
   tween: ActiveCharaTween | null
   moveTween: ActiveCharaMoveTween | null
   shakeTween: ActiveCharaShakeTween | null
@@ -345,6 +349,7 @@ export class CharacterLayer {
   private readonly getRenderer: () => Renderer | null
   private readonly characterFaces = new Map<string, number>()
   private readonly characterShadows = new Map<string, boolean>()
+  private readonly characterFilters = new Map<string, CharacterFilterSpec | null>()
   private readonly characterSprites = new Map<string, CharacterSpriteEntry>()
   private charaTalkState: CharacterTalkState = {
     enabled: true,
@@ -405,12 +410,16 @@ export class CharacterLayer {
       face,
       svtScript = null,
       shadow,
+      filter,
     } = options
     const safeDuration = Math.max(0, Number.isFinite(durationSec) ? durationSec : 0)
     const resolvedFace = face ?? this.characterFaces.get(slot) ?? 0
     this.characterFaces.set(slot, resolvedFace)
     const resolvedShadow = shadow ?? this.characterShadows.get(slot) ?? false
     this.characterShadows.set(slot, resolvedShadow)
+    const resolvedFilter =
+      filter !== undefined ? filter : (this.characterFilters.get(slot) ?? null)
+    this.characterFilters.set(slot, resolvedFilter)
 
     let entry = this.characterSprites.get(slot)
     let fromAlpha = 0
@@ -438,6 +447,7 @@ export class CharacterLayer {
       entry.scale = scale
       entry.depth = depth
       entry.shadow = resolvedShadow
+      entry.filter = resolvedFilter
     } else {
       const sprite = new Sprite(texture)
       sprite.label = `chara:${slot}`
@@ -458,6 +468,8 @@ export class CharacterLayer {
         scale,
         depth,
         shadow: resolvedShadow,
+        filter: resolvedFilter,
+        colorFilter: null,
         tween: null,
         moveTween: null,
         shakeTween: null,
@@ -469,6 +481,7 @@ export class CharacterLayer {
     this.composeCharacterTexture(entry)
     this.layoutCharacterSprite(entry)
     this.applyCharaTalkToEntry(entry)
+    this.applyEntryFilter(entry)
     entry.sprite.visible = true
 
     if (instant || safeDuration <= 0) {
@@ -924,6 +937,57 @@ export class CharacterLayer {
     return this.characterShadows.get(slot) ?? false
   }
 
+  setCharacterFilter(slot: string, filter: CharacterFilterSpec | null): void {
+    const normalized = filter && filter.type !== 'normal' ? { ...filter } : null
+    this.characterFilters.set(slot, normalized)
+    const entry = this.characterSprites.get(slot)
+    if (entry) {
+      entry.filter = normalized
+      this.applyEntryFilter(entry)
+      this.applyCharaTalkToEntry(entry)
+    }
+  }
+
+  getCharacterFilter(slot: string): CharacterFilterSpec | null {
+    return this.characterFilters.get(slot) ?? null
+  }
+
+  private applyEntryFilter(entry: CharacterSpriteEntry): void {
+    if (entry.colorFilter) {
+      entry.sprite.filters = null
+      entry.colorFilter.destroy()
+      entry.colorFilter = null
+    }
+    const spec = entry.filter
+    if (!spec || spec.type === 'normal' || !this.getRenderer()) {
+      return
+    }
+
+    const cm = new ColorMatrixFilter()
+    if (spec.type === 'silhouette') {
+      const rgb = spec.color ?? 0x000000
+      const r = ((rgb >> 16) & 0xff) / 255
+      const g = ((rgb >> 8) & 0xff) / 255
+      const b = (rgb & 0xff) / 255
+      // Replace RGB with exact silhouette color while preserving original sprite alpha.
+      cm.matrix = [
+        0, 0, 0, 0, r,
+        0, 0, 0, 0, g,
+        0, 0, 0, 0, b,
+        0, 0, 0, 1, 0,
+      ]
+    } else if (spec.type === 'gray') {
+      cm.desaturate()
+    } else if (spec.type === 'sepia') {
+      cm.sepia(false)
+    } else if (spec.type === 'inversion') {
+      cm.negative(false)
+    }
+
+    entry.colorFilter = cm
+    entry.sprite.filters = [cm]
+  }
+
   getCharacterFace(slot: string): number | undefined {
     return this.characterFaces.get(slot)
   }
@@ -964,6 +1028,7 @@ export class CharacterLayer {
         progress,
         face: entry.face,
         shadow: entry.shadow,
+        filter: entry.filter ? { ...entry.filter } : null,
         tint: Number(entry.sprite.tint),
         shakeActive: Boolean(entry.shakeTween && !entry.shakeTween.settled),
         shakeOffsetX: entry.shakeOffsetX,
@@ -1113,6 +1178,7 @@ export class CharacterLayer {
   clear(): void {
     this.characterFaces.clear()
     this.characterShadows.clear()
+    this.characterFilters.clear()
     for (const entry of this.characterSprites.values()) {
       if (entry.tween && !entry.tween.settled) {
         entry.tween.settled = true
@@ -1126,6 +1192,11 @@ export class CharacterLayer {
       }
       this.stopEntryShake(entry)
       this.cancelSpecialEffectTween(entry)
+      if (entry.colorFilter) {
+        entry.sprite.filters = null
+        entry.colorFilter.destroy()
+        entry.colorFilter = null
+      }
       this.container.removeChild(entry.sprite)
       entry.sprite.destroy()
       entry.renderTexture?.destroy(true)

@@ -25,6 +25,19 @@ export interface ParsedScript {
   nodes: ScriptNode[]
 }
 
+export type CharacterFilterType =
+  | 'normal'
+  | 'silhouette'
+  | 'sepia'
+  | 'gray'
+  | 'inversion'
+
+export interface CharacterFilterSpec {
+  type: CharacterFilterType
+  /** RGB hex tint (`0xRRGGBB`) for `silhouette` filters. */
+  color?: number
+}
+
 export interface CharacterSlotState {
   slot: string
   charaGraphId: string
@@ -38,6 +51,7 @@ export interface CharacterSlotState {
   x?: number
   y?: number
   shadow?: boolean
+  filter?: CharacterFilterSpec | null
 }
 
 export interface CharacterTalkState {
@@ -328,6 +342,7 @@ export interface StageCharacterFadeInOptions {
   face?: number
   svtScript?: SvtScriptMeta | null
   shadow?: boolean
+  filter?: CharacterFilterSpec | null
 }
 
 export interface StageCharacterFadeOutOptions {
@@ -379,6 +394,7 @@ export interface StageCharacterSpriteState {
   progress: number
   face?: number
   shadow?: boolean
+  filter?: CharacterFilterSpec | null
   tint?: number
   shakeActive?: boolean
   shakeOffsetX?: number
@@ -402,6 +418,7 @@ export interface StageController {
   setCharacterFace?(slot: string, face: number): void
   setCharacterDepth?(slot: string, depth: number): void
   setCharacterShadow?(slot: string, shadow: boolean): void
+  setCharacterFilter?(slot: string, filter: CharacterFilterSpec | null): void
   fadeInCharacter?(options: StageCharacterFadeInOptions): WaitHandle
   fadeOutCharacter?(options: StageCharacterFadeOutOptions): WaitHandle
   moveCharacter?(options: StageCharacterMoveOptions): WaitHandle

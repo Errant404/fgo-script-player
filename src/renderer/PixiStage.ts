@@ -2,6 +2,7 @@ import { Application, Container, type Ticker } from 'pixi.js'
 import type {
   ActiveEffectState,
   BackgroundState,
+  CharacterFilterSpec,
   CharacterTalkState,
   CharacterTalkVisual,
   CommunicationCharaState,
@@ -256,6 +257,10 @@ export class PixiStage implements StageController {
 
   setCharacterShadow(slot: string, shadow: boolean): void {
     this.characters.setCharacterShadow(slot, shadow)
+  }
+
+  setCharacterFilter(slot: string, filter: CharacterFilterSpec | null): void {
+    this.characters.setCharacterFilter(slot, filter)
   }
 
   getCharacterFace(slot: string): number | undefined {
