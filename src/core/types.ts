@@ -274,10 +274,13 @@ export interface StageCommunicationCharaOptions {
   texture: import('pixi.js').Texture
   svtScript?: SvtScriptMeta | null
   positionIndex: number
+  x?: number
+  y?: number
   effectType: number
   variant: number
   face: number
   durationSec?: number
+  skipIntro?: boolean
   instant?: boolean
 }
 

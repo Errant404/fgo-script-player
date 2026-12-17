@@ -29,6 +29,7 @@ interface ActiveCommEntry {
   charaGraphId: string
   positionIndex: number
   x: number
+  y: number
   effectType: number
   variant: number
   face: number
@@ -77,14 +78,16 @@ export class CommunicationLayer {
     this.clear()
 
     const positionIndex = options.positionIndex
-    const x = COMM_POSITION_INDEX_X[positionIndex] ?? 0
+    const x = options.x ?? (COMM_POSITION_INDEX_X[positionIndex] ?? 0)
+    const y = options.y ?? 0
     const durationSec = Math.max(
       0,
       Number.isFinite(options.durationSec ?? DEFAULT_COMM_DURATION_SEC)
         ? (options.durationSec ?? DEFAULT_COMM_DURATION_SEC)
         : DEFAULT_COMM_DURATION_SEC,
     )
-    const isInstant = Boolean(options.instant) || durationSec <= 0
+    const isInstant =
+      Boolean(options.instant) || Boolean(options.skipIntro) || durationSec <= 0
 
     const root = new Container({ label: `comm:${options.charaGraphId}` })
     const portraitSprite = new Sprite(options.texture)
@@ -103,6 +106,7 @@ export class CommunicationLayer {
       charaGraphId: options.charaGraphId,
       positionIndex,
       x,
+      y,
       effectType: options.effectType,
       variant: options.variant,
       face: Math.max(0, Math.floor(options.face)),
@@ -245,7 +249,7 @@ export class CommunicationLayer {
     sprite.y = 0
 
     entry.root.x = this.logicalWidth / 2 + entry.x
-    entry.root.y = 330
+    entry.root.y = 330 - entry.y
   }
 
   private applyVisualProgress(entry: ActiveCommEntry, progress: number): void {
