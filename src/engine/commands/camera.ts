@@ -1,6 +1,7 @@
 import { getImageAssetUrl } from '../../services/atlasApi';
 import type { ScriptCommand, StageState } from '../types';
 import {
+  allocEffectNonce,
   applyFsOffset,
   getOrCreateSubCamera,
   parseFsOffset,
@@ -111,18 +112,28 @@ export const cameraCommandGroups: CommandGroup[] = [
     parse: (_cmd, params, _raw, lineNumber) => ({
       type: 'BLUR',
       lineNumber,
-      amount: parseNum(params[3] ?? params[2]),
+      amount: parseNum(params[4] ?? params[3] ?? params[2]),
       durationSec: parseNum(params[2]),
     }),
   },
   {
     names: ['blurOff'],
-    parse: (_cmd, params, _raw, lineNumber) => ({
-      type: 'BLUR',
-      lineNumber,
-      amount: 0,
-      durationSec: parseNum(params[2]),
-    }),
+    parse: (_cmd, params, _raw, lineNumber) => {
+      const p1 = params[1];
+      const p2 = params[2];
+      const dur =
+        params.length === 2
+          ? parseNum(p1)
+          : p2 !== undefined && Number.isFinite(parseFloat(p2))
+            ? parseNum(p2)
+            : parseNum(p1);
+      return {
+        type: 'BLUR',
+        lineNumber,
+        amount: 0,
+        durationSec: dur,
+      };
+    },
   },
   {
     names: [
@@ -196,7 +207,7 @@ export const cameraCommandGroups: CommandGroup[] = [
           ) ?? 'normal';
         return {
           ...base,
-          maskUrl: maskName ? getImageAssetUrl(ctx.region, maskName) : undefined,
+          maskUrl: maskName && !maskName.startsWith('#') ? getImageAssetUrl(ctx.region, maskName) : undefined,
           edgeWidth: isMaskEdge ? parseNum(p(3)) : 0,
           edgeColor: isMaskEdge ? parseRgbaCsv(p(4)) : 'rgba(255,255,255,0)',
           filter: colorFilter,
@@ -279,10 +290,20 @@ export const cameraCommandGroups: CommandGroup[] = [
         };
       }
       if (cmd === 'subStretch') {
-        // Supports [subStretch [#A] <dur> <sx,sy>], [subStretch [#A] <dur> <sx> [sy]], or [subStretch [#A] <sx,sy> <dur>]
+        // Supports [subStretch [#A] on|off], [subStretch [#A] <dur> <sx,sy>], [subStretch [#A] <dur> <sx> [sy]], or [subStretch [#A] <sx,sy> <dur>]
         const a1 = p(1);
         const a2 = p(2);
         const a3 = p(3);
+        const a1Low = a1?.toLowerCase();
+        if (a1Low === 'on' || a1Low === 'off') {
+          return {
+            ...base,
+            durationSec: 0,
+            stretchX: 1,
+            stretchY: 1,
+            stretchEnabled: a1Low === 'on',
+          };
+        }
         let durationSec = 0;
         let stretchX = 1;
         let stretchY = 1;
@@ -309,11 +330,34 @@ export const cameraCommandGroups: CommandGroup[] = [
         };
       }
       if (cmd === 'subStretchout') {
+        const a1 = p(1);
+        const a2 = p(2);
+        const a3 = p(3);
+        const a1IsNum = a1 !== undefined && /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(a1);
+        if (a1 && !a1IsNum) {
+          const targetScale = a3 !== undefined ? parseNum(a3, 1) || 1 : 1;
+          return {
+            ...base,
+            durationSec: parseNum(a2),
+            scale: a3 !== undefined ? targetScale : undefined,
+            stretchX: targetScale,
+            stretchY: targetScale,
+          };
+        }
         return {
           ...base,
-          durationSec: parseNum(p(1)),
+          durationSec: parseNum(a1),
           stretchX: 1,
           stretchY: 1,
+        };
+      }
+      if (cmd === 'subRenderShake') {
+        return {
+          ...base,
+          shakeIntervalSec: parseNum(p(1)),
+          shakePowerX: parseNum(p(2)),
+          shakePowerY: parseNum(p(3)),
+          shakeDurationSec: parseNum(p(4)),
         };
       }
       return base;
@@ -330,6 +374,7 @@ export function executeCameraCommand(cmd: ScriptCommand, state: StageState): boo
         scale: cmd.scale || 1,
         rotation: state.camera.rotation,
         durationSec: cmd.durationSec,
+        rollDurationSec: state.camera.rollDurationSec,
         easing: cmd.easing,
       };
       return true;
@@ -340,6 +385,7 @@ export function executeCameraCommand(cmd: ScriptCommand, state: StageState): boo
         scale: 1,
         rotation: 0,
         durationSec: cmd.durationSec,
+        rollDurationSec: cmd.durationSec,
         easing: undefined,
       };
       return true;
@@ -347,7 +393,7 @@ export function executeCameraCommand(cmd: ScriptCommand, state: StageState): boo
       state.camera = {
         ...state.camera,
         rotation: cmd.angle,
-        durationSec: cmd.durationSec,
+        rollDurationSec: cmd.durationSec,
       };
       return true;
     case 'CAMERA_FILTER':
@@ -363,6 +409,11 @@ export function executeCameraCommand(cmd: ScriptCommand, state: StageState): boo
         return true;
       }
       if (cmd.action === 'subCameraOn') {
+        const count = Math.max(1, Math.min(8, parseInt(cmd.args[0] ?? '1', 10) || 1));
+        for (let i = 0; i < count; i++) {
+          const id = `#${String.fromCharCode(65 + i)}`;
+          getOrCreateSubCamera(state.subCameras, id);
+        }
         return true;
       }
       const id = cmd.target ?? '#A';
@@ -394,8 +445,8 @@ export function executeCameraCommand(cmd: ScriptCommand, state: StageState): boo
         sub.moveEasing = cmd.easing;
       } else if (cmd.action === 'subRenderScale' || cmd.action.includes('MoveScale')) {
         sub.scale = cmd.scale ?? 1;
-        sub.transitionSec = cmd.durationSec ?? 0;
-        sub.moveEasing = cmd.easing;
+        sub.scaleTransitionSec = cmd.durationSec ?? 0;
+        sub.scaleEasing = cmd.easing;
       } else if (cmd.action === 'subRenderDepth') {
         sub.depth = cmd.depth ?? 0;
       } else if (cmd.action === 'subCameraMove' || cmd.action === 'subCameraMoveEase') {
@@ -412,23 +463,31 @@ export function executeCameraCommand(cmd: ScriptCommand, state: StageState): boo
         sub.cameraScale = 1;
         sub.cameraRotation = 0;
         sub.cameraDurationSec = cmd.durationSec ?? 0;
+        sub.cameraRollDurationSec = cmd.durationSec ?? 0;
+        sub.cameraEasing = undefined;
       } else if (cmd.action === 'subCameraRoll' || cmd.action === 'subCameraRollMove') {
         sub.cameraRotation = cmd.scale ?? 0;
-        sub.cameraDurationSec = cmd.durationSec ?? 0;
+        sub.cameraRollDurationSec = cmd.durationSec ?? 0;
       } else if (cmd.action.startsWith('subBlur')) {
         sub.blurAmount = cmd.blurAmount ?? 0;
         sub.blurTransitionSec = cmd.durationSec ?? 0;
       } else if (cmd.action === 'subStretch' || cmd.action === 'subStretchout') {
-        sub.stretchX = cmd.stretchX ?? 1;
-        sub.stretchY = cmd.stretchY ?? 1;
-        sub.transitionSec = cmd.durationSec ?? 0;
+        if (cmd.stretchEnabled === false) {
+          sub.stretchX = 1;
+          sub.stretchY = 1;
+          sub.stretchTransitionSec = 0;
+        } else if (cmd.stretchEnabled === undefined) {
+          sub.stretchX = cmd.stretchX ?? 1;
+          sub.stretchY = cmd.stretchY ?? 1;
+          sub.stretchTransitionSec = cmd.durationSec ?? 0;
+        }
       } else if (cmd.action === 'subRenderShake') {
         sub.shake = {
-          intervalSec: parseNum(cmd.args[1]),
-          powerX: parseNum(cmd.args[2]),
-          powerY: parseNum(cmd.args[3]),
-          durationSec: parseNum(cmd.args[4]),
-          nonce: (sub.shake?.nonce ?? 0) + 1,
+          intervalSec: cmd.shakeIntervalSec ?? parseNum(cmd.args[1]),
+          powerX: cmd.shakePowerX ?? parseNum(cmd.args[2]),
+          powerY: cmd.shakePowerY ?? parseNum(cmd.args[3]),
+          durationSec: cmd.shakeDurationSec ?? parseNum(cmd.args[4]),
+          nonce: allocEffectNonce(state),
         };
       } else if (cmd.action === 'subRenderShakeStop') {
         sub.shake = null;

@@ -2,8 +2,14 @@ import {
   BlurFilter,
   ColorMatrixFilter,
   Filter,
+  GlProgram,
+  Matrix,
+  Sprite,
   Texture,
+  UniformGroup,
   defaultFilterVert,
+  type FilterSystem,
+  type RenderSurface,
 } from 'pixi.js';
 
 /**
@@ -60,19 +66,24 @@ in vec2 vTextureCoord;
 out vec4 finalColor;
 uniform sampler2D uTexture;
 uniform vec4 uInputSize;
+uniform vec4 uInputClamp;
 uniform float uOffsetPx;
 
 void main(void) {
   float dx = uOffsetPx * uInputSize.z;
-  vec4 r = texture(uTexture, vTextureCoord + vec2(dx, 0.0));
+  vec2 rUv = clamp(vTextureCoord + vec2(dx, 0.0), uInputClamp.xy, uInputClamp.zw);
+  vec2 bUv = clamp(vTextureCoord - vec2(dx, 0.0), uInputClamp.xy, uInputClamp.zw);
+  vec4 r = texture(uTexture, rUv);
   vec4 g = texture(uTexture, vTextureCoord);
-  vec4 b = texture(uTexture, vTextureCoord - vec2(dx, 0.0));
-  finalColor = vec4(r.r, g.g, b.b, g.a);
+  vec4 b = texture(uTexture, bUv);
+  float outA = max(max(r.a, g.a), b.a);
+  finalColor = vec4(min(vec3(r.r, g.g, b.b), vec3(outA)), outA);
 }
 `;
 
 export function createAberrationFilter(offsetPx = 5): Filter {
   return Filter.from({
+    resolution: 'inherit',
     gl: {
       vertex: defaultFilterVert,
       fragment: ABERRATION_FRAG,
@@ -108,6 +119,7 @@ void main(void) {
 export function createSilhouetteFilter(colorHex?: string): Filter {
   const [r, g, b, a] = parseSilhouetteRgba(colorHex);
   return Filter.from({
+    resolution: 'inherit',
     gl: {
       vertex: defaultFilterVert,
       fragment: SILHOUETTE_FRAG,
@@ -145,6 +157,7 @@ void main(void) {
 
 export function createHologramFilter(): Filter {
   return Filter.from({
+    resolution: 'inherit',
     gl: {
       vertex: defaultFilterVert,
       fragment: HOLOGRAM_FRAG,
@@ -158,24 +171,16 @@ in vec2 vTextureCoord;
 out vec4 finalColor;
 uniform sampler2D uTexture;
 uniform sampler2D uMaskTexture;
-uniform vec4 uInputSize;
-uniform vec4 uOutputFrame;
-uniform vec4 uSpriteRect;
-uniform vec2 uRotCosSin;
+uniform mat3 uMaskMatrix;
+uniform vec2 uSpriteSize;
 uniform vec4 uEdgeColor;
 uniform float uEdgeWidth;
 uniform float uAlpha;
 
 void main(void) {
-  // Exact stage-space pixel coordinate -> inverse-rotated [0, 1] sprite UV
-  // uSpriteRect = (centerX, centerY, width, height); uRotCosSin = (cos(rot), sin(rot))
-  vec2 stagePos = uOutputFrame.xy + vTextureCoord * uInputSize.xy;
-  vec2 rel = stagePos - uSpriteRect.xy;
-  vec2 unrot = vec2(
-    rel.x * uRotCosSin.x + rel.y * uRotCosSin.y,
-    -rel.x * uRotCosSin.y + rel.y * uRotCosSin.x
-  );
-  vec2 normUv = unrot / max(uSpriteRect.zw, vec2(1.0)) + vec2(0.5);
+  // Exact sprite-local [0, 1] UV computed via PixiJS v8 FilterSystem.calculateSpriteMatrix,
+  // invariant across non-final filter chains (subBlur), padding, shake, rotation, and stretch.
+  vec2 normUv = (uMaskMatrix * vec3(vTextureCoord, 1.0)).xy;
   if (normUv.x < 0.0 || normUv.x > 1.0 || normUv.y < 0.0 || normUv.y > 1.0) {
     finalColor = vec4(0.0);
     return;
@@ -192,7 +197,7 @@ void main(void) {
 
   // Draw crisp, gap-free edge border inside mask boundary (2 concentric rings handle wide edgeWidth cleanly)
   if (uEdgeWidth > 0.5 && uEdgeColor.a > 0.01) {
-    vec2 stepUv = vec2(uEdgeWidth) / max(uSpriteRect.zw, vec2(1.0));
+    vec2 stepUv = vec2(uEdgeWidth) / max(uSpriteSize, vec2(1.0));
     float minNeighbor = 1.0;
     for (int ring = 1; ring <= 2; ring++) {
       vec2 rStep = stepUv * (float(ring) * 0.5);
@@ -207,11 +212,10 @@ void main(void) {
     }
     float edgeFactor = 1.0 - smoothstep(0.35, 0.65, minNeighbor);
     if (edgeFactor > 0.001) {
-      float ea = uEdgeColor.a * edgeFactor;
-      vec3 srcStraight = src.a > 0.001 ? (src.rgb / src.a) : vec3(0.0);
-      vec3 blended = mix(srcStraight, uEdgeColor.rgb, ea);
-      float outA = max(src.a, ea * uAlpha) * maskAlpha;
-      finalColor = vec4(blended * outA, outA);
+      float edgeA = uEdgeColor.a * edgeFactor * uAlpha;
+      vec4 edgePremul = vec4(uEdgeColor.rgb * edgeA, edgeA);
+      vec4 composited = edgePremul + src * (1.0 - edgeA);
+      finalColor = composited * maskAlpha;
       return;
     }
   }
@@ -220,8 +224,57 @@ void main(void) {
 }
 `;
 
+export class SubCameraMaskEdgeFilter extends Filter {
+  public outputSprite: Sprite | null;
+
+  constructor(
+    maskTexture: Texture,
+    edgeWidth: number,
+    edgeColor: string,
+    outputSprite: Sprite | null = null
+  ) {
+    const rgba = new Float32Array(parseRgbaString(edgeColor));
+    const maskUniforms = new UniformGroup({
+      uMaskMatrix: { value: new Matrix(), type: 'mat3x3<f32>' },
+      uSpriteSize: { value: new Float32Array([1024, 1024]), type: 'vec2<f32>' },
+      uEdgeColor: { value: rgba, type: 'vec4<f32>' },
+      uEdgeWidth: { value: edgeWidth, type: 'f32' },
+      uAlpha: { value: 1, type: 'f32' },
+    });
+    const glProgram = GlProgram.from({
+      vertex: defaultFilterVert,
+      fragment: SUB_CAMERA_MASK_EDGE_FRAG,
+      name: 'sub-camera-mask-edge-filter',
+    });
+    super({
+      glProgram,
+      resolution: 'inherit',
+      resources: {
+        uMaskTexture: maskTexture.source,
+        maskUniforms,
+      },
+    });
+    this.outputSprite = outputSprite;
+  }
+
+  override apply(
+    filterManager: FilterSystem,
+    input: Texture,
+    output: RenderSurface,
+    clearMode: boolean
+  ): void {
+    if (this.outputSprite) {
+      filterManager.calculateSpriteMatrix(
+        this.resources.maskUniforms.uniforms.uMaskMatrix as Matrix,
+        this.outputSprite
+      );
+    }
+    filterManager.applyFilter(this, input, output, clearMode);
+  }
+}
+
 export interface SubCameraMaskFilterHandle {
-  filter: Filter;
+  filter: SubCameraMaskEdgeFilter;
   update: (
     maskTexture: Texture,
     centerX: number,
@@ -238,47 +291,28 @@ export interface SubCameraMaskFilterHandle {
 export function createSubCameraMaskEdgeFilter(
   maskTexture: Texture,
   edgeWidth: number,
-  edgeColor: string
+  edgeColor: string,
+  outputSprite: Sprite | null = null
 ): SubCameraMaskFilterHandle {
-  const rgba = new Float32Array(parseRgbaString(edgeColor));
-  const filter = Filter.from({
-    gl: {
-      vertex: defaultFilterVert,
-      fragment: SUB_CAMERA_MASK_EDGE_FRAG,
-    },
-    resources: {
-      uMaskTexture: maskTexture.source,
-      maskUniforms: {
-        uSpriteRect: { value: new Float32Array([0, 0, 1024, 1024]), type: 'vec4<f32>' },
-        uRotCosSin: { value: new Float32Array([1, 0]), type: 'vec2<f32>' },
-        uEdgeColor: { value: rgba, type: 'vec4<f32>' },
-        uEdgeWidth: { value: edgeWidth, type: 'f32' },
-        uAlpha: { value: 1, type: 'f32' },
-      },
-    },
-  });
+  const filter = new SubCameraMaskEdgeFilter(maskTexture, edgeWidth, edgeColor, outputSprite);
 
   return {
     filter,
     update(
       nextMask: Texture,
-      centerX: number,
-      centerY: number,
+      _centerX: number,
+      _centerY: number,
       spriteWidth: number,
       spriteHeight: number,
       nextEdgeWidth: number,
       nextEdgeColor: string,
       nextAlpha: number,
-      rotationRad = 0
+      _rotationRad = 0
     ) {
       filter.resources.uMaskTexture = nextMask.source;
       const uniforms = filter.resources.maskUniforms.uniforms;
-      uniforms.uSpriteRect[0] = centerX;
-      uniforms.uSpriteRect[1] = centerY;
-      uniforms.uSpriteRect[2] = spriteWidth;
-      uniforms.uSpriteRect[3] = spriteHeight;
-      uniforms.uRotCosSin[0] = Math.cos(rotationRad);
-      uniforms.uRotCosSin[1] = Math.sin(rotationRad);
+      uniforms.uSpriteSize[0] = spriteWidth;
+      uniforms.uSpriteSize[1] = spriteHeight;
       const [r, g, b, a] = parseRgbaString(nextEdgeColor);
       uniforms.uEdgeColor[0] = r;
       uniforms.uEdgeColor[1] = g;
@@ -296,22 +330,22 @@ export function createSubCameraMaskEdgeFilter(
 export function buildNamedColorFilter(name: string): ColorMatrixFilter | null {
   const f = name.toLowerCase();
   if (f === 'gray') {
-    const cm = new ColorMatrixFilter();
+    const cm = new ColorMatrixFilter({ resolution: 'inherit' });
     cm.desaturate();
     return cm;
   }
   if (f === 'inversion' || f === 'invert') {
-    const cm = new ColorMatrixFilter();
+    const cm = new ColorMatrixFilter({ resolution: 'inherit' });
     cm.negative(false);
     return cm;
   }
   if (f === 'sepia') {
-    const cm = new ColorMatrixFilter();
+    const cm = new ColorMatrixFilter({ resolution: 'inherit' });
     cm.sepia(false);
     return cm;
   }
   if (f === 'darkred') {
-    const cm = new ColorMatrixFilter();
+    const cm = new ColorMatrixFilter({ resolution: 'inherit' });
     // Deep crimson tint matching FGO's darkred atmosphere
     cm.matrix = [
       0.95, 0.25, 0.15, 0, 0.04,
@@ -324,6 +358,12 @@ export function buildNamedColorFilter(name: string): ColorMatrixFilter | null {
   return null;
 }
 
-export function createManagedBlurFilter(): BlurFilter {
-  return new BlurFilter({ strength: 0, quality: 3 });
+export function createManagedBlurFilter(repeatEdgePixels = false): BlurFilter {
+  const blur = new BlurFilter({
+    strength: 0,
+    quality: 3,
+    resolution: 'inherit',
+  });
+  blur.repeatEdgePixels = repeatEdgePixels;
+  return blur;
 }

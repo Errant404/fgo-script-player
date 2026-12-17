@@ -273,7 +273,17 @@ export async function fetchScriptText(region: Region, scriptId: string, customUr
   return resourceCache.fetchText(url);
 }
 
-const svtScriptCache = new Map<string, SvtScript>();
+const svtScriptCache = new Map<string, SvtScript | null>();
+const svtScriptFailureCooldown = new Map<string, { retryAt: number; attempts: number }>();
+const SVT_SCRIPT_BASE_COOLDOWN_MS = 3_000;
+const SVT_SCRIPT_MAX_COOLDOWN_MS = 60_000;
+
+resourceCache.subscribeInvalidation((revokedUrl) => {
+  if (revokedUrl === undefined) {
+    svtScriptCache.clear();
+    svtScriptFailureCooldown.clear();
+  }
+});
 
 export async function fetchSvtScripts(
   region: Region,
@@ -282,15 +292,22 @@ export async function fetchSvtScripts(
   const uniqueIds = Array.from(new Set(charaIds.filter((id) => Number.isFinite(id) && id > 0)));
   const result = new Map<number, SvtScript>();
   const missing: number[] = [];
+  const now = Date.now();
 
   for (const id of uniqueIds) {
     const key = `${region}:${id}`;
-    const cached = svtScriptCache.get(key);
-    if (cached) {
-      result.set(id, cached);
-    } else {
-      missing.push(id);
+    if (svtScriptCache.has(key)) {
+      const cached = svtScriptCache.get(key);
+      if (cached) {
+        result.set(id, cached);
+      }
+      continue;
     }
+    const cooldown = svtScriptFailureCooldown.get(key);
+    if (cooldown && cooldown.retryAt > now) {
+      continue;
+    }
+    missing.push(id);
   }
 
   if (missing.length > 0) {
@@ -302,17 +319,40 @@ export async function fetchSvtScripts(
         const list = await resourceCache.fetchJson<SvtScript[]>(
           `${API_HOST}/raw/${region}/svtScript?${params}`
         );
+        const foundIds = new Set<number>();
         for (const item of list) {
+          foundIds.add(item.id);
           const key = `${region}:${item.id}`;
-          if (!svtScriptCache.has(key) || item.form === 0) {
+          svtScriptFailureCooldown.delete(key);
+          const existing = svtScriptCache.get(key);
+          if (!existing || item.form === 0) {
             svtScriptCache.set(key, item);
           }
           if (!result.has(item.id) || item.form === 0) {
             result.set(item.id, item);
           }
         }
+        // Negative-cache absent IDs from a successful API response so callers don't re-fetch every frame
+        for (const id of chunk) {
+          if (!foundIds.has(id)) {
+            const key = `${region}:${id}`;
+            svtScriptFailureCooldown.delete(key);
+            svtScriptCache.set(key, null);
+          }
+        }
       } catch {
-        // Fallback: individual character renders with default offsets
+        // Apply exponential cooldown backoff on failure to prevent live HTTP error storms
+        const failNow = Date.now();
+        for (const id of chunk) {
+          const key = `${region}:${id}`;
+          const prev = svtScriptFailureCooldown.get(key);
+          const attempts = (prev?.attempts ?? 0) + 1;
+          const backoffMs = Math.min(
+            SVT_SCRIPT_MAX_COOLDOWN_MS,
+            SVT_SCRIPT_BASE_COOLDOWN_MS * Math.pow(2, attempts - 1)
+          );
+          svtScriptFailureCooldown.set(key, { retryAt: failNow + backoffMs, attempts });
+        }
       }
     }
   }
@@ -320,6 +360,6 @@ export async function fetchSvtScripts(
   return result;
 }
 
-export function getCachedSvtScript(region: Region, charaId: number): SvtScript | undefined {
+export function getCachedSvtScript(region: Region, charaId: number): SvtScript | null | undefined {
   return svtScriptCache.get(`${region}:${charaId}`);
 }

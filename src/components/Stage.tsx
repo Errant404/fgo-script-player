@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import type { Region } from '../types/atlas';
 import type { StageState } from '../engine/types';
 import {
@@ -8,6 +8,18 @@ import {
 } from '../engine/constants';
 import { StageTimeline } from '../engine/timeline';
 import { PixiStageRenderer } from '../renderer/PixiStageRenderer';
+
+export interface StageHandle {
+  /**
+   * Synchronizes `syncContext.state` into the live `StageTimeline` (when provided and not yet synced)
+   * and returns the live remaining duration in ms for the given wait channel.
+   */
+  getChannelRemainingMs: (
+    channel: string,
+    targetCode?: string,
+    syncContext?: { state: StageState; scriptKey: string; instant?: boolean }
+  ) => number;
+}
 
 interface StageProps {
   region: Region;
@@ -21,17 +33,20 @@ interface StageProps {
   movieNoteLabel: string;
 }
 
-export function Stage({
-  region,
-  scriptKey,
-  state,
-  snapNonce,
-  onStageClick,
-  onSkipMovie,
-  onScaleChange,
-  skipMovieLabel,
-  movieNoteLabel,
-}: StageProps) {
+export const Stage = forwardRef<StageHandle, StageProps>(function Stage(
+  {
+    region,
+    scriptKey,
+    state,
+    snapNonce,
+    onStageClick,
+    onSkipMovie,
+    onScaleChange,
+    skipMovieLabel,
+    movieNoteLabel,
+  },
+  ref
+) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
   const [scale, setScale] = useState(1);
@@ -65,20 +80,46 @@ export function Stage({
   const rendererRef = useRef<PixiStageRenderer | null>(null);
   const lastSnapNonceRef = useRef(snapNonce);
   const lastScriptKeyRef = useRef(scriptKey);
+  const lastSyncedStateRef = useRef<StageState | null>(null);
+
+  const syncTimeline = useCallback(
+    (nextState: StageState, nextScriptKey: string, instant: boolean) => {
+      const timeline = timelineRef.current!;
+      const scriptChanged = nextScriptKey !== lastScriptKeyRef.current;
+      if (scriptChanged) {
+        lastScriptKeyRef.current = nextScriptKey;
+        lastSyncedStateRef.current = null;
+        timeline.reset();
+      }
+      if (!scriptChanged && !instant && lastSyncedStateRef.current === nextState) {
+        return;
+      }
+      lastSyncedStateRef.current = nextState;
+      timeline.syncState(nextState, instant);
+      rendererRef.current?.render(timeline.getFrame());
+    },
+    []
+  );
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      getChannelRemainingMs(channel, targetCode, syncContext) {
+        if (syncContext) {
+          syncTimeline(syncContext.state, syncContext.scriptKey, Boolean(syncContext.instant));
+        }
+        return timelineRef.current!.getChannelRemainingMs(channel, targetCode);
+      },
+    }),
+    [syncTimeline]
+  );
 
   // Sync StageState changes into StageTimeline
   useEffect(() => {
-    const timeline = timelineRef.current!;
-    const scriptChanged = scriptKey !== lastScriptKeyRef.current;
-    if (scriptChanged) {
-      lastScriptKeyRef.current = scriptKey;
-      timeline.reset();
-    }
     const instant = snapNonce !== lastSnapNonceRef.current;
     lastSnapNonceRef.current = snapNonce;
-    timeline.syncState(state, instant);
-    rendererRef.current?.render(timeline.getFrame());
-  }, [scriptKey, state, snapNonce]);
+    syncTimeline(state, scriptKey, instant);
+  }, [scriptKey, state, snapNonce, syncTimeline]);
 
   // Keep renderer region in sync
   useEffect(() => {
@@ -166,4 +207,4 @@ export function Stage({
       </div>
     </div>
   );
-}
+});

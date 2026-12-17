@@ -44,7 +44,7 @@ import type {
   ParsedScript,
   StageState,
 } from './engine/types';
-import { Stage } from './components/Stage';
+import { Stage, type StageHandle } from './components/Stage';
 import { DialogueBox, type DialogueBoxHandle } from './components/DialogueBox';
 import {
   ChapterSelector,
@@ -53,6 +53,62 @@ import {
 import { HistoryDrawer } from './components/HistoryDrawer';
 import { DebugInspector } from './components/DebugInspector';
 import './App.css';
+
+export function sliceHistoryForRollback(
+  history: HistoryEntry[],
+  entry: HistoryEntry
+): HistoryEntry[] {
+  const idx = history.findIndex((h) => h.id === entry.id);
+  if (idx === -1) return history;
+  return history.slice(0, entry.kind === 'choice' ? idx : idx + 1);
+}
+
+export function canAutoPlayAdvance(flags: {
+  autoPlay: boolean;
+  hasScript: boolean;
+  hasSelection: boolean;
+  loadingScript: boolean;
+  bufferingStep: boolean;
+  showSelector: boolean;
+  showHistory: boolean;
+  showSettings: boolean;
+  uiHidden: boolean;
+  ended: boolean;
+  hasChoices: boolean;
+  hasMovie: boolean;
+  isDialogueTyping: boolean;
+  waitingTimer: boolean;
+  waitingAudio: boolean;
+}): boolean {
+  return (
+    flags.autoPlay &&
+    flags.hasScript &&
+    flags.hasSelection &&
+    !flags.loadingScript &&
+    !flags.bufferingStep &&
+    !flags.showSelector &&
+    !flags.showHistory &&
+    !flags.showSettings &&
+    !flags.uiHidden &&
+    !flags.ended &&
+    !flags.hasChoices &&
+    !flags.hasMovie &&
+    !flags.isDialogueTyping &&
+    !flags.waitingTimer &&
+    !flags.waitingAudio
+  );
+}
+
+export function resolveStepWaitDelayMs(
+  waitMs: number,
+  waitChannel: { channel: string; targetCode?: string } | undefined,
+  getLiveRemainingMs?: (channel: string, targetCode?: string) => number
+): number {
+  if (waitChannel && getLiveRemainingMs) {
+    return Math.max(0, Math.ceil(getLiveRemainingMs(waitChannel.channel, waitChannel.targetCode)));
+  }
+  return Math.max(0, waitMs);
+}
 
 export function App() {
   const [settings, setSettings] = useState<PlayerSettings>(() => loadSettings());
@@ -86,11 +142,14 @@ export function App() {
   const initialUrlLoadedRef = useRef(false);
   const [uiHidden, setUiHidden] = useState(false);
   const [stageScale, setStageScale] = useState(1);
+  const [barScale, setBarScale] = useState(1);
   const [forceLandscape, setForceLandscape] = useState(false);
   const [snapNonce, setSnapNonce] = useState(0);
   const [dialogueSnapKey, setDialogueSnapKey] = useState('');
   const [scriptSessionNonce, setScriptSessionNonce] = useState(0);
+  const scriptSessionNonceRef = useRef(0);
   const [isDialogueTyping, setIsDialogueTyping] = useState(false);
+  const stageRef = useRef<StageHandle | null>(null);
   const dialogueBoxRef = useRef<DialogueBoxHandle | null>(null);
 
   // Detect phone/mobile portrait and force landscape rotation
@@ -101,6 +160,10 @@ export function App() {
       const isCoarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
       const isSmallPortrait = h > w && (Math.min(w, h) <= 640 || (isCoarse && w <= 900));
       setForceLandscape(isSmallPortrait);
+      const effW = isSmallPortrait ? h : w;
+      const effH = isSmallPortrait ? w : h;
+      const viewportScale = Math.min(effW / 1024, effH / 576);
+      setBarScale(Math.min(1.45, Math.max(0.85, viewportScale * 0.85)));
     };
     checkOrientation();
     window.addEventListener('resize', checkOrientation);
@@ -120,11 +183,24 @@ export function App() {
   const autoTimerRef = useRef<number | null>(null);
   const stepGateIdRef = useRef(0);
   const loadSeqRef = useRef(0);
+  const loadingRef = useRef(false);
+  const bufferingRef = useRef(false);
   const historyIdRef = useRef(1);
   const stageStateRef = useRef(stageState);
   stageStateRef.current = stageState;
 
-  const t = getMessages(settings.region);
+  const setLoadingState = useCallback((next: boolean) => {
+    loadingRef.current = next;
+    setLoadingScript(next);
+  }, []);
+
+  const setBufferingState = useCallback((next: boolean) => {
+    bufferingRef.current = next;
+    setBufferingStep(next);
+  }, []);
+
+  const activeRegion: Region = parsedScript?.region ?? settings.region;
+  const t = getMessages(activeRegion);
 
   const execCtx = useMemo<ExecutionContext>(
     () => ({
@@ -153,7 +229,8 @@ export function App() {
   const clearTimers = useCallback(() => {
     stepGateIdRef.current++;
     waitingAudioRef.current = false;
-    setBufferingStep(false);
+    setBufferingState(false);
+    setIsDialogueTyping(false);
     if (waitTimerRef.current !== null) {
       window.clearTimeout(waitTimerRef.current);
       waitTimerRef.current = null;
@@ -162,7 +239,7 @@ export function App() {
       window.clearTimeout(autoTimerRef.current);
       autoTimerRef.current = null;
     }
-  }, []);
+  }, [setBufferingState]);
 
   const persistProgress = useCallback(
     (sel: ScriptSelection, st: StageState) => {
@@ -232,12 +309,13 @@ export function App() {
     ) => {
       clearTimers();
       const gateId = stepGateIdRef.current;
+      const loadSeq = loadSeqRef.current;
       const res = advanceExecution(script, fromState, execCtx, { skipWaits });
       const stepAssets = collectActiveStateAssets(script, res.state, res.audioEffects);
       const nextBgmUrl = res.state.bgm?.assetUrl;
 
       const commitStep = () => {
-        if (gateId !== stepGateIdRef.current) return;
+        if (gateId !== stepGateIdRef.current || loadSeq !== loadSeqRef.current) return;
         const nextDialogueKey = res.state.dialogue
           ? `${res.state.stepIndex}:${res.state.dialogue.lineNumber}`
           : '';
@@ -252,7 +330,13 @@ export function App() {
         audioManager.applyEffects(res.audioEffects);
 
         // Enqueue lookahead assets + pre-buffer upcoming BGM track silently
-        const lookahead = collectLookaheadAssets(script, res.state.pc, 35, res.state);
+        const lookahead = collectLookaheadAssets(
+          script,
+          res.state.pc,
+          35,
+          res.state,
+          execCtx.masterGender
+        );
         resourceCache.enqueuePreload(lookahead);
         audioManager.prefetchBgmStream(findLookaheadBgmUrl(script, res.state.pc, 35));
 
@@ -262,21 +346,34 @@ export function App() {
         } else if (res.waitVoice) {
           waitingAudioRef.current = true;
           audioManager.waitForVoiceEnd().then(() => {
-            if (gateId !== stepGateIdRef.current) return;
+            if (gateId !== stepGateIdRef.current || loadSeq !== loadSeqRef.current) return;
             waitingAudioRef.current = false;
             runNextStep(script, res.state, sel, false);
           });
         } else if (res.waitSe !== undefined) {
           waitingAudioRef.current = true;
           audioManager.waitForSeEnd(res.waitSe || undefined).then(() => {
-            if (gateId !== stepGateIdRef.current) return;
+            if (gateId !== stepGateIdRef.current || loadSeq !== loadSeqRef.current) return;
             waitingAudioRef.current = false;
             runNextStep(script, res.state, sel, false);
           });
-        } else if (res.waitMs > 0) {
+        } else if (res.waitChannel || res.waitMs > 0) {
+          const delayMs = resolveStepWaitDelayMs(
+            res.waitMs,
+            res.waitChannel,
+            stageRef.current
+              ? (channel, targetCode) =>
+                  stageRef.current!.getChannelRemainingMs(channel, targetCode, {
+                    state: res.state,
+                    scriptKey: `${script.region}:${script.scriptId}:${scriptSessionNonceRef.current}`,
+                    instant: skipWaits,
+                  })
+              : undefined
+          );
           waitTimerRef.current = window.setTimeout(() => {
+            if (gateId !== stepGateIdRef.current || loadSeq !== loadSeqRef.current) return;
             runNextStep(script, res.state, sel, false);
-          }, res.waitMs);
+          }, delayMs);
         }
       };
 
@@ -288,17 +385,17 @@ export function App() {
         return;
       }
 
-      setBufferingStep(true);
+      setBufferingState(true);
       Promise.all([
         resourceCache.preloadAndWait(stepAssets),
         audioManager.prepareBgmStream(nextBgmUrl),
       ]).finally(() => {
-        if (gateId !== stepGateIdRef.current) return;
-        setBufferingStep(false);
+        if (gateId !== stepGateIdRef.current || loadSeq !== loadSeqRef.current) return;
+        setBufferingState(false);
         commitStep();
       });
     },
-    [clearTimers, execCtx, persistProgress, pushHistoryForState]
+    [clearTimers, execCtx, persistProgress, pushHistoryForState, setBufferingState]
   );
 
   const loadScript = useCallback(
@@ -316,8 +413,9 @@ export function App() {
       setParsedScript(null);
       setHistory([]);
       setSnapNonce((n) => n + 1);
-      setScriptSessionNonce((n) => n + 1);
-      setLoadingScript(true);
+      scriptSessionNonceRef.current++;
+      setScriptSessionNonce(scriptSessionNonceRef.current);
+      setLoadingState(true);
       setScriptError(null);
       setShowSelector(false);
       setShowHistory(false);
@@ -414,7 +512,10 @@ export function App() {
           setStageState(restored);
           setHistory(restoredHistory);
           audioManager.syncBgm(restored.bgm);
-          resourceCache.enqueuePreload(collectLookaheadAssets(parsed, restored.pc, 35, restored));
+          audioManager.syncLoopSe(restored.activeLoopSe);
+          resourceCache.enqueuePreload(
+            collectLookaheadAssets(parsed, restored.pc, 35, restored, execCtx.masterGender)
+          );
           audioManager.prefetchBgmStream(findLookaheadBgmUrl(parsed, restored.pc, 35));
           persistProgress(sel, restored);
         } else {
@@ -431,7 +532,9 @@ export function App() {
             audioManager.prepareBgmStream(firstStopPreview.state.bgm?.assetUrl),
           ]);
           if (loadSeq !== loadSeqRef.current) return;
-          resourceCache.enqueuePreload(collectLookaheadAssets(parsed, 0, 35));
+          resourceCache.enqueuePreload(
+            collectLookaheadAssets(parsed, 0, 35, undefined, execCtx.masterGender)
+          );
           audioManager.prefetchBgmStream(findLookaheadBgmUrl(parsed, 0, 35));
           runNextStep(parsed, initial, sel, false);
         }
@@ -440,7 +543,7 @@ export function App() {
         setScriptError(err instanceof Error ? err.message : String(err));
       } finally {
         if (loadSeq === loadSeqRef.current) {
-          setLoadingScript(false);
+          setLoadingState(false);
         }
       }
     },
@@ -448,61 +551,68 @@ export function App() {
       clearTimers,
       execCtx,
       persistProgress,
-      pushHistoryForState,
       runNextStep,
+      setLoadingState,
       settings.region,
     ]
   );
 
   const handleAdvance = useCallback(() => {
     audioManager.ensureBgmPlaying();
-    if (!parsedScript || !selection || loadingScript || bufferingStep) return;
+    if (!parsedScript || !selection || loadingRef.current || bufferingRef.current) return;
     if (uiHidden) {
       setUiHidden(false);
       return;
     }
-    if (stageState.choices && stageState.choices.length > 0) return;
-    if (stageState.movie) return;
-    if (stageState.ended) return;
+    const current = stageStateRef.current;
+    if (current.choices && current.choices.length > 0) return;
+    if (current.movie) return;
+    if (current.ended) return;
 
     // First tap while typewriter is still revealing finishes the current line immediately
     if (dialogueBoxRef.current?.completeTyping()) return;
 
     // If currently in a timed or audio wait, skip the wait and advance immediately
     const wasWaiting = waitTimerRef.current !== null || waitingAudioRef.current;
-    runNextStep(parsedScript, stageState, selection, wasWaiting);
-  }, [bufferingStep, loadingScript, parsedScript, runNextStep, selection, stageState, uiHidden]);
+    runNextStep(parsedScript, current, selection, wasWaiting);
+  }, [parsedScript, runNextStep, selection, uiHidden]);
 
   const handleSelectChoice = useCallback(
     (opt: ParsedChoiceOption) => {
-      if (!parsedScript || !selection) return;
+      if (!parsedScript || !selection || loadingRef.current || bufferingRef.current) return;
+      const current = stageStateRef.current;
+      if (!current.choices || current.choices.length === 0) return;
       const chosenText = dialogueNodesToPlainText(opt.optionNodes, execCtx);
 
       // Record choice snapshot so rolling back returns to the choice screen!
       const choiceEntry: HistoryEntry = {
         id: historyIdRef.current++,
-        stepIndex: stageState.stepIndex,
-        pc: stageState.pc,
+        stepIndex: current.stepIndex,
+        pc: current.pc,
         kind: 'choice',
         chosenText,
-        snapshot: cloneStageState(stageState),
+        snapshot: cloneStageState(current),
       };
       setHistory((prev) => [...prev, choiceEntry]);
 
-      const nextState = cloneStageState(stageState);
-      nextState.choiceSelections[stageState.pc] = opt.targetPc;
+      const nextState = cloneStageState(current);
+      nextState.choiceSelections[current.pc] = opt.targetPc;
       nextState.lastStepStartPc = opt.targetPc;
       nextState.pc = opt.targetPc;
       nextState.choices = null;
       nextState.dialogue = null;
+      // Synchronously mark choice consumed before async buffering/commit to prevent double-submit
+      stageStateRef.current = nextState;
       runNextStep(parsedScript, nextState, selection, false);
     },
-    [execCtx, parsedScript, runNextStep, selection, stageState]
+    [execCtx, parsedScript, runNextStep, selection]
   );
 
   const handleRollback = useCallback(
     (entry: HistoryEntry) => {
       if (!selection || !parsedScript) return;
+      const loadSeq = ++loadSeqRef.current;
+      setLoadingState(false);
       clearTimers();
       const gateId = stepGateIdRef.current;
       const restored = cloneStageState(entry.snapshot);
@@ -510,7 +620,7 @@ export function App() {
       const targetBgmUrl = restored.bgm?.assetUrl;
 
       const commitRollback = () => {
-        if (gateId !== stepGateIdRef.current) return;
+        if (gateId !== stepGateIdRef.current || loadSeq !== loadSeqRef.current) return;
         stageStateRef.current = restored;
         setSnapNonce((n) => n + 1);
         setDialogueSnapKey(
@@ -519,14 +629,14 @@ export function App() {
             : ''
         );
         setStageState(restored);
-        setHistory((prev) => {
-          const idx = prev.findIndex((h) => h.id === entry.id);
-          return idx === -1 ? prev : prev.slice(0, idx + 1);
-        });
+        setHistory((prev) => sliceHistoryForRollback(prev, entry));
         audioManager.stopVoice();
         audioManager.stopSe();
         audioManager.syncBgm(restored.bgm);
-        resourceCache.enqueuePreload(collectLookaheadAssets(parsedScript, restored.pc, 35, restored));
+        audioManager.syncLoopSe(restored.activeLoopSe);
+        resourceCache.enqueuePreload(
+          collectLookaheadAssets(parsedScript, restored.pc, 35, restored, execCtx.masterGender)
+        );
         audioManager.prefetchBgmStream(findLookaheadBgmUrl(parsedScript, restored.pc, 35));
         persistProgress(selection, restored);
       };
@@ -540,21 +650,23 @@ export function App() {
         return;
       }
 
-      setBufferingStep(true);
+      setBufferingState(true);
       Promise.all([
         resourceCache.preloadAndWait(stepAssets),
         audioManager.prepareBgmStream(targetBgmUrl),
       ]).finally(() => {
-        if (gateId !== stepGateIdRef.current) return;
-        setBufferingStep(false);
+        if (gateId !== stepGateIdRef.current || loadSeq !== loadSeqRef.current) return;
+        setBufferingState(false);
         commitRollback();
       });
     },
-    [clearTimers, parsedScript, persistProgress, selection]
+    [clearTimers, execCtx.masterGender, parsedScript, persistProgress, selection, setBufferingState, setLoadingState]
   );
 
   const handleReplayScript = useCallback(() => {
     if (!parsedScript || !selection) return;
+    loadSeqRef.current++;
+    setLoadingState(false);
     clearTimers();
     audioManager.stopAll();
     const initial = createInitialStageState();
@@ -562,25 +674,33 @@ export function App() {
     historyIdRef.current = 1;
     setStageState(initial);
     setHistory([]);
-    setSnapNonce((n) => n + 1);
-    setScriptSessionNonce((n) => n + 1);
+    setDialogueSnapKey('');
+    // Incrementing scriptSessionNonce already triggers timeline.reset(); omit setSnapNonce so Step 1 animates smoothly
+    scriptSessionNonceRef.current++;
+    setScriptSessionNonce(scriptSessionNonceRef.current);
     runNextStep(parsedScript, initial, selection, false);
-  }, [clearTimers, parsedScript, runNextStep, selection]);
+  }, [clearTimers, parsedScript, runNextStep, selection, setLoadingState]);
 
   const handleSkipMovie = useCallback(() => {
-    if (!parsedScript || !selection) return;
-    const next = cloneStageState(stageState);
+    if (!parsedScript || !selection || loadingRef.current || bufferingRef.current) return;
+    const current = stageStateRef.current;
+    if (!current.movie) return;
+    const next = cloneStageState(current);
     next.movie = null;
+    // Synchronously mark movie consumed so <video onEnded> racing Skip button cannot double-advance
+    stageStateRef.current = next;
     runNextStep(parsedScript, next, selection, false);
-  }, [parsedScript, runNextStep, selection, stageState]);
+  }, [parsedScript, runNextStep, selection]);
 
   const handleSeekToPc = useCallback(
     async (targetPc: number) => {
       if (!parsedScript || !selection) return;
+      const loadSeq = ++loadSeqRef.current;
       clearTimers();
+      const gateId = stepGateIdRef.current;
       audioManager.stopVoice();
       audioManager.stopSe();
-      setLoadingScript(true);
+      setLoadingState(true);
       try {
         const { state: restored, history: restoredHistory } = fastForwardToPc(
           parsedScript,
@@ -592,6 +712,7 @@ export function App() {
           resourceCache.preloadAndWait(collectActiveStateAssets(parsedScript, restored)),
           audioManager.prepareBgmStream(restored.bgm?.assetUrl),
         ]);
+        if (loadSeq !== loadSeqRef.current || gateId !== stepGateIdRef.current) return;
         historyIdRef.current = restoredHistory.length + 1;
         stageStateRef.current = restored;
         setSnapNonce((n) => n + 1);
@@ -603,14 +724,19 @@ export function App() {
         setStageState(restored);
         setHistory(restoredHistory);
         audioManager.syncBgm(restored.bgm);
-        resourceCache.enqueuePreload(collectLookaheadAssets(parsedScript, restored.pc, 35, restored));
+        audioManager.syncLoopSe(restored.activeLoopSe);
+        resourceCache.enqueuePreload(
+          collectLookaheadAssets(parsedScript, restored.pc, 35, restored, execCtx.masterGender)
+        );
         audioManager.prefetchBgmStream(findLookaheadBgmUrl(parsedScript, restored.pc, 35));
         persistProgress(selection, restored);
       } finally {
-        setLoadingScript(false);
+        if (loadSeq === loadSeqRef.current) {
+          setLoadingState(false);
+        }
       }
     },
-    [clearTimers, execCtx, parsedScript, persistProgress, selection]
+    [clearTimers, execCtx, parsedScript, persistProgress, selection, setLoadingState]
   );
 
   // Auto-load script from URL query params (?region=NA&script=0300130110&step=21&debug=1)
@@ -689,29 +815,43 @@ export function App() {
     [loadScript, playlistIndex, selection]
   );
 
-  // Auto-play timer
+  // Auto-play timer (pauses behind Settings / hidden UI and awaits active voice playback)
   useEffect(() => {
-    if (
-      !settings.autoPlay ||
-      !parsedScript ||
-      !selection ||
-      loadingScript ||
-      bufferingStep ||
-      showSelector ||
-      showHistory ||
-      stageState.ended ||
-      stageState.choices ||
-      stageState.movie ||
-      isDialogueTyping ||
-      waitTimerRef.current !== null ||
-      waitingAudioRef.current
-    ) {
+    const canRun = canAutoPlayAdvance({
+      autoPlay: settings.autoPlay,
+      hasScript: Boolean(parsedScript),
+      hasSelection: Boolean(selection),
+      loadingScript,
+      bufferingStep,
+      showSelector,
+      showHistory,
+      showSettings,
+      uiHidden,
+      ended: stageState.ended,
+      hasChoices: Boolean(stageState.choices && stageState.choices.length > 0),
+      hasMovie: Boolean(stageState.movie),
+      isDialogueTyping,
+      waitingTimer: waitTimerRef.current !== null,
+      waitingAudio: waitingAudioRef.current,
+    });
+    if (!canRun) {
       return;
     }
-    autoTimerRef.current = window.setTimeout(() => {
-      handleAdvance();
-    }, settings.autoDelayMs);
+    let cancelled = false;
+    const scheduleAdvance = () => {
+      if (cancelled) return;
+      autoTimerRef.current = window.setTimeout(() => {
+        autoTimerRef.current = null;
+        if (!cancelled) {
+          handleAdvance();
+        }
+      }, settings.autoDelayMs);
+    };
+
+    audioManager.waitForVoiceEnd().then(scheduleAdvance);
+
     return () => {
+      cancelled = true;
       if (autoTimerRef.current !== null) {
         window.clearTimeout(autoTimerRef.current);
         autoTimerRef.current = null;
@@ -728,7 +868,9 @@ export function App() {
     settings.autoPlay,
     showHistory,
     showSelector,
+    showSettings,
     stageState,
+    uiHidden,
   ]);
 
   // Keyboard shortcuts
@@ -775,6 +917,7 @@ export function App() {
   const handleChangeRegion = (newRegion: Region) => {
     setSettings((prev) => ({ ...prev, region: newRegion }));
     if (selection) {
+      const current = stageStateRef.current;
       // Reload current script in the new region
       loadScript({
         region: newRegion,
@@ -783,22 +926,21 @@ export function App() {
         warName: selection.warName,
         questId: selection.questId,
         questName: selection.questName,
-        resumeStep: stageState.stepIndex,
-        resumeFlags: stageState.flags,
-        resumeChoices: stageState.choiceSelections,
+        resumeStep: current.stepIndex,
+        resumeFlags: current.flags,
+        resumeChoices: current.choiceSelections,
       });
     }
   };
 
   const shellStyle = useMemo(() => {
     const uiScale = Math.min(2.4, Math.max(0.7, stageScale));
-    const barScale = Math.min(1.45, Math.max(0.85, stageScale * 0.85));
     return {
       '--stage-scale': String(stageScale),
       '--ui-scale': String(uiScale),
       '--bar-scale': String(barScale),
     } as CSSProperties;
-  }, [stageScale]);
+  }, [stageScale, barScale]);
 
   return (
     <div
@@ -814,7 +956,7 @@ export function App() {
             </button>
             <select
               aria-label={t.region}
-              value={settings.region}
+              value={activeRegion}
               onChange={(e) => handleChangeRegion(e.target.value as Region)}
             >
               {REGIONS.map((r) => (
@@ -895,7 +1037,8 @@ export function App() {
           )}
 
           <Stage
-            region={settings.region}
+            ref={stageRef}
+            region={activeRegion}
             scriptKey={
               parsedScript
                 ? `${parsedScript.region}:${parsedScript.scriptId}:${scriptSessionNonce}`
@@ -1066,8 +1209,7 @@ export function App() {
       {/* Chapter Selector Modal */}
       {showSelector && (
         <ChapterSelector
-          region={settings.region}
-          onChangeRegion={(r) => setSettings((prev) => ({ ...prev, region: r }))}
+          region={activeRegion}
           onSelectScript={loadScript}
           lastProgress={lastProgress}
           onClose={() => setShowSelector(false)}

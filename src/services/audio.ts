@@ -1,19 +1,30 @@
 import type { AudioSideEffect } from '../engine/runtime';
 import { resourceCache } from './cache';
 
+const BGM_PREPARE_TIMEOUT_MS = 2500;
+
+export interface LoopSeSpec {
+  url?: string;
+  assetUrl?: string;
+  volume?: number;
+}
+
 class AudioManager {
   private bgmAudio: HTMLAudioElement | null = null;
   private currentBgmUrl: string | null = null;
   private bgmPlaying = false;
   private standbyBgmAudio: HTMLAudioElement | null = null;
   private standbyBgmUrl: string | null = null;
+  private bgmPrepareWaiters = new Map<HTMLAudioElement, Set<() => void>>();
   private voiceAudio: HTMLAudioElement | null = null;
   private voiceToken = 0;
   private voiceActive = false;
   private voiceEndWaiters = new Set<() => void>();
   private activeSe = new Map<string, Set<HTMLAudioElement>>();
+  private activeLoopSeUrls = new Map<string, string>();
   private seScales = new Map<string, number>();
   private seGeneration = 0;
+  private seKeyGeneration = new Map<string, number>();
   private pendingSeCounts = new Map<string, number>();
   private seEndWaiters = new Set<{ key?: string; resolve: () => void }>();
   private muted = false;
@@ -105,14 +116,27 @@ class AudioManager {
     }
   }
 
+  private flushBgmPrepareWaiters(audio: HTMLAudioElement) {
+    const waiters = this.bgmPrepareWaiters.get(audio);
+    if (!waiters) return;
+    this.bgmPrepareWaiters.delete(audio);
+    for (const done of Array.from(waiters)) {
+      done();
+    }
+  }
+
   private clearStandbyBgm() {
     if (this.standbyBgmAudio) {
-      this.standbyBgmAudio.pause();
-      this.standbyBgmAudio.removeAttribute('src');
-      this.standbyBgmAudio.load();
+      const old = this.standbyBgmAudio;
       this.standbyBgmAudio = null;
+      this.standbyBgmUrl = null;
+      this.flushBgmPrepareWaiters(old);
+      old.pause();
+      old.removeAttribute('src');
+      old.load();
+    } else {
+      this.standbyBgmUrl = null;
     }
-    this.standbyBgmUrl = null;
   }
 
   /**
@@ -174,23 +198,79 @@ class AudioManager {
   }
 
   /**
-   * Pre-buffers the streaming BGM element until `canplay` (`readyState >= 3`).
+   * Pre-buffers the streaming BGM element in standby without stopping the currently
+   * playing BGM. Races `canplay` against `error`, `abort`, `stalled`, iOS `suspend`
+   * (at `readyState === 0`), preemption, and a bounded timeout so loading never deadlocks.
    */
-  prepareBgmStream(url: string | null | undefined): Promise<void> {
+  prepareBgmStream(
+    url: string | null | undefined,
+    timeoutMs = BGM_PREPARE_TIMEOUT_MS
+  ): Promise<void> {
     if (!url || typeof Audio === 'undefined') return Promise.resolve();
-    const audio = this.getOrCreateBgm(url);
-    if (audio.readyState >= 3 || audio.error !== null) return Promise.resolve();
 
+    let audio: HTMLAudioElement | null = null;
+    if (this.currentBgmUrl === url && this.bgmAudio) {
+      audio = this.bgmAudio;
+    } else {
+      if (this.standbyBgmUrl !== url || !this.standbyBgmAudio) {
+        this.prefetchBgmStream(url);
+      }
+      audio = this.standbyBgmAudio;
+    }
+
+    if (!audio || audio.readyState >= 3 || audio.error !== null) {
+      return Promise.resolve();
+    }
+
+    const target = audio;
     return new Promise<void>((resolve) => {
+      let settled = false;
+      let timerId: ReturnType<typeof setTimeout> | null = null;
+
+      const onSuspend = () => {
+        // On iOS Safari / mobile WebKit, preload='auto' is ignored until .play() in a user gesture,
+        // firing `suspend` immediately at HAVE_NOTHING (readyState === 0).
+        if (target.readyState === 0) {
+          done();
+        }
+      };
+
       const done = () => {
-        audio.removeEventListener('canplay', done);
-        audio.removeEventListener('error', done);
-        audio.removeEventListener('abort', done);
+        if (settled) return;
+        settled = true;
+        if (timerId !== null) {
+          clearTimeout(timerId);
+          timerId = null;
+        }
+        target.removeEventListener('canplay', done);
+        target.removeEventListener('error', done);
+        target.removeEventListener('abort', done);
+        target.removeEventListener('stalled', done);
+        target.removeEventListener('suspend', onSuspend);
+        const set = this.bgmPrepareWaiters.get(target);
+        if (set) {
+          set.delete(done);
+          if (set.size === 0) this.bgmPrepareWaiters.delete(target);
+        }
         resolve();
       };
-      audio.addEventListener('canplay', done, { once: true });
-      audio.addEventListener('error', done, { once: true });
-      audio.addEventListener('abort', done, { once: true });
+
+      let set = this.bgmPrepareWaiters.get(target);
+      if (!set) {
+        set = new Set();
+        this.bgmPrepareWaiters.set(target, set);
+      }
+      set.add(done);
+
+      target.addEventListener('canplay', done, { once: true });
+      target.addEventListener('error', done, { once: true });
+      target.addEventListener('abort', done, { once: true });
+      target.addEventListener('stalled', done, { once: true });
+      target.addEventListener('suspend', onSuspend);
+
+      if (timeoutMs > 0) {
+        timerId = setTimeout(done, timeoutMs);
+      }
     });
   }
 
@@ -210,12 +290,16 @@ class AudioManager {
   stopBgm() {
     this.bgmPlaying = false;
     if (this.bgmAudio) {
-      this.bgmAudio.pause();
-      this.bgmAudio.removeAttribute('src');
-      this.bgmAudio.load();
+      const old = this.bgmAudio;
       this.bgmAudio = null;
+      this.currentBgmUrl = null;
+      this.flushBgmPrepareWaiters(old);
+      old.pause();
+      old.removeAttribute('src');
+      old.load();
+    } else {
+      this.currentBgmUrl = null;
     }
-    this.currentBgmUrl = null;
   }
 
   private resolveVoiceWaiters() {
@@ -263,12 +347,18 @@ class AudioManager {
     else this.pendingSeCounts.set(key, next);
   }
 
-  private startSeElement(key: string, src: string, loop: boolean, gen: number, trackedPending: boolean) {
-    if (trackedPending) this.decPendingSe(key);
-    if (gen !== this.seGeneration) {
-      this.checkSeWaiters();
+  private startSeElement(
+    key: string,
+    src: string,
+    loop: boolean,
+    gen: number,
+    keyGen: number,
+    trackedPending: boolean
+  ) {
+    if (gen !== this.seGeneration || keyGen !== (this.seKeyGeneration.get(key) ?? 0)) {
       return;
     }
+    if (trackedPending) this.decPendingSe(key);
     const audio = new Audio(src);
     audio.loop = loop;
     audio.muted = this.muted;
@@ -284,7 +374,10 @@ class AudioManager {
       const current = this.activeSe.get(key);
       if (current) {
         current.delete(audio);
-        if (current.size === 0) this.activeSe.delete(key);
+        if (current.size === 0) {
+          this.activeSe.delete(key);
+          if (loop) this.activeLoopSeUrls.delete(key);
+        }
       }
       this.checkSeWaiters();
     };
@@ -296,9 +389,13 @@ class AudioManager {
 
   playSe(key: string, url: string, loop = false) {
     const gen = this.seGeneration;
+    const keyGen = this.seKeyGeneration.get(key) ?? 0;
+    if (loop) {
+      this.activeLoopSeUrls.set(key, url);
+    }
     const syncUrl = resourceCache.getAssetUrl(url);
     if (syncUrl !== url) {
-      this.startSeElement(key, syncUrl, loop, gen, false);
+      this.startSeElement(key, syncUrl, loop, gen, keyGen, false);
       return;
     }
     if (!loop) {
@@ -306,8 +403,52 @@ class AudioManager {
     }
     resourceCache
       .resolveAssetUrl(url)
-      .then((blobUrl) => this.startSeElement(key, blobUrl, loop, gen, !loop))
-      .catch(() => this.startSeElement(key, url, loop, gen, !loop));
+      .then((blobUrl) => this.startSeElement(key, blobUrl, loop, gen, keyGen, !loop))
+      .catch(() => this.startSeElement(key, url, loop, gen, keyGen, !loop));
+  }
+
+  /**
+   * Reconciles active looping ambient SEs against a target snapshot (used after rollback,
+   * seek, or resume so looping SEs aren't permanently silenced or left dangling).
+   */
+  syncLoopSe(active?: Record<string, LoopSeSpec> | null) {
+    const desired = active ?? {};
+
+    // Stop any active or in-flight looping SE that is no longer desired or changed URL
+    const existingLoopKeys = new Set<string>(this.activeLoopSeUrls.keys());
+    for (const [key, set] of this.activeSe.entries()) {
+      for (const se of set) {
+        if (se.loop) {
+          existingLoopKeys.add(key);
+          break;
+        }
+      }
+    }
+
+    for (const key of existingLoopKeys) {
+      const spec = desired[key];
+      const targetUrl = spec?.url ?? spec?.assetUrl;
+      if (!targetUrl || this.activeLoopSeUrls.get(key) !== targetUrl) {
+        this.stopSe(key);
+      }
+    }
+
+    // Start missing looping SEs and sync volumes for kept ones
+    for (const [key, spec] of Object.entries(desired)) {
+      const targetUrl = spec?.url ?? spec?.assetUrl;
+      if (!targetUrl) continue;
+      const vol = spec.volume ?? 1;
+      this.seScales.set(key, vol);
+      const set = this.activeSe.get(key);
+      if (this.activeLoopSeUrls.get(key) === targetUrl && set && set.size > 0) {
+        for (const se of set) {
+          se.muted = this.muted;
+          se.volume = Math.max(0, Math.min(1, this.seVolume * vol));
+        }
+      } else {
+        this.playSe(key, targetUrl, true);
+      }
+    }
   }
 
   waitForSeEnd(key?: string): Promise<void> {
@@ -322,6 +463,8 @@ class AudioManager {
   stopSe(key?: string) {
     if (!key) {
       this.seGeneration++;
+      this.seKeyGeneration.clear();
+      this.activeLoopSeUrls.clear();
       this.pendingSeCounts.clear();
       for (const set of this.activeSe.values()) {
         for (const se of set) {
@@ -334,6 +477,8 @@ class AudioManager {
       this.checkSeWaiters();
       return;
     }
+    this.seKeyGeneration.set(key, (this.seKeyGeneration.get(key) ?? 0) + 1);
+    this.activeLoopSeUrls.delete(key);
     this.seScales.delete(key);
     this.pendingSeCounts.delete(key);
     const set = this.activeSe.get(key);

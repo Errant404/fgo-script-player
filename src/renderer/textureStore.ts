@@ -9,6 +9,7 @@ import { resourceCache, type ImageDimensions } from '../services/cache';
 import { CHARA_FIGURE_DEFAULT_SIZE } from '../engine/constants';
 
 const MAX_CACHED_TEXTURES = 140;
+const SVT_SCRIPT_RETRY_COOLDOWN_MS = 30_000;
 
 /**
  * Manages PixiJS v8 GPU Textures backed strictly by `resourceCache.resolveAssetUrl()`
@@ -21,10 +22,34 @@ export class PixiTextureStore {
   private baseDims = new Map<string, ImageDimensions>();
   private loadingBaseDims = new Set<string>();
   private loadingSvtScripts = new Set<string>();
+  private svtScriptFailedAt = new Map<string, number>();
   private frameCache = new Map<string, Texture>();
+  private destroyed = false;
+  private unsubscribeInvalidation: (() => void) | null = null;
+
+  constructor() {
+    const cacheWithSub = resourceCache as unknown as {
+      subscribeInvalidation?: (cb: (revokedUrl?: string) => void) => () => void;
+    };
+    if (typeof cacheWithSub.subscribeInvalidation === 'function') {
+      this.unsubscribeInvalidation = cacheWithSub.subscribeInvalidation((revokedUrl) => {
+        if (this.destroyed) return;
+        if (!revokedUrl) {
+          this.clearFailed();
+        } else {
+          this.failed.delete(revokedUrl);
+        }
+      });
+    }
+  }
+
+  clearFailed(): void {
+    this.failed.clear();
+    this.svtScriptFailedAt.clear();
+  }
 
   getTexture(url: string | null | undefined): Texture | null {
-    if (!url) return null;
+    if (this.destroyed || !url) return null;
     const tex = this.textures.get(url);
     if (tex) {
       // Touch LRU
@@ -49,6 +74,7 @@ export class PixiTextureStore {
   }
 
   ensureTexture(url: string): Promise<Texture | null> {
+    if (this.destroyed) return Promise.resolve(null);
     const existing = this.textures.get(url);
     if (existing) return Promise.resolve(existing);
     if (this.failed.has(url)) return Promise.resolve(null);
@@ -58,26 +84,43 @@ export class PixiTextureStore {
     const promise = (async (): Promise<Texture | null> => {
       try {
         const tex = await this.loadUrlIntoTexture(url);
-        if (tex) {
-          this.putTexture(url, tex);
-          return tex;
+        if (this.destroyed) {
+          tex.destroy(true);
+          return null;
         }
+        const raced = this.textures.get(url);
+        if (raced) {
+          tex.destroy(true);
+          return raced;
+        }
+        this.putTexture(url, tex);
+        return tex;
       } catch {
+        if (this.destroyed) return null;
         // Fallback for fullscreen background `_1344_626.png` -> `.png`
         if (url.includes('_1344_626.png')) {
           const fallbackUrl = url.replace('_1344_626.png', '.png');
           try {
             const fallbackTex = await this.loadUrlIntoTexture(fallbackUrl);
-            if (fallbackTex) {
-              this.putTexture(url, fallbackTex);
-              return fallbackTex;
+            if (this.destroyed) {
+              fallbackTex.destroy(true);
+              return null;
             }
+            const raced = this.textures.get(url);
+            if (raced) {
+              fallbackTex.destroy(true);
+              return raced;
+            }
+            this.putTexture(url, fallbackTex);
+            return fallbackTex;
           } catch {
             // Fall through to mark failed
           }
         }
       }
-      this.failed.add(url);
+      if (!this.destroyed) {
+        this.failed.add(url);
+      }
       return null;
     })().finally(() => {
       this.loading.delete(url);
@@ -89,6 +132,9 @@ export class PixiTextureStore {
 
   private async loadUrlIntoTexture(url: string): Promise<Texture> {
     const blobUrl = await resourceCache.resolveAssetUrl(url);
+    if (this.destroyed) {
+      throw new Error('TextureStore destroyed');
+    }
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
       const el = new Image();
       el.crossOrigin = 'anonymous';
@@ -96,12 +142,33 @@ export class PixiTextureStore {
       el.onerror = () => reject(new Error(`Failed to decode image ${url}`));
       el.src = blobUrl;
     });
+    if (this.destroyed) {
+      throw new Error('TextureStore destroyed');
+    }
     const source = new ImageSource({ resource: img, addressMode: 'clamp-to-edge' });
     return new Texture({ source });
   }
 
+  private evictFrameCacheFor(url: string, parentTex?: Texture): void {
+    for (const [fKey, fTex] of this.frameCache.entries()) {
+      if (fKey.startsWith(`${url}|`)) {
+        fTex.destroy(fTex.source !== parentTex?.source);
+        this.frameCache.delete(fKey);
+      }
+    }
+  }
+
   private putTexture(url: string, texture: Texture): void {
-    if (this.textures.has(url)) {
+    if (this.destroyed) {
+      texture.destroy(true);
+      return;
+    }
+    const existing = this.textures.get(url);
+    if (existing) {
+      if (existing !== texture) {
+        this.evictFrameCacheFor(url, existing);
+        existing.destroy(true);
+      }
       this.textures.delete(url);
     }
     this.textures.set(url, texture);
@@ -111,12 +178,7 @@ export class PixiTextureStore {
       const oldTex = this.textures.get(oldestUrl);
       this.textures.delete(oldestUrl);
       // Clean derived sub-frame textures referencing this URL (destroy source only for isolated canvases)
-      for (const [fKey, fTex] of this.frameCache.entries()) {
-        if (fKey.startsWith(`${oldestUrl}|`)) {
-          fTex.destroy(fTex.source !== oldTex?.source);
-          this.frameCache.delete(fKey);
-        }
-      }
+      this.evictFrameCacheFor(oldestUrl, oldTex);
       oldTex?.destroy(true);
     }
   }
@@ -185,19 +247,43 @@ export class PixiTextureStore {
   }
 
   getSvtScript(region: Region, charaGraphId: number): SvtScript | undefined {
-    const cached = getCachedSvtScript(region, charaGraphId);
+    if (this.destroyed) return undefined;
+    const cached = getCachedSvtScript(region, charaGraphId) as SvtScript | null | undefined;
+    if (cached === null) return undefined;
     if (cached) return cached;
     const key = `${region}:${charaGraphId}`;
+    const failedAt = this.svtScriptFailedAt.get(key);
+    if (failedAt !== undefined && Date.now() - failedAt < SVT_SCRIPT_RETRY_COOLDOWN_MS) {
+      return undefined;
+    }
     if (!this.loadingSvtScripts.has(key)) {
       this.loadingSvtScripts.add(key);
-      fetchSvtScripts(region, [charaGraphId]).finally(() => {
-        this.loadingSvtScripts.delete(key);
-      });
+      fetchSvtScripts(region, [charaGraphId])
+        .then((res) => {
+          if (this.destroyed) return;
+          const afterCached = getCachedSvtScript(region, charaGraphId) as SvtScript | null | undefined;
+          if (!res.has(charaGraphId) && afterCached === undefined) {
+            this.svtScriptFailedAt.set(key, Date.now());
+          } else {
+            this.svtScriptFailedAt.delete(key);
+          }
+        })
+        .catch(() => {
+          if (!this.destroyed) {
+            this.svtScriptFailedAt.set(key, Date.now());
+          }
+        })
+        .finally(() => {
+          this.loadingSvtScripts.delete(key);
+        });
     }
     return undefined;
   }
 
   getCharaBaseDims(region: Region, charaGraphId: number): ImageDimensions {
+    if (this.destroyed) {
+      return { width: CHARA_FIGURE_DEFAULT_SIZE, height: CHARA_FIGURE_DEFAULT_SIZE };
+    }
     const key = `${region}:${charaGraphId}`;
     const existing = this.baseDims.get(key);
     if (existing) return existing;
@@ -212,7 +298,12 @@ export class PixiTextureStore {
       resourceCache
         .getImageDimensions(baseUrl)
         .then((dims) => {
-          this.baseDims.set(key, dims);
+          if (!this.destroyed) {
+            this.baseDims.set(key, dims);
+          }
+        })
+        .catch(() => {
+          // Keep default dimensions on transient error
         })
         .finally(() => {
           this.loadingBaseDims.delete(key);
@@ -222,6 +313,11 @@ export class PixiTextureStore {
   }
 
   destroy(): void {
+    if (this.destroyed) return;
+    this.destroyed = true;
+    this.unsubscribeInvalidation?.();
+    this.unsubscribeInvalidation = null;
+
     const parentSources = new Set<unknown>();
     for (const tex of this.textures.values()) {
       parentSources.add(tex.source);
@@ -236,5 +332,9 @@ export class PixiTextureStore {
     this.textures.clear();
     this.loading.clear();
     this.failed.clear();
+    this.baseDims.clear();
+    this.loadingBaseDims.clear();
+    this.loadingSvtScripts.clear();
+    this.svtScriptFailedAt.clear();
   }
 }

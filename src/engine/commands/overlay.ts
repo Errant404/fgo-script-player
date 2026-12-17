@@ -1,5 +1,6 @@
 import type { ScriptCommand, StageState } from '../types';
 import {
+  allocEffectNonce,
   normalizeColor,
   parseColorWithAlpha,
   parseNum,
@@ -31,10 +32,9 @@ export const overlayCommandGroups: CommandGroup[] = [
   {
     names: ['maskout'],
     parse: (_cmd, params, _raw, lineNumber) => ({
-      type: 'WIPE',
+      type: 'MASK',
       lineNumber,
       direction: 'out',
-      style: 'circleIn',
       color: normalizeColor(params[1]),
       durationSec: parseNum(params[2]),
     }),
@@ -42,10 +42,9 @@ export const overlayCommandGroups: CommandGroup[] = [
   {
     names: ['maskin'],
     parse: (_cmd, params, _raw, lineNumber) => ({
-      type: 'WIPE',
+      type: 'MASK',
       lineNumber,
       direction: 'in',
-      style: 'circleIn',
       color: normalizeColor(params[1]),
       durationSec: parseNum(params[2]),
     }),
@@ -53,11 +52,12 @@ export const overlayCommandGroups: CommandGroup[] = [
   {
     names: ['fadeMove'],
     parse: (_cmd, params, _raw, lineNumber) => ({
-      type: 'OVERLAY',
+      type: 'FADE',
       lineNumber,
+      direction: 'out',
       color: normalizeColor(params[1]),
-      alpha: parseNum(params[3]),
       durationSec: parseNum(params[2]),
+      alpha: Math.max(0, Math.min(1, parseNum(params[3]))),
     }),
   },
   {
@@ -289,10 +289,16 @@ export const overlayCommandGroups: CommandGroup[] = [
 export function executeOverlayCommand(cmd: ScriptCommand, state: StageState): boolean {
   switch (cmd.type) {
     case 'FADE':
-      // fadeOverlay and wipeOverlay are independent curtains in FGO Unity:
-      // scripts routinely do fadeout -> wipeout -> scene -> fadein -> wipein,
-      // expecting the closed wipeout curtain to keep the stage hidden while fadein opens.
+      // fadeOverlay, maskOverlay, and wipeOverlay are three independent curtains in FGO Unity:
+      // scripts routinely combine wipeout -> maskout -> wipeOff -> fadeMove -> wipeFilter -> maskin.
       state.fadeOverlay = {
+        color: cmd.color,
+        alpha: cmd.alpha ?? (cmd.direction === 'out' ? 1 : 0),
+        durationSec: cmd.durationSec,
+      };
+      return true;
+    case 'MASK':
+      state.maskOverlay = {
         color: cmd.color,
         alpha: cmd.direction === 'out' ? 1 : 0,
         durationSec: cmd.durationSec,
@@ -309,7 +315,7 @@ export function executeOverlayCommand(cmd: ScriptCommand, state: StageState): bo
           durationSec: cmd.durationSec,
           staticProgress: cmd.staticProgress,
           feather: cmd.feather,
-          nonce: (state.wipeOverlay?.nonce ?? 0) + 1,
+          nonce: allocEffectNonce(state),
         };
       }
       return true;
@@ -325,7 +331,7 @@ export function executeOverlayCommand(cmd: ScriptCommand, state: StageState): bo
                 alpha: 0,
                 inSec: 0,
                 outSec: cmd.outSec,
-                nonce: state.flash.nonce + 1,
+                nonce: allocEffectNonce(state),
               }
             : null;
       } else {
@@ -337,7 +343,7 @@ export function executeOverlayCommand(cmd: ScriptCommand, state: StageState): bo
           alpha2: cmd.alpha2 ?? 0,
           inSec: cmd.inSec,
           outSec: cmd.outSec,
-          nonce: (state.flash?.nonce ?? 0) + 1,
+          nonce: allocEffectNonce(state),
         };
       }
       return true;
@@ -357,7 +363,7 @@ export function executeOverlayCommand(cmd: ScriptCommand, state: StageState): bo
               powerX: cmd.powerX,
               powerY: cmd.powerY,
               durationSec: cmd.durationSec,
-              nonce: (state.messageShake?.nonce ?? 0) + 1,
+              nonce: allocEffectNonce(state),
             };
       } else {
         state.stageShake = cmd.stop
@@ -367,7 +373,7 @@ export function executeOverlayCommand(cmd: ScriptCommand, state: StageState): bo
               powerX: cmd.powerX,
               powerY: cmd.powerY,
               durationSec: cmd.durationSec,
-              nonce: (state.stageShake?.nonce ?? 0) + 1,
+              nonce: allocEffectNonce(state),
             };
       }
       return true;

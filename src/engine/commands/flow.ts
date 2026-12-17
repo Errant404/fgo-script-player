@@ -67,27 +67,37 @@ function computeChannelWaitSec(state: StageState, channel: string, targetCode?: 
   switch (channel) {
     case 'fade':
       return state.fadeOverlay.durationSec;
-    case 'wipe':
     case 'mask':
-      return state.wipeOverlay?.durationSec ?? state.fadeOverlay.durationSec;
+      return state.maskOverlay.durationSec;
+    case 'wipe':
+      return state.wipeOverlay?.durationSec ?? 0;
     case 'camera':
+      return Math.max(state.camera.durationSec, state.camera.rollDurationSec);
     case 'cameraMove':
     case 'cameraHome':
-    case 'cameraRoll':
       return state.camera.durationSec;
+    case 'cameraRoll':
+      return state.camera.rollDurationSec;
     case 'blur':
       return state.blurTransitionSec;
     case 'subCamera':
+      return subs.reduce((max, s) => Math.max(max, s.cameraDurationSec, s.cameraRollDurationSec), 0);
     case 'subCameraMove':
     case 'subCameraHome':
+      return subs.reduce((max, s) => Math.max(max, s.cameraDurationSec), 0);
     case 'subCameraRoll':
     case 'subCameraRollMove':
-      return subs.reduce((max, s) => Math.max(max, s.cameraDurationSec), 0);
+      return subs.reduce((max, s) => Math.max(max, s.cameraRollDurationSec), 0);
     case 'subRender':
+      return subs.reduce(
+        (max, s) => Math.max(max, s.transitionSec, s.scaleTransitionSec, s.stretchTransitionSec),
+        0
+      );
     case 'subRenderMove':
+      return subs.reduce((max, s) => Math.max(max, s.transitionSec), 0);
     case 'subStretch':
     case 'subStretchout':
-      return subs.reduce((max, s) => Math.max(max, s.transitionSec), 0);
+      return subs.reduce((max, s) => Math.max(max, s.stretchTransitionSec), 0);
     case 'subRenderFade':
       return subs.reduce((max, s) => Math.max(max, s.opacityTransitionSec), 0);
     case 'subBlur':
@@ -111,7 +121,10 @@ function computeChannelWaitSec(state: StageState, channel: string, targetCode?: 
       return slots.reduce((max, s) => Math.max(max, s.scaleTransitionSec), 0);
     case 'charaRoll':
     case 'charaRollMove':
-      return slots.reduce((max, s) => Math.max(max, s.rotationTransitionSec), 0);
+      return slots.reduce(
+        (max, s) => Math.max(max, s.rotationTransitionSec, s.rotationXTransitionSec),
+        0
+      );
     case 'charaShake':
       return slots.reduce((max, s) => Math.max(max, s.shake?.durationSec ?? 0), 0);
     case 'charaCrossFade':
@@ -463,6 +476,7 @@ export function executeFlowCommand(
   handled: boolean;
   jumpPc?: number;
   waitMs?: number;
+  waitChannel?: { channel: string; targetCode?: string };
   waitVoice?: boolean;
   waitSe?: string;
   stop?: boolean;
@@ -494,7 +508,13 @@ export function executeFlowCommand(
         const channel = cmd.channel ?? 'fade';
         const sec = computeChannelWaitSec(state, channel, cmd.targetCode) || cmd.durationSec;
         const ms = Math.max(0, Math.round(sec * 1000));
-        if (ms > 0) return { handled: true, waitMs: ms };
+        if (ms > 0) {
+          return {
+            handled: true,
+            waitMs: ms,
+            waitChannel: { channel, targetCode: cmd.targetCode },
+          };
+        }
       }
       if (cmd.kind === 'time') {
         const ms = Math.max(0, Math.round(cmd.durationSec * 1000));

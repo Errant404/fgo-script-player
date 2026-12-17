@@ -122,16 +122,17 @@ export function DebugInspector({
     };
   }, [script]);
 
-  // Active executed lines for the current step (scans only startPc..endPc)
+  const executedPcs = state.executedPcs;
+
+  // Active executed lines for the current step (prefers exact executedPcs; falls back to startPc..endPc)
   const { activeLines, focusActiveLine } = useMemo(() => {
     const active = new Set<number>();
     let focusActive = -1;
     if (!script) return { activeLines: active, focusActiveLine: focusActive };
 
-    const startPc = Math.max(0, Math.min(state.lastStepStartPc, state.pc));
-    const endPc = Math.min(script.commands.length, state.pc);
-    for (let i = startPc; i < endPc; i++) {
-      const cmd = script.commands[i];
+    const markCommandPc = (pcIdx: number) => {
+      const cmd = script.commands[pcIdx];
+      if (!cmd) return;
       if (cmd.type === 'DIALOGUE') {
         const cmdEndLine = cmd.endLineNumber ?? cmd.lineNumber;
         for (let ln = cmd.lineNumber; ln <= cmdEndLine; ln++) {
@@ -147,6 +148,18 @@ export function DebugInspector({
         active.add(cmd.lineNumber);
         focusActive = cmd.lineNumber;
       }
+    };
+
+    if (executedPcs && executedPcs.length > 0) {
+      for (const pcIdx of executedPcs) {
+        markCommandPc(pcIdx);
+      }
+    } else {
+      const startPc = Math.max(0, Math.min(state.lastStepStartPc, state.pc));
+      const endPc = Math.min(script.commands.length, state.pc);
+      for (let i = startPc; i < endPc; i++) {
+        markCommandPc(i);
+      }
     }
 
     if (state.dialogue && active.size === 0) {
@@ -155,7 +168,7 @@ export function DebugInspector({
     }
 
     return { activeLines: active, focusActiveLine: focusActive };
-  }, [script, state.dialogue, state.lastStepStartPc, state.pc]);
+  }, [script, executedPcs, state.dialogue, state.lastStepStartPc, state.pc]);
 
   // Auto-scroll to the latest executed line inside the code list (instant on large jumps, smooth nearby)
   useEffect(() => {

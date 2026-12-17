@@ -7,6 +7,7 @@ import type {
   DialogueNode,
   DialogueTextAlign,
   DialogueTextSize,
+  InlineCommandTrigger,
   ParsedChoiceOption,
   ParsedScript,
   ParsedSpeaker,
@@ -78,21 +79,59 @@ function splitFirst(str: string, sep: string): [string, string] {
 
 const KNOWN_INLINE_IGNORES = new Set(['k', 'q', 'page', 'c', 'g', 't', 'l', 'clear']);
 
+function estimateDialogueNodesLength(nodes: DialogueNode[]): number {
+  let len = 0;
+  for (const n of nodes) {
+    switch (n.type) {
+      case 'text':
+        len += Array.from(n.text).length;
+        break;
+      case 'ruby':
+        len += Array.from(n.text).length;
+        break;
+      case 'line':
+        len += Math.max(1, n.length);
+        break;
+      case 'hiddenName':
+        len += Array.from(n.trueName || n.hiddenName).length;
+        break;
+      case 'playerName':
+      case 'image':
+        len += 1;
+        break;
+      case 'gender':
+        len += Math.max(
+          estimateDialogueNodesLength(n.male),
+          estimateDialogueNodesLength(n.female)
+        );
+        break;
+    }
+  }
+  return len;
+}
+
 function parseDialogueContent(
   raw: string,
   ctx: ParseContext,
   lineNumber: number,
-  inlineCommandsOut: ScriptCommand[]
+  inlineCommandsOut: ScriptCommand[],
+  inlineTriggersOut?: InlineCommandTrigger[]
 ): DialogueNode[] {
   const nodes: DialogueNode[] = [];
   const fmt: DialogueFormat = {};
+  let charOffset = 0;
 
-  const parseSub = (text: string, inheritedFmt: DialogueFormat): DialogueNode[] => {
+  const parseSub = (
+    text: string,
+    inheritedFmt: DialogueFormat,
+    advanceOffset = true
+  ): DialogueNode[] => {
     const subNodes: DialogueNode[] = [];
     const localFmt: DialogueFormat = { ...inheritedFmt };
     for (const token of splitTokens(text)) {
       if (!token.startsWith('[') || !token.endsWith(']')) {
         subNodes.push({ type: 'text', text: token, ...localFmt });
+        if (advanceOffset) charOffset += Array.from(token).length;
         continue;
       }
 
@@ -103,6 +142,7 @@ function parseDialogueContent(
         const body = inner.slice(1);
         const [base, ruby] = splitFirst(body, ':');
         subNodes.push({ type: 'ruby', text: base, ruby: ruby || '', ...localFmt });
+        if (advanceOffset) charOffset += Array.from(base).length;
         continue;
       }
 
@@ -122,12 +162,20 @@ function parseDialogueContent(
         if (colonIdx !== -1) {
           const maleStr = body.slice(0, colonIdx);
           const femaleStr = body.slice(colonIdx + 1);
+          const maleNodes = parseSub(maleStr, localFmt, false);
+          const femaleNodes = parseSub(femaleStr, localFmt, false);
           subNodes.push({
             type: 'gender',
-            male: parseSub(maleStr, localFmt),
-            female: parseSub(femaleStr, localFmt),
+            male: maleNodes,
+            female: femaleNodes,
             ...localFmt,
           });
+          if (advanceOffset) {
+            charOffset += Math.max(
+              estimateDialogueNodesLength(maleNodes),
+              estimateDialogueNodesLength(femaleNodes)
+            );
+          }
           continue;
         }
       }
@@ -142,8 +190,8 @@ function parseDialogueContent(
       }
 
       if (cmd === '-') {
+        // NGUI [-] only resets color; [f -] resets font size
         localFmt.colorHex = undefined;
-        localFmt.size = undefined;
         continue;
       }
 
@@ -184,12 +232,15 @@ function parseDialogueContent(
 
       if (cmd === '%1') {
         subNodes.push({ type: 'playerName', ...localFmt });
+        if (advanceOffset) charOffset += 1;
         continue;
       }
 
       if (cmd === 'line' || /^line\d/.test(cmd)) {
         const len = cmd === 'line' ? parseNum(params[1]) : parseNum(cmd.slice(4));
-        subNodes.push({ type: 'line', length: Math.max(1, Math.round(len)), ...localFmt });
+        const clamped = Math.max(1, Math.round(len));
+        subNodes.push({ type: 'line', length: clamped, ...localFmt });
+        if (advanceOffset) charOffset += clamped;
         continue;
       }
 
@@ -206,6 +257,7 @@ function parseDialogueContent(
           trueName,
           ...localFmt,
         });
+        if (advanceOffset) charOffset += Array.from(trueName || hiddenName).length;
         continue;
       }
 
@@ -219,6 +271,7 @@ function parseDialogueContent(
             ruby: ruby || undefined,
             ...localFmt,
           });
+          if (advanceOffset) charOffset += 1;
         }
         continue;
       }
@@ -244,7 +297,9 @@ function parseDialogueContent(
       }
 
       // Otherwise delegate inline bracket command to the unified command registry
-      inlineCommandsOut.push(parseRegisteredCommand(params, token, lineNumber, ctx));
+      const parsedInline = parseRegisteredCommand(params, token, lineNumber, ctx);
+      inlineCommandsOut.push(parsedInline);
+      inlineTriggersOut?.push({ charOffset, command: parsedInline });
     }
     return subNodes;
   };
@@ -343,16 +398,28 @@ export function parseScript(region: Region, scriptId: string, rawScript: string)
     if (!inDialogue && dialogueLines.length === 0 && !currentSpeaker) return;
     const joined = dialogueLines.join('');
     const inlineCommands: ScriptCommand[] = [];
-    const nodes = parseDialogueContent(joined, ctx, dialogueStartLine || fallbackLine, inlineCommands);
+    const inlineTriggers: InlineCommandTrigger[] = [];
+    const nodes = parseDialogueContent(
+      joined,
+      ctx,
+      dialogueStartLine || fallbackLine,
+      inlineCommands,
+      inlineTriggers
+    );
 
-    if (!dialogueVoiceUrl) {
+    if (!dialogueVoiceUrl && !dialogueMaleVoiceUrl && !dialogueFemaleVoiceUrl) {
       const voiceCmd = inlineCommands.find((c) => c.type === 'VOICE');
       if (voiceCmd && voiceCmd.type === 'VOICE') {
-        dialogueVoiceUrl = voiceCmd.assetUrl;
+        if (voiceCmd.femaleAssetUrl) {
+          dialogueMaleVoiceUrl = voiceCmd.assetUrl;
+          dialogueFemaleVoiceUrl = voiceCmd.femaleAssetUrl;
+        } else {
+          dialogueVoiceUrl = voiceCmd.assetUrl;
+        }
       }
     }
 
-    if (nodes.length > 0 || currentSpeaker || dialogueVoiceUrl) {
+    if (nodes.length > 0 || currentSpeaker || dialogueVoiceUrl || dialogueMaleVoiceUrl) {
       const startLine = dialogueStartLine || fallbackLine;
       emitCommand({
         type: 'DIALOGUE',
@@ -361,6 +428,7 @@ export function parseScript(region: Region, scriptId: string, rawScript: string)
         speaker: currentSpeaker,
         nodes,
         inlineCommands,
+        inlineTriggers: inlineTriggers.length > 0 ? inlineTriggers : undefined,
         voiceUrl: dialogueVoiceUrl,
         maleVoiceUrl: dialogueMaleVoiceUrl,
         femaleVoiceUrl: dialogueFemaleVoiceUrl,
@@ -427,9 +495,21 @@ export function parseScript(region: Region, scriptId: string, rawScript: string)
 
     if (line.includes('wait voiceCancel')) {
       const inlineCommands: ScriptCommand[] = [];
+      const inlineTriggers: InlineCommandTrigger[] = [];
       const startLine = dialogueStartLine || i + 1;
-      const nodes = parseDialogueContent(line, ctx, i + 1, inlineCommands);
-      const voiceCmd = inlineCommands.find((c) => c.type === 'VOICE');
+      const joined = dialogueLines.length > 0 ? [...dialogueLines, line].join('') : line;
+      const nodes = parseDialogueContent(joined, ctx, i + 1, inlineCommands, inlineTriggers);
+      if (!dialogueVoiceUrl && !dialogueMaleVoiceUrl && !dialogueFemaleVoiceUrl) {
+        const voiceCmd = inlineCommands.find((c) => c.type === 'VOICE');
+        if (voiceCmd && voiceCmd.type === 'VOICE') {
+          if (voiceCmd.femaleAssetUrl) {
+            dialogueMaleVoiceUrl = voiceCmd.assetUrl;
+            dialogueFemaleVoiceUrl = voiceCmd.femaleAssetUrl;
+          } else {
+            dialogueVoiceUrl = voiceCmd.assetUrl;
+          }
+        }
+      }
       emitCommand({
         type: 'DIALOGUE',
         lineNumber: startLine,
@@ -437,8 +517,12 @@ export function parseScript(region: Region, scriptId: string, rawScript: string)
         speaker: currentSpeaker,
         nodes,
         inlineCommands,
-        voiceUrl: voiceCmd && voiceCmd.type === 'VOICE' ? voiceCmd.assetUrl : undefined,
+        inlineTriggers: inlineTriggers.length > 0 ? inlineTriggers : undefined,
+        voiceUrl: dialogueVoiceUrl,
+        maleVoiceUrl: dialogueMaleVoiceUrl,
+        femaleVoiceUrl: dialogueFemaleVoiceUrl,
       });
+      resetDialogue();
       dialogueStartLine = 0;
       continue;
     }
@@ -597,18 +681,26 @@ export function parseScript(region: Region, scriptId: string, rawScript: string)
   }
 
   const labels: Record<string, number> = {};
-  const elseStack: number[] = [];
+  const ifStack: Array<{ elseIdx?: number }> = [];
   for (let idx = 0; idx < commands.length; idx++) {
     const c = commands[idx];
     if (c.type === 'LABEL' && c.name) {
       labels[c.name] = idx;
+    } else if (c.type === 'IF_CLEAR') {
+      ifStack.push({});
     } else if (c.type === 'ELSE') {
-      elseStack.push(idx);
-    } else if (c.type === 'END_IF' && elseStack.length > 0) {
-      const elseIdx = elseStack.pop()!;
-      const elseCmd = commands[elseIdx];
-      if (elseCmd && elseCmd.type === 'ELSE') {
-        elseCmd.endIfPc = idx + 1;
+      if (ifStack.length > 0) {
+        ifStack[ifStack.length - 1].elseIdx = idx;
+      } else {
+        ifStack.push({ elseIdx: idx });
+      }
+    } else if (c.type === 'END_IF' && ifStack.length > 0) {
+      const frame = ifStack.pop()!;
+      if (frame.elseIdx !== undefined) {
+        const elseCmd = commands[frame.elseIdx];
+        if (elseCmd && elseCmd.type === 'ELSE') {
+          elseCmd.endIfPc = idx + 1;
+        }
       }
     }
   }

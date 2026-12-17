@@ -1,5 +1,6 @@
 import { getCharaFigureBaseUrl } from '../services/atlasApi';
 import { executeRegisteredCommand } from './commands';
+import { allocEffectNonce } from './commands/helpers';
 import { MAX_EXECUTION_STEPS } from './constants';
 import type {
   DialogueNode,
@@ -37,6 +38,8 @@ export interface StepResult {
   audioEffects: AudioSideEffect[];
   /** Non-zero if engine paused at a timed wait (wt / fade) before next step */
   waitMs: number;
+  /** Present when paused on a named animation/fade wait channel so callers can query live StageTimeline remaining time */
+  waitChannel?: { channel: string; targetCode?: string };
   /** True if engine paused at [wait voice] / [wait tVoice] until active voice ends */
   waitVoice?: boolean;
   /** Defined ('' for any SE, or specific key) if engine paused at [wait se] */
@@ -49,7 +52,9 @@ export function createInitialStageState(): StageState {
   return {
     pc: 0,
     lastStepStartPc: 0,
+    executedPcs: [],
     stepIndex: 0,
+    nextEffectNonce: 1,
     ended: false,
     fullScreen: false,
     backgroundUrl: null,
@@ -59,13 +64,15 @@ export function createInitialStageState(): StageState {
     charaTalkOn: true,
     charaTalkDepthOn: true,
     bgm: null,
+    activeLoopSe: {},
     fadeOverlay: { color: '#000000', alpha: 0, durationSec: 0 },
+    maskOverlay: { color: '#000000', alpha: 0, durationSec: 0 },
     wipeOverlay: null,
     tintOverlay: { color: '#000000', alpha: 0, durationSec: 0 },
     flash: null,
     stageShake: null,
     messageShake: null,
-    camera: { x: 0, y: 0, scale: 1, rotation: 0, durationSec: 0 },
+    camera: { x: 0, y: 0, scale: 1, rotation: 0, durationSec: 0, rollDurationSec: 0 },
     cameraFilter: 'normal',
     backCameraColor: '#000000',
     blurAmount: 0,
@@ -102,7 +109,14 @@ function applySingleCommand(
   script: ParsedScript,
   ctx: ExecutionContext,
   audioEffects: AudioSideEffect[]
-): { jumpPc?: number; waitMs?: number; waitVoice?: boolean; waitSe?: string; stop?: boolean } {
+): {
+  jumpPc?: number;
+  waitMs?: number;
+  waitChannel?: { channel: string; targetCode?: string };
+  waitVoice?: boolean;
+  waitSe?: string;
+  stop?: boolean;
+} {
   if (cmd.type === 'DIALOGUE') {
     state.messageVisible = true;
     state.waitingTouch = false;
@@ -122,33 +136,72 @@ function applySingleCommand(
       }
     }
 
-    for (const inlineCmd of cmd.inlineCommands) {
-      applySingleCommand(inlineCmd, state, script, ctx, audioEffects);
-    }
-
     const voiceUrl =
       cmd.voiceUrl ??
       (ctx.masterGender === 'male' ? cmd.maleVoiceUrl : cmd.femaleVoiceUrl);
 
-    if (voiceUrl) {
+    let inlineWaitMs = 0;
+    let inlineWaitChannel: { channel: string; targetCode?: string } | undefined;
+    let inlineWaitVoice = false;
+    let inlineWaitSe: string | undefined;
+    let voiceAlreadyPushed = false;
+
+    for (const inlineCmd of cmd.inlineCommands) {
+      if (inlineCmd.type === 'VOICE') {
+        const inlineUrl =
+          ctx.masterGender === 'female' && inlineCmd.femaleAssetUrl
+            ? inlineCmd.femaleAssetUrl
+            : inlineCmd.assetUrl;
+        if (voiceUrl && inlineUrl === voiceUrl) {
+          if (!voiceAlreadyPushed) {
+            audioEffects.push({ type: 'voice', fileName: inlineCmd.fileName, assetUrl: voiceUrl });
+            voiceAlreadyPushed = true;
+          }
+          continue;
+        }
+      }
+      const inlineOutcome = applySingleCommand(inlineCmd, state, script, ctx, audioEffects);
+      if (inlineOutcome.waitMs && inlineOutcome.waitMs > inlineWaitMs) {
+        inlineWaitMs = inlineOutcome.waitMs;
+      }
+      if (inlineOutcome.waitChannel) {
+        inlineWaitChannel = inlineOutcome.waitChannel;
+      }
+      if (inlineOutcome.waitVoice) {
+        inlineWaitVoice = true;
+      }
+      if (inlineOutcome.waitSe !== undefined) {
+        inlineWaitSe = inlineOutcome.waitSe;
+      }
+    }
+
+    if (voiceUrl && !voiceAlreadyPushed) {
       audioEffects.push({ type: 'voice', assetUrl: voiceUrl });
     }
 
     state.dialogue = {
       speaker: cmd.speaker,
       nodes: cmd.nodes,
+      inlineTriggers: cmd.inlineTriggers,
       voiceUrl,
       lineNumber: cmd.lineNumber,
       textSpeed: state.textSpeed,
       forcedNormal: state.messageSpeedForcedNormal,
     };
-    return { stop: true };
+    return {
+      stop: true,
+      waitMs: inlineWaitMs > 0 ? inlineWaitMs : undefined,
+      waitChannel: inlineWaitChannel,
+      waitVoice: inlineWaitVoice || undefined,
+      waitSe: inlineWaitSe,
+    };
   }
 
   const outcome = executeRegisteredCommand(cmd, state, script, ctx.masterGender, audioEffects);
   return {
     jumpPc: outcome.jumpPc,
     waitMs: outcome.waitMs,
+    waitChannel: outcome.waitChannel,
     waitVoice: outcome.waitVoice,
     waitSe: outcome.waitSe,
     stop: outcome.stop,
@@ -166,14 +219,18 @@ export function advanceExecution(
   options?: { skipWaits?: boolean }
 ): StepResult {
   const state = cloneStageState(prevState);
-  if (
+  const isNewStep = Boolean(
     prevState.dialogue ||
-    prevState.choices ||
-    prevState.waitingTouch ||
-    prevState.movie ||
-    prevState.pc === 0
-  ) {
+      prevState.choices ||
+      prevState.waitingTouch ||
+      prevState.movie ||
+      prevState.pc === 0
+  );
+  if (isNewStep) {
     state.lastStepStartPc = prevState.pc;
+    state.executedPcs = [];
+  } else {
+    state.executedPcs = prevState.executedPcs ? [...prevState.executedPcs] : [];
   }
   state.waitingTouch = false;
   state.movie = null;
@@ -181,10 +238,13 @@ export function advanceExecution(
 
   let guard = 0;
   const positionedInBatch = new Set<string>();
+  const subPositionedInBatch = new Set<string>();
 
   while (state.pc < script.commands.length && guard < MAX_EXECUTION_STEPS) {
     guard++;
-    const cmd = script.commands[state.pc];
+    const currentPc = state.pc;
+    state.executedPcs.push(currentPc);
+    const cmd = script.commands[currentPc];
 
     if (
       cmd.type === 'CHARA_MOVE' &&
@@ -196,15 +256,48 @@ export function advanceExecution(
         existing.moveFrom = {
           x: existing.x,
           y: existing.y,
-          nonce: (existing.moveFrom?.nonce ?? 0) + 1,
+          nonce: allocEffectNonce(state),
         };
+      }
+    }
+
+    if (
+      cmd.type === 'SUB_CAMERA' &&
+      cmd.action.startsWith('subRenderMove') &&
+      !cmd.action.includes('Scale')
+    ) {
+      const subId = cmd.target ?? '#A';
+      if (subPositionedInBatch.has(subId)) {
+        const existingSub = state.subCameras[subId];
+        if (existingSub) {
+          existingSub.moveFrom = {
+            x: existingSub.x,
+            y: existingSub.y,
+            nonce: allocEffectNonce(state),
+          };
+        }
       }
     }
 
     const outcome = applySingleCommand(cmd, state, script, ctx, audioEffects);
 
-    if ((cmd.type === 'CHARA_FADE_IN' && cmd.position) || cmd.type === 'CHARA_PUT') {
+    if (
+      cmd.type === 'CHARA_SET' ||
+      cmd.type === 'IMAGE_SET' ||
+      cmd.type === 'EQUIP_SET' ||
+      cmd.type === 'SCENE_SET' ||
+      (cmd.type === 'CHARA_FADE_IN' && cmd.position) ||
+      cmd.type === 'CHARA_PUT'
+    ) {
       positionedInBatch.add(cmd.code);
+    }
+
+    if (cmd.type === 'SUB_CAMERA') {
+      if (cmd.action === 'subCameraOff') {
+        subPositionedInBatch.clear();
+      } else if (cmd.action.startsWith('subRenderFadein')) {
+        subPositionedInBatch.add(cmd.target ?? '#A');
+      }
     }
 
     if (outcome.jumpPc !== undefined) {
@@ -218,7 +311,10 @@ export function advanceExecution(
       return {
         state,
         audioEffects,
-        waitMs: 0,
+        waitMs: options?.skipWaits ? 0 : (outcome.waitMs ?? 0),
+        waitChannel: options?.skipWaits ? undefined : outcome.waitChannel,
+        waitVoice: options?.skipWaits ? undefined : outcome.waitVoice,
+        waitSe: options?.skipWaits ? undefined : outcome.waitSe,
         interactiveStop: true,
       };
     }
@@ -228,6 +324,7 @@ export function advanceExecution(
         state,
         audioEffects,
         waitMs: outcome.waitMs,
+        waitChannel: outcome.waitChannel,
         interactiveStop: false,
       };
     }
@@ -370,6 +467,20 @@ export function fastForwardToPc(
   return { state, history };
 }
 
+function collectDialogueNodeImages(
+  nodes: DialogueNode[],
+  add: (url: string | null | undefined, kind: 'image' | 'audio') => void
+): void {
+  for (const n of nodes) {
+    if (n.type === 'image') {
+      add(n.imageUrl, 'image');
+    } else if (n.type === 'gender') {
+      collectDialogueNodeImages(n.male, add);
+      collectDialogueNodeImages(n.female, add);
+    }
+  }
+}
+
 export function collectActiveStateAssets(
   script: ParsedScript,
   state: StageState,
@@ -396,7 +507,18 @@ export function collectActiveStateAssets(
       add(getCharaFigureBaseUrl(script.region, c.charaGraphId), 'image');
     }
   }
-  add(state.dialogue?.voiceUrl, 'audio');
+  if (state.dialogue) {
+    add(state.dialogue.voiceUrl, 'audio');
+    collectDialogueNodeImages(state.dialogue.nodes, add);
+    if (state.dialogue.speaker) {
+      collectDialogueNodeImages(state.dialogue.speaker.nodes, add);
+    }
+  }
+  if (state.activeLoopSe) {
+    for (const se of Object.values(state.activeLoopSe)) {
+      add(se.url, 'audio');
+    }
+  }
   if (audioEffects) {
     for (const eff of audioEffects) {
       if ((eff.type === 'se' || eff.type === 'voice') && eff.assetUrl) {
@@ -412,29 +534,73 @@ export function collectLookaheadAssets(
   script: ParsedScript,
   fromPc: number,
   windowSize = 35,
-  currentState?: StageState
+  currentStateOrGender?: StageState | 'male' | 'female',
+  masterGenderArg?: 'male' | 'female'
 ): Array<{ url: string; kind: 'image' | 'audio' }> {
-  const items: Array<{ url: string; kind: 'image' | 'audio' }> = [];
-  const end = Math.min(script.commands.length, fromPc + windowSize);
+  const currentState =
+    currentStateOrGender && typeof currentStateOrGender === 'object'
+      ? currentStateOrGender
+      : undefined;
+  const masterGender =
+    typeof currentStateOrGender === 'string' ? currentStateOrGender : masterGenderArg;
 
-  for (let i = fromPc; i < end; i++) {
-    const cmd = script.commands[i];
+  const items: Array<{ url: string; kind: 'image' | 'audio' }> = [];
+  const seen = new Set<string>();
+  const add = (url: string | null | undefined, kind: 'image' | 'audio') => {
+    if (!url || seen.has(url)) return;
+    seen.add(url);
+    items.push({ url, kind });
+  };
+
+  const collectCmd = (cmd: ScriptCommand) => {
     switch (cmd.type) {
       case 'SCENE':
-      case 'SCENE_SET':
-      case 'IMAGE_SET':
-      case 'EQUIP_SET':
-        items.push({ url: cmd.assetUrl, kind: 'image' });
+        if (masterGender === 'female' && cmd.femaleAssetUrl) {
+          add(cmd.femaleAssetUrl, 'image');
+        } else {
+          add(cmd.assetUrl, 'image');
+          if (!masterGender && cmd.femaleAssetUrl) add(cmd.femaleAssetUrl, 'image');
+        }
         break;
-      case 'CHARA_SET':
+      case 'SCENE_SET':
+      case 'EQUIP_SET':
+      case 'IMAGE_CHANGE':
+        add(cmd.assetUrl, 'image');
+        break;
+      case 'IMAGE_SET':
+        if (masterGender === 'female' && cmd.femaleAssetUrl) {
+          add(cmd.femaleAssetUrl, 'image');
+        } else {
+          add(cmd.assetUrl, 'image');
+          if (!masterGender && cmd.femaleAssetUrl) add(cmd.femaleAssetUrl, 'image');
+        }
+        break;
+      case 'CHARA_SET': {
+        const useFemale = masterGender === 'female' && cmd.femaleCharaGraphId !== undefined;
+        if (useFemale) {
+          add(cmd.femaleAssetUrl ?? cmd.assetUrl, 'image');
+          if (cmd.femaleCharaGraphId && cmd.femaleCharaGraphId > 0) {
+            add(getCharaFigureBaseUrl(script.region, cmd.femaleCharaGraphId), 'image');
+          }
+        } else {
+          add(cmd.assetUrl, 'image');
+          if (cmd.charaGraphId > 0) {
+            add(getCharaFigureBaseUrl(script.region, cmd.charaGraphId), 'image');
+          }
+          if (!masterGender && cmd.femaleAssetUrl) {
+            add(cmd.femaleAssetUrl, 'image');
+            if (cmd.femaleCharaGraphId && cmd.femaleCharaGraphId > 0) {
+              add(getCharaFigureBaseUrl(script.region, cmd.femaleCharaGraphId), 'image');
+            }
+          }
+        }
+        break;
+      }
       case 'CHARA_CHANGE':
       case 'CHARA_CROSS_FADE':
-        items.push({ url: cmd.assetUrl, kind: 'image' });
+        add(cmd.assetUrl, 'image');
         if (cmd.charaGraphId > 0) {
-          items.push({
-            url: getCharaFigureBaseUrl(script.region, cmd.charaGraphId),
-            kind: 'image',
-          });
+          add(getCharaFigureBaseUrl(script.region, cmd.charaGraphId), 'image');
         }
         break;
       case 'CHARA_FADE_IN':
@@ -442,47 +608,63 @@ export function collectLookaheadAssets(
       case 'CHARA_FADE_TIME': {
         const slot = currentState?.characters[cmd.code];
         if (slot?.assetUrl) {
-          items.push({ url: slot.assetUrl, kind: 'image' });
+          add(slot.assetUrl, 'image');
           if (slot.assetType === 'chara' && slot.charaGraphId && slot.charaGraphId > 0) {
-            items.push({
-              url: getCharaFigureBaseUrl(script.region, slot.charaGraphId),
-              kind: 'image',
-            });
+            add(getCharaFigureBaseUrl(script.region, slot.charaGraphId), 'image');
           }
         }
         break;
       }
       case 'COMM_CHARA':
-        if (cmd.assetUrl) items.push({ url: cmd.assetUrl, kind: 'image' });
+        add(cmd.assetUrl, 'image');
         if (cmd.charaGraphId && cmd.charaGraphId > 0) {
-          items.push({
-            url: getCharaFigureBaseUrl(script.region, cmd.charaGraphId),
-            kind: 'image',
-          });
+          add(getCharaFigureBaseUrl(script.region, cmd.charaGraphId), 'image');
         }
         break;
       case 'SUB_CAMERA':
-        if (cmd.maskUrl) items.push({ url: cmd.maskUrl, kind: 'image' });
+        add(cmd.maskUrl, 'image');
         break;
       case 'PICTURE_FRAME':
-        if (cmd.assetUrl) items.push({ url: cmd.assetUrl, kind: 'image' });
+        add(cmd.assetUrl, 'image');
         break;
       case 'UI_STYLE':
-        if (cmd.talkNameBackUrl) items.push({ url: cmd.talkNameBackUrl, kind: 'image' });
+        add(cmd.talkNameBackUrl, 'image');
         break;
       case 'SE':
+        add(cmd.assetUrl, 'audio');
+        break;
       case 'VOICE':
-        items.push({ url: cmd.assetUrl, kind: 'audio' });
+        if (masterGender === 'female' && cmd.femaleAssetUrl) {
+          add(cmd.femaleAssetUrl, 'audio');
+        } else {
+          add(cmd.assetUrl, 'audio');
+          if (!masterGender && cmd.femaleAssetUrl) add(cmd.femaleAssetUrl, 'audio');
+        }
         break;
       case 'DIALOGUE':
-        if (cmd.voiceUrl) items.push({ url: cmd.voiceUrl, kind: 'audio' });
-        if (cmd.maleVoiceUrl) items.push({ url: cmd.maleVoiceUrl, kind: 'audio' });
-        if (cmd.femaleVoiceUrl) items.push({ url: cmd.femaleVoiceUrl, kind: 'audio' });
-        for (const n of cmd.nodes) {
-          if (n.type === 'image') items.push({ url: n.imageUrl, kind: 'image' });
+        add(cmd.voiceUrl, 'audio');
+        if (masterGender === 'female') {
+          add(cmd.femaleVoiceUrl ?? cmd.maleVoiceUrl, 'audio');
+        } else if (masterGender === 'male') {
+          add(cmd.maleVoiceUrl ?? cmd.femaleVoiceUrl, 'audio');
+        } else {
+          add(cmd.maleVoiceUrl, 'audio');
+          add(cmd.femaleVoiceUrl, 'audio');
+        }
+        collectDialogueNodeImages(cmd.nodes, add);
+        if (cmd.speaker) {
+          collectDialogueNodeImages(cmd.speaker.nodes, add);
+        }
+        for (const ic of cmd.inlineCommands) {
+          collectCmd(ic);
         }
         break;
     }
+  };
+
+  const end = Math.min(script.commands.length, fromPc + windowSize);
+  for (let i = fromPc; i < end; i++) {
+    collectCmd(script.commands[i]);
   }
 
   return items;
