@@ -20,6 +20,7 @@ import type {
   CommunicationCharaState,
   FadeState,
   FlashState,
+  InsertionAnimationState,
   MaskState,
   MovieState,
   PictureFrameState,
@@ -47,6 +48,8 @@ import type {
   StageEffectOptions,
   StageFadeOptions,
   StageFlashOptions,
+  StageInsertionAnimationEndOptions,
+  StageInsertionAnimationStartOptions,
   StageMaskOptions,
   StageMovieOptions,
   StagePictureFrameOptions,
@@ -71,6 +74,7 @@ import { CommunicationLayer } from './layers/Communication.ts'
 import { CutinLayer } from './layers/Cutin.ts'
 import { EdgeBlurLayer } from './layers/EdgeBlur.ts'
 import { EffectOverlay } from './layers/Effect.ts'
+import { InsertionAnimationLayer } from './layers/InsertionAnimation.ts'
 import { MovieLayer } from './layers/Movie.ts'
 import { OverlayLayer } from './layers/Overlay.ts'
 import type { StageLayer } from './StageLayer.ts'
@@ -110,6 +114,7 @@ export class PixiStage implements StageController {
   private readonly cutin: CutinLayer
   private readonly edgeBlur: EdgeBlurLayer
   private readonly communication: CommunicationLayer
+  private readonly insertionAnimation: InsertionAnimationLayer
   private effectOverlay: EffectOverlay | null = null
   private readonly captureLayer: CaptureLayer
   private readonly movie: MovieLayer
@@ -137,6 +142,10 @@ export class PixiStage implements StageController {
     )
     this.communication = new CommunicationLayer(this._logicalWidth, () =>
       this.initialized ? this.app.renderer : null,
+    )
+    this.insertionAnimation = new InsertionAnimationLayer(
+      this._logicalWidth,
+      this._logicalHeight,
     )
     this.movie = new MovieLayer(this._logicalWidth, this._logicalHeight)
     this.captureLayer = new CaptureLayer(
@@ -166,6 +175,7 @@ export class PixiStage implements StageController {
       this.camera,
       this.communication,
       this.captureLayer,
+      this.insertionAnimation,
       this.movie,
     ]
     if (this.effectOverlay) {
@@ -244,6 +254,7 @@ export class PixiStage implements StageController {
     this.effectLayer.addChild(effectOverlay.container)
     this.effectLayer.addChild(this.communication.container)
     this.effectLayer.addChild(this.characterOverlayLayer)
+    this.effectLayer.addChild(this.insertionAnimation.container)
 
     this.wipe.mount(this.effectLayer, this._logicalWidth, this._logicalHeight)
     this.effectLayer.addChild(effectOverlay.foregroundContainer)
@@ -594,6 +605,28 @@ export class PixiStage implements StageController {
 
   getCaptureState(): CaptureState {
     return this.captureLayer.getState()
+  }
+
+  // --- Insertion Animations ---
+
+  setInsertionAnimation(name: string, x: number, y: number): void {
+    this.insertionAnimation.setInsertionAnimation(name, x, y)
+  }
+
+  startInsertionAnimation(
+    options: StageInsertionAnimationStartOptions,
+  ): WaitHandle {
+    return this.insertionAnimation.startInsertionAnimation(options)
+  }
+
+  endInsertionAnimation(
+    options: StageInsertionAnimationEndOptions,
+  ): WaitHandle {
+    return this.insertionAnimation.endInsertionAnimation(options)
+  }
+
+  getInsertionAnimationsState(): InsertionAnimationState[] {
+    return this.insertionAnimation.getState()
   }
 
   // --- Camera (Shake) ---

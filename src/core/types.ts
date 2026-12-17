@@ -762,7 +762,36 @@ export interface StageController {
   playMovie?(options: StageMovieOptions): WaitHandle
   stopMovie?(): void
   getMovieState?(): MovieState
+  setInsertionAnimation?(name: string, x: number, y: number): void
+  startInsertionAnimation?(
+    options: StageInsertionAnimationStartOptions,
+  ): WaitHandle
+  endInsertionAnimation?(
+    options: StageInsertionAnimationEndOptions,
+  ): WaitHandle
+  getInsertionAnimationsState?(): InsertionAnimationState[]
   clearSceneAndOverlays(): void
+}
+
+export interface StageInsertionAnimationStartOptions {
+  name: string
+  imageName: string
+  texture: import('pixi.js').Texture
+  instant?: boolean
+}
+
+export interface StageInsertionAnimationEndOptions {
+  name: string
+  instant?: boolean
+}
+
+export interface InsertionAnimationState {
+  name: string
+  imageName: string
+  x: number
+  y: number
+  phase: 'idle' | 'starting' | 'active' | 'ending'
+  progress: number
 }
 
 export interface AudioController {
