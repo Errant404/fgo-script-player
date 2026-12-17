@@ -448,7 +448,11 @@ export class ScriptRuntime {
         this.stage?.setFullScreen(enabled)
       },
       setDialogueVisible: (visible) => {
+        if (this.dialogue.visible === visible) return
         this.dialogue = { ...this.dialogue, visible }
+        if (!instant) {
+          this.emit()
+        }
       },
       appendDialogueLine: (raw, line) => {
         this.pendingTextLines.push(raw)
