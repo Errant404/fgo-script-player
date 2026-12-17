@@ -1,10 +1,9 @@
 import { registerCommand } from '../core/registry.ts'
+import { parseNonNegativeFloat } from './parseArgs.ts'
 
 export interface ParsedFlashOutArgs {
   durationSec: number
 }
-
-const NON_NEGATIVE_FLOAT_RE = /^(?:\d+(?:[.,]\d*)?|\.\d+)$/
 
 /**
  * Parses `[flashout [durationSec]]` arguments:
@@ -16,12 +15,8 @@ export function parseFlashOutArgs(args: string[]): ParsedFlashOutArgs | null {
   if (args.length === 0) {
     return { durationSec: 0 }
   }
-  const raw = args[0]?.trim()
-  if (!raw || !NON_NEGATIVE_FLOAT_RE.test(raw)) {
-    return null
-  }
-  const val = Number.parseFloat(raw.replace(',', '.'))
-  if (!Number.isFinite(val) || val < 0) {
+  const val = parseNonNegativeFloat(args[0])
+  if (val === null) {
     return null
   }
   return { durationSec: val }

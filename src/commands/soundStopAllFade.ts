@@ -1,10 +1,9 @@
 import { registerCommand } from '../core/registry.ts'
+import { parseNonNegativeFloat } from './parseArgs.ts'
 
 export interface ParsedSoundStopAllFadeArgs {
   fadeSec: number
 }
-
-const STRICT_NON_NEGATIVE_FLOAT_RE = /^(?:\d+(?:[.,]\d*)?|\.\d+)$/
 
 /**
  * Parses `[soundStopAllFade]` positional arguments:
@@ -26,12 +25,8 @@ export function parseSoundStopAllFadeArgs(
     return { fadeSec: 0 }
   }
 
-  if (!STRICT_NON_NEGATIVE_FLOAT_RE.test(raw)) {
-    return null
-  }
-
-  const val = Number.parseFloat(raw.replace(',', '.'))
-  if (!Number.isFinite(val) || val < 0) {
+  const val = parseNonNegativeFloat(raw)
+  if (val === null) {
     return null
   }
 

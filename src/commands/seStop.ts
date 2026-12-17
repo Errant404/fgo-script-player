@@ -1,23 +1,9 @@
 import { registerCommand } from '../core/registry.ts'
+import { parseNonNegativeFloat } from './parseArgs.ts'
 
 export interface ParsedSeStopArgs {
   seId: string | undefined
   fadeSec: number
-}
-
-const STRICT_NON_NEGATIVE_FLOAT_RE = /^(?:\d+(?:[.,]\d*)?|\.\d+)$/
-
-function parseNonNegativeFloat(raw: string | undefined): number | null {
-  if (!raw) return null
-  const trimmed = raw.trim()
-  if (!STRICT_NON_NEGATIVE_FLOAT_RE.test(trimmed)) {
-    return null
-  }
-  const val = Number.parseFloat(trimmed.replace(',', '.'))
-  if (!Number.isFinite(val) || val < 0) {
-    return null
-  }
-  return val
 }
 
 /**

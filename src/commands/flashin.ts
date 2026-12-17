@@ -1,3 +1,4 @@
+import { parseHexRgba } from '../core/color.ts'
 import { registerCommand } from '../core/registry.ts'
 
 export type FlashMode = 'once' | 'loop'
@@ -15,10 +16,6 @@ export interface ParsedFlashInArgs {
   endColor: ParsedFlashColor
 }
 
-const HEX6_RE = /^[0-9a-fA-F]{6}$/
-const HEX7_RE = /^[0-9a-fA-F]{7}$/
-const HEX8_RE = /^[0-9a-fA-F]{8}$/
-
 /**
  * Parses `[flashin]` RGBA hex color tokens:
  * - 8-digit `RRGGBBAA` (standard: e.g. `FFFFFFFF`, `FFFFFFAF`, `FF000080`, `00000000`)
@@ -27,23 +24,7 @@ const HEX8_RE = /^[0-9a-fA-F]{8}$/
  *   -> right-padded with `'0'` to 8-digit `RRGGBBAA` (`00000000`, `FFFFFF00`, `FFFFFFA0`).
  */
 export function parseFlashHexColor(token: string | undefined): ParsedFlashColor | null {
-  if (!token) return null
-  const normalized = token.trim().replace(/^#/, '')
-  if (HEX8_RE.test(normalized)) {
-    const rgb = Number.parseInt(normalized.slice(0, 6), 16)
-    const alphaByte = Number.parseInt(normalized.slice(6, 8), 16)
-    return { rgb, alpha: alphaByte / 255 }
-  }
-  if (HEX7_RE.test(normalized)) {
-    const padded = `${normalized}0`
-    const rgb = Number.parseInt(padded.slice(0, 6), 16)
-    const alphaByte = Number.parseInt(padded.slice(6, 8), 16)
-    return { rgb, alpha: alphaByte / 255 }
-  }
-  if (HEX6_RE.test(normalized)) {
-    return { rgb: Number.parseInt(normalized, 16), alpha: 1 }
-  }
-  return null
+  return parseHexRgba(token, true)
 }
 
 export function parseFlashInArgs(args: string[]): ParsedFlashInArgs | null {

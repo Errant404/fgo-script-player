@@ -1,10 +1,9 @@
 import { registerCommand } from '../core/registry.ts'
+import { parseNonNegativeInt } from './parseArgs.ts'
 
 export interface ParsedCommunicationCharaFaceArgs {
   face: number
 }
-
-const NON_NEGATIVE_INT_RE = /^\d+$/
 
 /**
  * Parses `[communicationCharaFace <faceId>]` arguments.
@@ -14,12 +13,8 @@ const NON_NEGATIVE_INT_RE = /^\d+$/
 export function parseCommunicationCharaFaceArgs(
   args: string[],
 ): ParsedCommunicationCharaFaceArgs | null {
-  const rawFace = args[0]?.trim()
-  if (!rawFace || !NON_NEGATIVE_INT_RE.test(rawFace)) {
-    return null
-  }
-  const face = Number.parseInt(rawFace, 10)
-  if (!Number.isSafeInteger(face) || face < 0) {
+  const face = parseNonNegativeInt(args[0])
+  if (face === null) {
     return null
   }
   return { face }
