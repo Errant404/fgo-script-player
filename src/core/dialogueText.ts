@@ -7,6 +7,7 @@ export type DialogueToken =
       color?: string
       fontSize: DialogueFontSize
       speedCps?: number
+      emphasis?: boolean
     }
   | {
       kind: 'ruby'
@@ -65,9 +66,11 @@ export function parseLineCount(rawArg: string | undefined): number {
 
 /**
  * Parses an FGO dialogue string (or speaker string) into renderable
- * typewriter units, handling `[r]`, `[#kanji:ruby]`, `[RRGGBB]...[-]`,
- * `[line N]`, `[%1]`, `[&male:female]`, `[f large|small|medium|-]`, and
- * `[s N]` / `[speed N]`.
+ * typewriter units, handling `[r]`, `[#kanji:ruby]` (furigana), `[#text]`
+ * (single-part bouten / emphasis dots: 3,923 / 8,897 JP scripts, 11,980 hits,
+ * e.g. `JP/0400020660:L50` `[8F8CD8][line 3][#自分は]、[#何者か]。[-]`),
+ * `[RRGGBB]...[-]`, `[line N]`, `[%1]`, `[&male:female]`,
+ * `[f large|small|medium|-]`, and `[s N]` / `[speed N]`.
  *
  * Unknown bracketed command tags (such as unimplemented inline commands)
  * are omitted from the visible display output.
@@ -84,7 +87,7 @@ export function parseDialogueTokens(
   let fontSize: DialogueFontSize = 'normal'
   let speedCps: number | undefined
 
-  const pushText = (str: string) => {
+  const pushText = (str: string, emphasis = false) => {
     const color = colorStack[colorStack.length - 1]
     for (const ch of str) {
       if (ch === '\n') {
@@ -96,6 +99,7 @@ export function parseDialogueTokens(
           color,
           fontSize,
           speedCps,
+          ...(emphasis ? { emphasis: true } : {}),
         })
       }
     }
@@ -155,6 +159,12 @@ export function parseDialogueTokens(
         })
         continue
       }
+      // Single-part `[#text]` without `:` is FGO bouten (傍点 / emphasis dots).
+      const emphasized = inner.slice(1)
+      if (emphasized.length > 0) {
+        pushText(emphasized, true)
+      }
+      continue
     }
 
     if (inner.startsWith('&')) {

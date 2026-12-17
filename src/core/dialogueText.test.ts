@@ -69,3 +69,46 @@ describe('[line] dialogue tag', () => {
     audio.dispose()
   })
 })
+
+describe('[#text] single-part emphasis (bouten) and [#base:ruby] tags', () => {
+  it('preserves text and marks emphasis for single-part [#text] tags inside color spans', () => {
+    const tokens = parseDialogueTokens('[8F8CD8][line 3][#自分は]、[#何者か]。[-]')
+    expect(tokensToPlainText(tokens)).toBe('───自分は、何者か。')
+
+    const emphasized = tokens
+      .filter((t) => t.kind === 'char' && t.emphasis)
+      .map((t) => (t.kind === 'char' ? t.text : ''))
+      .join('')
+    expect(emphasized).toBe('自分は何者か')
+
+    const firstEmph = tokens.find((t) => t.kind === 'char' && t.emphasis)
+    expect(firstEmph).toMatchObject({
+      kind: 'char',
+      text: '自',
+      color: '#8F8CD8',
+      emphasis: true,
+    })
+  })
+
+  it('handles mixed [#text] bouten and [#base:ruby] furigana in the same line', () => {
+    const tokens = parseDialogueTokens(
+      'いけませんわ[#王様]。[r]そして[#臓:はらわた]を戴きたいのだもの。',
+    )
+    expect(tokensToPlainText(tokens)).toBe(
+      'いけませんわ王様。\nそして臓を戴きたいのだもの。',
+    )
+    expect(
+      tokens.some((t) => t.kind === 'char' && t.text === '王' && t.emphasis === true),
+    ).toBe(true)
+    expect(
+      tokens.some((t) => t.kind === 'ruby' && t.base === '臓' && t.ruby === 'はらわた'),
+    ).toBe(true)
+  })
+
+  it('handles empty [#] and trailing-colon [#君:] edge cases cleanly', () => {
+    expect(tokensToPlainText(parseDialogueTokens('前[#]後'))).toBe('前後')
+    const trailing = parseDialogueTokens('[#君:]')
+    expect(tokensToPlainText(trailing)).toBe('君')
+    expect(trailing[0]).toMatchObject({ kind: 'ruby', base: '君', ruby: '' })
+  })
+})

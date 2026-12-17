@@ -20,6 +20,7 @@ export function renderDialogueTokens(
   let textRun = ''
   let runColor: string | undefined
   let runFontSize: DialogueFontSize = 'normal'
+  let runEmphasis = false
   let keyCounter = 0
 
   const flushRun = () => {
@@ -28,8 +29,12 @@ export function renderDialogueTokens(
     if (runColor) style.color = runColor
     const em = fontSizeToEm(runFontSize)
     if (em) style.fontSize = em
+    if (runEmphasis) {
+      style.textEmphasis = 'dot'
+      style.textEmphasisPosition = 'over right'
+    }
 
-    if (style.color || style.fontSize) {
+    if (style.color || style.fontSize || runEmphasis) {
       nodes.push(
         <span key={`r-${keyCounter++}`} style={style}>
           {textRun}
@@ -71,10 +76,16 @@ export function renderDialogueTokens(
       continue
     }
 
-    if (token.color !== runColor || token.fontSize !== runFontSize) {
+    const tokenEmphasis = Boolean(token.emphasis)
+    if (
+      token.color !== runColor ||
+      token.fontSize !== runFontSize ||
+      tokenEmphasis !== runEmphasis
+    ) {
       flushRun()
       runColor = token.color
       runFontSize = token.fontSize
+      runEmphasis = tokenEmphasis
     }
     textRun += token.text
   }
