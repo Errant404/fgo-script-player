@@ -1,0 +1,497 @@
+import { extractInlineCommands } from './parser.ts'
+import { commandRegistry } from './registry.ts'
+import type {
+  AssetLoaderController,
+  AudioController,
+  CharacterSlotState,
+  CommandContext,
+  DialogueState,
+  GapRecord,
+  HistoryEntry,
+  ParsedCommand,
+  ParsedScript,
+  RuntimeState,
+  StageController,
+  WaitHandle,
+} from './types.ts'
+import { WaitChannelRegistry } from './waitRegistry.ts'
+
+export type RuntimeListener = (state: RuntimeState) => void
+
+function createEmptyDialogue(): DialogueState {
+  return {
+    visible: false,
+    speaker: '',
+    rawText: '',
+    commitId: 0,
+    instantReveal: false,
+    sourceRange: null,
+  }
+}
+
+/**
+ * Step-based FGO Script Runtime.
+ *
+ * Design principles:
+ * - Deterministic seek & rollback (`seekToStep(N)`): replays from node 0 with
+ *   `instant: true` up to step N, building full `history` and snapping fades/scenes.
+ * - Executes registered commands from `commandRegistry`, recording unimplemented
+ *   commands in `state.gaps` for the Debug Inspector.
+ * - Supports inline commands inside dialogue lines (e.g. `[bgm ...]`, `[fadein ...]`,
+ *   `[wait ...]`, `[scene ...]`, `[charaSet ...]`).
+ */
+export class ScriptRuntime {
+  private readonly audio: AudioController
+  private readonly loader: AssetLoaderController
+  private stage: StageController | null = null
+  private readonly waits = new WaitChannelRegistry()
+  private readonly listeners = new Set<RuntimeListener>()
+
+  private script: ParsedScript | null = null
+  private abortController = new AbortController()
+
+  private step = 0
+  private pc = 0
+  private paused = false
+  private pauseReason: string | null = null
+  private sourceRange: [number, number] | null = null
+  private fullScreen = false
+  private characters: Record<string, CharacterSlotState> = {}
+  private dialogue: DialogueState = createEmptyDialogue()
+  private history: HistoryEntry[] = []
+  private gaps: GapRecord[] = []
+  private loading = false
+  private error: string | null = null
+
+  private pendingSpeaker = ''
+  private pendingTextLines: string[] = []
+  private pendingStartLine: number | null = null
+  private pendingEndLine: number | null = null
+  private stepPauseRequested: string | null = null
+
+  constructor(
+    audio: AudioController,
+    loader: AssetLoaderController,
+    stage: StageController | null = null,
+  ) {
+    this.audio = audio
+    this.loader = loader
+    this.stage = stage
+  }
+
+  attachStage(stage: StageController | null): void {
+    this.stage = stage
+    this.emit()
+  }
+
+  subscribe(listener: RuntimeListener): () => void {
+    this.listeners.add(listener)
+    listener(this.getState())
+    return () => {
+      this.listeners.delete(listener)
+    }
+  }
+
+  getScript(): ParsedScript | null {
+    return this.script
+  }
+
+  getState(): RuntimeState {
+    return {
+      region: this.script?.region ?? 'JP',
+      scriptId: this.script?.scriptId ?? '',
+      step: this.step,
+      pc: this.pc,
+      totalNodes: this.script?.nodes.length ?? 0,
+      paused: this.paused,
+      pauseReason: this.pauseReason,
+      sourceRange: this.sourceRange ? [...this.sourceRange] : null,
+      fullScreen: this.fullScreen,
+      background: this.stage?.getBackgroundState() ?? {
+        bgId: null,
+        fullWidth: false,
+        transitioning: false,
+        progress: 1,
+      },
+      fade: this.stage?.getFadeState() ?? {
+        color: 0x000000,
+        alpha: 0,
+        active: false,
+        progress: 1,
+        withFrameFade: false,
+      },
+      characters: Object.fromEntries(
+        Object.entries(this.characters).map(([k, v]) => [k, { ...v }]),
+      ),
+      dialogue: {
+        ...this.dialogue,
+        sourceRange: this.dialogue.sourceRange
+          ? [...this.dialogue.sourceRange]
+          : null,
+      },
+      history: this.history.map((h) => ({
+        ...h,
+        sourceRange: h.sourceRange ? [...h.sourceRange] : null,
+      })),
+      audio: this.audio.getTelemetry(),
+      gaps: [...this.gaps],
+      loading: this.loading,
+      error: this.error,
+    }
+  }
+
+  private emit(): void {
+    const snapshot = this.getState()
+    for (const listener of this.listeners) {
+      listener(snapshot)
+    }
+  }
+
+  setLoading(loading: boolean, error: string | null = null): void {
+    this.loading = loading
+    this.error = error
+    this.emit()
+  }
+
+  loadParsedScript(script: ParsedScript): void {
+    this.abortExecution()
+    this.script = script
+    this.resetInternalState()
+    this.emit()
+  }
+
+  private abortExecution(): void {
+    this.abortController.abort()
+    this.waits.settleAll()
+    this.abortController = new AbortController()
+  }
+
+  private resetInternalState(): void {
+    this.audio.stopAll()
+    this.stage?.clearSceneAndOverlays()
+    this.step = 0
+    this.pc = 0
+    this.paused = false
+    this.pauseReason = null
+    this.sourceRange = null
+    this.fullScreen = false
+    this.characters = {}
+    this.dialogue = createEmptyDialogue()
+    this.history = []
+    this.gaps = []
+    this.error = null
+    this.pendingSpeaker = ''
+    this.pendingTextLines = []
+    this.pendingStartLine = null
+    this.pendingEndLine = null
+    this.stepPauseRequested = null
+  }
+
+  /**
+   * Advances one logical step (either to the next `[k]` pause, the next
+   * registered step boundary, or script end).
+   *
+   * When `[k]` is not yet registered (during early incremental command rebuild),
+   * each executed registered command or dialogue block acts as a step boundary
+   * so Prev/Next and `?step=N` can step through any script cleanly.
+   */
+  async nextStep(opts?: { instant?: boolean }): Promise<RuntimeState> {
+    if (!this.script) return this.getState()
+    const instant = opts?.instant ?? false
+
+    // If waiting on touch, release touch wait first.
+    this.waits.notifyTouch()
+
+    if (this.pc >= this.script.nodes.length) {
+      this.paused = true
+      this.pauseReason = 'end'
+      this.emit()
+      return this.getState()
+    }
+
+    const signal = this.abortController.signal
+    this.paused = false
+    this.pauseReason = null
+    this.stepPauseRequested = null
+    const stepStartPc = this.pc
+    let stepStartLine: number | null = null
+    let stepEndLine: number | null = null
+    const hasKCommand = commandRegistry.has('k')
+
+    while (this.pc < this.script.nodes.length) {
+      if (signal.aborted) break
+
+      const node = this.script.nodes[this.pc]
+      this.pc += 1
+
+      if (node.kind === 'blank' || node.kind === 'comment') {
+        continue
+      }
+
+      const nodeLine = node.kind === 'command' ? node.command.line : node.line
+      if (stepStartLine === null) stepStartLine = nodeLine
+      stepEndLine = nodeLine
+
+      if (node.kind === 'speaker') {
+        this.pendingSpeaker = node.raw.replace(/^＠/, '')
+        if (this.pendingStartLine === null) this.pendingStartLine = node.line
+        this.pendingEndLine = node.line
+        continue
+      }
+
+      if (node.kind === 'text') {
+        const { commands, cleanedText } = extractInlineCommands(
+          node.raw,
+          node.line,
+          (name) => commandRegistry.has(name),
+        )
+        for (const inlineCmd of commands) {
+          await this.executeCommand(inlineCmd, instant, signal)
+          if (signal.aborted) break
+        }
+        if (cleanedText.length > 0 || commands.length === 0) {
+          this.pendingTextLines.push(cleanedText)
+          if (this.pendingStartLine === null) this.pendingStartLine = node.line
+          this.pendingEndLine = node.line
+        }
+        continue
+      }
+
+      if (node.kind === 'command') {
+        const cmd = node.command
+        const executed = await this.executeCommand(cmd, instant, signal)
+        if (signal.aborted) break
+
+        if (this.stepPauseRequested !== null) {
+          this.paused = true
+          this.pauseReason = this.stepPauseRequested
+          break
+        }
+
+        // Before `[k]` is registered, stop after executing a registered command
+        // or at `[k]`/`[end]` so every command can be stepped and inspected.
+        if (!hasKCommand && (executed || cmd.name === 'k' || cmd.name === 'end')) {
+          if (cmd.name === 'k' && (this.pendingTextLines.length > 0 || this.pendingSpeaker !== '')) {
+            this.commitDialogueInternal(cmd.line, instant)
+          }
+          this.paused = true
+          this.pauseReason = executed ? `cmd:${cmd.name}` : cmd.name
+          break
+        }
+      }
+    }
+
+    if (this.pc > stepStartPc) {
+      this.step += 1
+      if (stepStartLine !== null && stepEndLine !== null) {
+        this.sourceRange = [stepStartLine, stepEndLine]
+      }
+    }
+
+    if (this.pc >= this.script.nodes.length && !this.paused) {
+      this.paused = true
+      this.pauseReason = 'end'
+    }
+
+    this.emit()
+    return this.getState()
+  }
+
+  async prevStep(): Promise<RuntimeState> {
+    if (!this.script) return this.getState()
+    const target = Math.max(1, this.step - 1)
+    return this.seekToStep(target)
+  }
+
+  async seekToStep(targetStep: number): Promise<RuntimeState> {
+    if (!this.script) return this.getState()
+    const clampedTarget = Math.max(1, Math.floor(targetStep))
+    this.abortExecution()
+    this.resetInternalState()
+
+    while (this.step < clampedTarget && this.pc < this.script.nodes.length) {
+      const isFinalTargetStep = this.step + 1 === clampedTarget
+      await this.nextStep({ instant: !isFinalTargetStep })
+      if (this.abortController.signal.aborted) break
+    }
+
+    // Ensure seek/rollback snaps typewriter reveal cleanly without re-typing.
+    if (this.dialogue.visible) {
+      this.dialogue = {
+        ...this.dialogue,
+        instantReveal: true,
+      }
+    }
+
+    this.emit()
+    return this.getState()
+  }
+
+  /**
+   * Click-to-seek helper for Debug Inspector Source tab: seeks to the step
+   * whose execution reaches or crosses `targetLine`.
+   */
+  async seekToLine(targetLine: number): Promise<RuntimeState> {
+    if (!this.script) return this.getState()
+    this.abortExecution()
+    this.resetInternalState()
+
+    while (this.pc < this.script.nodes.length) {
+      await this.nextStep({ instant: true })
+      if (this.abortController.signal.aborted) break
+      if (this.sourceRange && this.sourceRange[1] >= targetLine) {
+        break
+      }
+    }
+
+    if (this.dialogue.visible) {
+      this.dialogue = { ...this.dialogue, instantReveal: true }
+    }
+    this.emit()
+    return this.getState()
+  }
+
+  async executeCommand(
+    cmd: ParsedCommand,
+    instant: boolean,
+    signal: AbortSignal,
+  ): Promise<boolean> {
+    const handler = commandRegistry.get(cmd.name)
+    if (!handler) {
+      this.recordGapInternal(
+        cmd.line,
+        cmd.name,
+        cmd.raw,
+        'Unimplemented command',
+      )
+      return false
+    }
+
+    const ctx = this.createCommandContext(instant, signal)
+    await handler.execute(ctx, cmd.args, cmd.raw, cmd.line)
+    return true
+  }
+
+  private createCommandContext(
+    instant: boolean,
+    signal: AbortSignal,
+  ): CommandContext {
+    const script = this.script
+    return {
+      region: script?.region ?? 'JP',
+      scriptId: script?.scriptId ?? '',
+      instant,
+      signal,
+      stage: this.stage,
+      audio: this.audio,
+      loader: this.loader,
+      getState: () => this.getState(),
+      setCharacterSlot: (slot, state) => {
+        this.characters[slot] = { ...state }
+      },
+      deleteCharacterSlot: (slot) => {
+        delete this.characters[slot]
+      },
+      setFullScreen: (enabled) => {
+        this.fullScreen = enabled
+        this.stage?.setFullScreen(enabled)
+      },
+      setDialogueVisible: (visible) => {
+        this.dialogue = { ...this.dialogue, visible }
+      },
+      appendDialogueLine: (raw, line) => {
+        this.pendingTextLines.push(raw)
+        if (this.pendingStartLine === null) this.pendingStartLine = line
+        this.pendingEndLine = line
+      },
+      setSpeaker: (raw, line) => {
+        this.pendingSpeaker = raw.replace(/^＠/, '')
+        if (this.pendingStartLine === null) this.pendingStartLine = line
+        this.pendingEndLine = line
+      },
+      commitDialogue: (line) => {
+        this.commitDialogueInternal(line, instant)
+      },
+      clearPendingDialogue: () => {
+        this.pendingSpeaker = ''
+        this.pendingTextLines = []
+        this.pendingStartLine = null
+        this.pendingEndLine = null
+      },
+      requestPause: (reason) => {
+        this.stepPauseRequested = reason
+      },
+      registerWait: (
+        channel: string,
+        handle: WaitHandle | Promise<void>,
+        target?: string,
+        subTarget?: string,
+      ) => {
+        this.waits.register(channel, handle, target, subTarget)
+      },
+      awaitWait: (
+        channel: string,
+        target?: string,
+        subTarget?: string,
+        waitSignal?: AbortSignal,
+      ) => this.waits.awaitChannel(channel, target, subTarget, waitSignal ?? signal),
+      settleAllWaits: () => {
+        this.waits.settleAll()
+      },
+      waitSeconds: (sec, waitSignal) =>
+        this.waits.waitSeconds(sec, instant, waitSignal ?? signal),
+      waitTouch: (waitSignal) =>
+        this.waits.waitTouch(instant, waitSignal ?? signal),
+      recordGap: (line, command, raw, reason) => {
+        this.recordGapInternal(line, command, raw, reason)
+      },
+    }
+  }
+
+  private commitDialogueInternal(line: number, instant: boolean): void {
+    const rawText = this.pendingTextLines.join('\n')
+    const startLine = this.pendingStartLine ?? line
+    const endLine = Math.max(this.pendingEndLine ?? line, line)
+    const range: [number, number] = [startLine, endLine]
+
+    this.dialogue = {
+      visible: true,
+      speaker: this.pendingSpeaker,
+      rawText,
+      commitId: this.dialogue.commitId + 1,
+      instantReveal: instant,
+      sourceRange: range,
+    }
+
+    this.history.push({
+      step: this.step + 1,
+      speaker: this.pendingSpeaker,
+      rawText,
+      sourceRange: range,
+    })
+
+    this.pendingSpeaker = ''
+    this.pendingTextLines = []
+    this.pendingStartLine = null
+    this.pendingEndLine = null
+  }
+
+  private recordGapInternal(
+    line: number,
+    command: string,
+    raw: string,
+    reason: string,
+  ): void {
+    const exists = this.gaps.some(
+      (g) => g.line === line && g.command === command && g.raw === raw,
+    )
+    if (!exists) {
+      this.gaps.push({ line, command, raw, reason })
+    }
+  }
+
+  dispose(): void {
+    this.abortExecution()
+    this.listeners.clear()
+  }
+}

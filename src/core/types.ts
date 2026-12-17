@@ -1,0 +1,246 @@
+export type Region = 'JP' | 'NA' | 'CN' | 'KR' | 'TW'
+
+export const VALID_REGIONS: readonly Region[] = ['JP', 'NA', 'CN', 'KR', 'TW']
+
+export interface ParsedCommand {
+  name: string
+  args: string[]
+  raw: string
+  line: number
+  inline?: boolean
+}
+
+export type ScriptNode =
+  | { kind: 'command'; command: ParsedCommand }
+  | { kind: 'speaker'; raw: string; line: number }
+  | { kind: 'text'; raw: string; line: number }
+  | { kind: 'blank'; line: number }
+  | { kind: 'comment'; raw: string; line: number }
+
+export interface ParsedScript {
+  region: Region
+  scriptId: string
+  rawText: string
+  lines: string[]
+  nodes: ScriptNode[]
+}
+
+export interface CharacterSlotState {
+  slot: string
+  charaGraphId: string
+  basePosition: 0 | 1 | 2
+  baseName: string
+  visible: boolean
+  alpha: number
+  face: number
+  depth: number
+  scale: number
+}
+
+export interface BackgroundState {
+  bgId: string | null
+  fullWidth: boolean
+  transitioning: boolean
+  progress: number
+}
+
+export interface FadeState {
+  color: number
+  alpha: number
+  active: boolean
+  progress: number
+  withFrameFade: boolean
+}
+
+export interface DialogueState {
+  visible: boolean
+  speaker: string
+  rawText: string
+  commitId: number
+  instantReveal: boolean
+  sourceRange: [number, number] | null
+}
+
+export interface HistoryEntry {
+  step: number
+  speaker: string
+  rawText: string
+  sourceRange: [number, number] | null
+}
+
+export interface BgmTelemetry {
+  name: string
+  src: string
+  currentGain: number
+  targetGain: number
+  paused: boolean
+  playing: boolean
+  currentTime: number
+  duration: number
+  rms: number
+  peak: number
+}
+
+export interface AudioTelemetry {
+  bgm: BgmTelemetry | null
+  seCount: number
+  voicePlaying: boolean
+  muted: boolean
+  masterVolume: number
+  bgmVolume: number
+  seVolume: number
+  voiceVolume: number
+  masterRms: number
+  masterPeak: number
+  audioContextState: string
+  stopAllCount: number
+  prefetchedBgmNames: string[]
+}
+
+export interface GapRecord {
+  line: number
+  command: string
+  raw: string
+  reason: string
+}
+
+export interface RuntimeState {
+  region: Region
+  scriptId: string
+  step: number
+  pc: number
+  totalNodes: number
+  paused: boolean
+  pauseReason: string | null
+  sourceRange: [number, number] | null
+  fullScreen: boolean
+  background: BackgroundState
+  fade: FadeState
+  characters: Record<string, CharacterSlotState>
+  dialogue: DialogueState
+  history: HistoryEntry[]
+  audio: AudioTelemetry
+  gaps: GapRecord[]
+  loading: boolean
+  error: string | null
+}
+
+export interface WaitHandle {
+  promise: Promise<void>
+  settleNow: () => void
+}
+
+export interface StageFadeOptions {
+  color: number
+  fromAlpha?: number
+  toAlpha: number
+  durationSec: number
+  instant?: boolean
+  withFrameFade?: boolean
+}
+
+export interface StageBackgroundOptions {
+  bgId: string
+  texture: import('pixi.js').Texture
+  durationSec: number
+  fullWidth?: boolean
+  instant?: boolean
+}
+
+export interface StageController {
+  readonly logicalWidth: number
+  readonly logicalHeight: number
+  setFullScreen(enabled: boolean): void
+  setBackground(options: StageBackgroundOptions): WaitHandle
+  getBackgroundState(): BackgroundState
+  startFade(options: StageFadeOptions): WaitHandle
+  waitFade(): Promise<void>
+  getFadeState(): FadeState
+  clearSceneAndOverlays(): void
+}
+
+export interface AudioController {
+  playBgm(
+    name: string,
+    fadeSec: number,
+    volume: number,
+    opts?: { instant?: boolean; region?: Region },
+  ): Promise<void>
+  stopBgm(fadeOutSec?: number): void
+  prefetchBgm(name: string, region?: Region): void
+  playSe(
+    id: string,
+    url: string,
+    opts?: { volume?: number; loop?: boolean },
+  ): Promise<void>
+  stopSe(id?: string, fadeOutSec?: number): void
+  playVoice(id: string, url: string, opts?: { volume?: number }): Promise<void>
+  stopVoice(): void
+  stopAll(): void
+  getBgmState(): BgmTelemetry | null
+  getTelemetry(): AudioTelemetry
+  setMuted(muted: boolean): void
+  setMasterVolume(volume: number): void
+  setBgmVolume(volume: number): void
+  setSeVolume(volume: number): void
+  setVoiceVolume(volume: number): void
+  resumeOnUserGesture(): Promise<void>
+  dispose(): void
+}
+
+export interface AssetLoaderController {
+  getScriptUrl(region: Region, scriptId: string): string
+  getBackgroundUrl(region: Region, bgId: string): string
+  getBgmUrl(region: Region, bgmName: string): string
+  loadScript(region: Region, scriptId: string, signal?: AbortSignal): Promise<string>
+  loadTexture(url: string, signal?: AbortSignal): Promise<import('pixi.js').Texture>
+  clearCache(): Promise<void>
+  getCachedCount(): number
+}
+
+export interface CommandContext {
+  readonly region: Region
+  readonly scriptId: string
+  readonly instant: boolean
+  readonly signal: AbortSignal
+  readonly stage: StageController | null
+  readonly audio: AudioController
+  readonly loader: AssetLoaderController
+  getState(): RuntimeState
+  setCharacterSlot(slot: string, state: CharacterSlotState): void
+  deleteCharacterSlot(slot: string): void
+  setFullScreen(enabled: boolean): void
+  setDialogueVisible(visible: boolean): void
+  appendDialogueLine(raw: string, line: number): void
+  setSpeaker(raw: string, line: number): void
+  commitDialogue(line: number): void
+  clearPendingDialogue(): void
+  requestPause(reason: string): void
+  registerWait(
+    channel: string,
+    handle: WaitHandle | Promise<void>,
+    target?: string,
+    subTarget?: string,
+  ): void
+  awaitWait(
+    channel: string,
+    target?: string,
+    subTarget?: string,
+    signal?: AbortSignal,
+  ): Promise<void>
+  settleAllWaits(): void
+  waitSeconds(sec: number, signal?: AbortSignal): Promise<void>
+  waitTouch(signal?: AbortSignal): Promise<void>
+  recordGap(line: number, command: string, raw: string, reason: string): void
+}
+
+export interface CommandHandler {
+  readonly name: string
+  readonly description?: string
+  execute(
+    ctx: CommandContext,
+    args: string[],
+    raw: string,
+    line: number,
+  ): void | Promise<void>
+}
