@@ -179,6 +179,7 @@ export interface RuntimeState {
   pauseReason: string | null
   sourceRange: [number, number] | null
   fullScreen: boolean
+  skipEnabled: boolean
   background: BackgroundState
   fade: FadeState
   flash?: FlashState
@@ -418,6 +419,7 @@ export interface CommandContext {
   deleteCharacterSlot(slot: string): void
   setCharaTalk(state: CharacterTalkState): void
   setFullScreen(enabled: boolean): void
+  setSkipEnabled(enabled: boolean): void
   setDialogueVisible(visible: boolean): void
   hasLaterSeStop?(seId: string, fromLine: number): boolean
   appendDialogueLine(raw: string, line: number): void

@@ -65,6 +65,7 @@ export class ScriptRuntime {
   private pauseReason: string | null = null
   private sourceRange: [number, number] | null = null
   private fullScreen = false
+  private skipEnabled = true
   private characters: Record<string, CharacterSlotState> = {}
   private charaTalk: CharacterTalkState = createDefaultCharaTalk()
   private dialogue: DialogueState = createEmptyDialogue()
@@ -138,6 +139,7 @@ export class ScriptRuntime {
       pauseReason: this.pauseReason,
       sourceRange: this.sourceRange ? [...this.sourceRange] : null,
       fullScreen: this.fullScreen,
+      skipEnabled: this.skipEnabled,
       background: this.stage?.getBackgroundState() ?? {
         bgId: null,
         fullWidth: false,
@@ -234,6 +236,7 @@ export class ScriptRuntime {
     this.pauseReason = null
     this.sourceRange = null
     this.fullScreen = false
+    this.skipEnabled = true
     this.characters = {}
     this.charaTalk = createDefaultCharaTalk()
     this.dialogue = createEmptyDialogue()
@@ -492,6 +495,9 @@ export class ScriptRuntime {
       setFullScreen: (enabled) => {
         this.fullScreen = enabled
         this.stage?.setFullScreen(enabled)
+      },
+      setSkipEnabled: (enabled) => {
+        this.skipEnabled = enabled
       },
       setDialogueVisible: (visible) => {
         if (this.dialogue.visible === visible) return
