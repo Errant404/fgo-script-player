@@ -623,6 +623,26 @@ export interface StageCharacterEdgeBlurOptions {
   instant?: boolean
 }
 
+export type CharacterRollAxis = 'x' | 'y' | 'z'
+
+export interface StageCharacterRollOptions {
+  slot: string
+  angleDeg: number
+  durationSec: number
+  pivotX?: number
+  pivotY?: number
+  instant?: boolean
+}
+
+export interface StageCharacterRollAxisOptions {
+  slot: string
+  axis: CharacterRollAxis
+  angleDeg: number
+  durationSec: number
+  loop?: boolean
+  instant?: boolean
+}
+
 export interface StageCharacterShakeOptions {
   slot: string
   cycleSec: number
@@ -676,6 +696,10 @@ export interface StageCharacterSpriteState {
   shakeOffsetY?: number
   specialEffect?: string | null
   overlay?: boolean
+  rollDeg?: number
+  rollAxisXDeg?: number
+  rollAxisYDeg?: number
+  rollLooping?: boolean
 }
 export interface StageController {
   readonly logicalWidth: number
@@ -711,6 +735,9 @@ export interface StageController {
   changeCharacter?(options: StageCharacterChangeOptions): WaitHandle
   moveCharacter?(options: StageCharacterMoveOptions): WaitHandle
   moveCharacterScale?(options: StageCharacterMoveScaleOptions): WaitHandle
+  rollCharacter?(options: StageCharacterRollOptions): WaitHandle
+  rollCharacterAxis?(options: StageCharacterRollAxisOptions): WaitHandle
+  stopCharacterRollAxisLoop?(slot: string): void
   shakeCharacter?(options: StageCharacterShakeOptions): WaitHandle
   stopCharacterShake?(slot?: string): void
   startCharacterCutin?(options: StageCharacterCutinOptions): WaitHandle

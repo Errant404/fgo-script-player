@@ -15,6 +15,7 @@ import {
 import type {
   CharacterChangeTransition,
   CharacterFilterSpec,
+  CharacterRollAxis,
   CharacterSpecialEffectMode,
   CharacterTalkState,
   CharacterTalkVisual,
@@ -23,6 +24,8 @@ import type {
   StageCharacterFadeOutOptions,
   StageCharacterMoveOptions,
   StageCharacterMoveScaleOptions,
+  StageCharacterRollAxisOptions,
+  StageCharacterRollOptions,
   StageCharacterShakeOptions,
   StageCharacterSpecialEffectOptions,
   StageCharacterSpriteState,
@@ -110,6 +113,19 @@ const SPECIAL_EFFECT_ENEMY_ERASE_TINT = 0xff8866 // Crimson-ember disintegration
 const SPECIAL_EFFECT_SPIRIT_ERASE_TINT = 0xc8f0ff // Cyan-white spirit dissolve for erasure/wipe
 const SPECIAL_EFFECT_APPEAR_TINT = 0xfff2c2 // Luminous golden-white materialization for appearance
 
+interface CharacterRollState {
+  rollDeg: number
+  rollAxisXDeg: number
+  rollAxisYDeg: number
+  pivotX: number
+  pivotY: number
+}
+
+interface ActiveCharaRollAxisLoop {
+  axis: CharacterRollAxis
+  degPerSec: number
+}
+
 interface CharacterSpriteEntry {
   slot: string
   charaGraphId: string
@@ -124,6 +140,11 @@ interface CharacterSpriteEntry {
   shakeOffsetX: number
   shakeOffsetY: number
   scale: number
+  rollDeg: number
+  rollAxisXDeg: number
+  rollAxisYDeg: number
+  rollPivotX: number
+  rollPivotY: number
   depth: number
   shadow: boolean
   filter: CharacterFilterSpec | null
@@ -134,6 +155,8 @@ interface CharacterSpriteEntry {
   tween: ActiveCharaTween | null
   moveTween: ActiveCharaMoveTween | null
   scaleTween: Tween | null
+  rollTween: Tween | null
+  rollAxisLoop: ActiveCharaRollAxisLoop | null
   shakeTween: ActiveCharaShakeTween | null
   specialEffectTween: ActiveCharaSpecialEffectTween | null
   changeTween: ActiveCharaChangeTween | null
@@ -158,6 +181,7 @@ export class CharacterLayer implements StageLayer {
   private readonly characterFaces = new Map<string, number>()
   private readonly characterShadows = new Map<string, boolean>()
   private readonly characterFilters = new Map<string, CharacterFilterSpec | null>()
+  private readonly characterRolls = new Map<string, CharacterRollState>()
   private readonly characterSprites = new Map<string, CharacterSpriteEntry>()
   private charaTalkState: CharacterTalkState = {
     enabled: true,
@@ -211,6 +235,7 @@ export class CharacterLayer implements StageLayer {
       entry.sprite.scale.set(coverScale * entry.scale)
       entry.sprite.x = this.logicalWidth / 2 + entry.x + entry.shakeOffsetX
       entry.sprite.y = this.resolveSpriteY(entry, entry.y, entry.shakeOffsetY)
+      this.applyRollTransform(entry)
       this.applyCharaTalkToEntry(entry)
       return
     }
@@ -225,6 +250,7 @@ export class CharacterLayer implements StageLayer {
       entry.sprite.scale.set(baseScale * entry.scale)
       entry.sprite.x = this.logicalWidth / 2 + entry.x + entry.shakeOffsetX
       entry.sprite.y = this.resolveSpriteY(entry, entry.y, entry.shakeOffsetY)
+      this.applyRollTransform(entry)
       this.applyCharaTalkToEntry(entry)
       return
     }
@@ -237,7 +263,187 @@ export class CharacterLayer implements StageLayer {
       shakeOffsetX: entry.shakeOffsetX,
       shakeOffsetY: entry.shakeOffsetY,
     })
+    this.applyRollTransform(entry)
     this.applyCharaTalkToEntry(entry)
+  }
+
+  private applyRollTransform(entry: CharacterSpriteEntry): void {
+    // Unity Z-rotation is CCW-positive; PixiJS sprite.rotation is CW-positive in radians.
+    const radZ = -(entry.rollDeg * Math.PI) / 180
+    entry.sprite.rotation = radZ
+
+    const cosY = Math.cos((entry.rollAxisYDeg * Math.PI) / 180)
+    const cosX = Math.cos((entry.rollAxisXDeg * Math.PI) / 180)
+    entry.sprite.scale.set(
+      Math.abs(entry.sprite.scale.x) * cosY,
+      Math.abs(entry.sprite.scale.y) * cosX,
+    )
+
+    if (
+      (entry.rollPivotX !== 0 || entry.rollPivotY !== 0) &&
+      entry.rollDeg !== 0
+    ) {
+      const px = entry.rollPivotX
+      const py = -entry.rollPivotY
+      const cosZ = Math.cos(radZ)
+      const sinZ = Math.sin(radZ)
+      entry.sprite.x = entry.sprite.x + px - px * cosZ + py * sinZ
+      entry.sprite.y = entry.sprite.y + py - px * sinZ - py * cosZ
+    }
+  }
+
+  private persistRollState(entry: CharacterSpriteEntry): void {
+    this.characterRolls.set(entry.slot, {
+      rollDeg: entry.rollDeg,
+      rollAxisXDeg: entry.rollAxisXDeg,
+      rollAxisYDeg: entry.rollAxisYDeg,
+      pivotX: entry.rollPivotX,
+      pivotY: entry.rollPivotY,
+    })
+  }
+
+  rollCharacter(options: StageCharacterRollOptions): WaitHandle {
+    const { slot, angleDeg, durationSec, pivotX, pivotY, instant = false } = options
+    const targetAngle = Number.isFinite(angleDeg) ? angleDeg : 0
+    const safeDuration = Math.max(0, Number.isFinite(durationSec) ? durationSec : 0)
+
+    const existingRoll = this.characterRolls.get(slot)
+    const nextPivotX =
+      pivotX !== undefined && Number.isFinite(pivotX)
+        ? pivotX
+        : (existingRoll?.pivotX ?? 0)
+    const nextPivotY =
+      pivotY !== undefined && Number.isFinite(pivotY)
+        ? pivotY
+        : (existingRoll?.pivotY ?? 0)
+
+    const entry = this.characterSprites.get(slot)
+    if (!entry) {
+      this.characterRolls.set(slot, {
+        rollDeg: targetAngle,
+        rollAxisXDeg: existingRoll?.rollAxisXDeg ?? 0,
+        rollAxisYDeg: existingRoll?.rollAxisYDeg ?? 0,
+        pivotX: nextPivotX,
+        pivotY: nextPivotY,
+      })
+      return resolvedWaitHandle()
+    }
+
+    if (entry.rollTween) {
+      entry.rollTween.cancel()
+      entry.rollTween = null
+    }
+    entry.rollAxisLoop = null
+    entry.rollPivotX = nextPivotX
+    entry.rollPivotY = nextPivotY
+
+    if (instant || safeDuration <= 0) {
+      entry.rollDeg = targetAngle
+      this.persistRollState(entry)
+      this.layoutCharacterSprite(entry)
+      return resolvedWaitHandle()
+    }
+
+    const fromAngle = entry.rollDeg
+    const tween = new Tween({
+      durationSec: safeDuration,
+      onUpdate: (t) => {
+        entry.rollDeg = lerp(fromAngle, targetAngle, t)
+        this.persistRollState(entry)
+        this.layoutCharacterSprite(entry)
+      },
+      onComplete: () => {
+        if (entry.rollTween === tween) {
+          entry.rollTween = null
+        }
+      },
+    })
+    entry.rollTween = tween
+    return tween.toWaitHandle()
+  }
+
+  rollCharacterAxis(options: StageCharacterRollAxisOptions): WaitHandle {
+    const { slot, axis, angleDeg, durationSec, loop = false, instant = false } = options
+    const targetAngle = Number.isFinite(angleDeg) ? angleDeg : 0
+    const safeDuration = Math.max(0, Number.isFinite(durationSec) ? durationSec : 0)
+
+    const existingRoll = this.characterRolls.get(slot) ?? {
+      rollDeg: 0,
+      rollAxisXDeg: 0,
+      rollAxisYDeg: 0,
+      pivotX: 0,
+      pivotY: 0,
+    }
+
+    const applyAxisAngle = (target: CharacterRollState, deg: number) => {
+      if (axis === 'x') target.rollAxisXDeg = deg
+      else if (axis === 'y') target.rollAxisYDeg = deg
+      else target.rollDeg = deg
+    }
+
+    const entry = this.characterSprites.get(slot)
+    if (!entry) {
+      const updated = { ...existingRoll }
+      applyAxisAngle(updated, targetAngle)
+      this.characterRolls.set(slot, updated)
+      return resolvedWaitHandle()
+    }
+
+    if (entry.rollTween) {
+      entry.rollTween.cancel()
+      entry.rollTween = null
+    }
+    entry.rollAxisLoop = null
+
+    if (loop && !instant && safeDuration > 0 && targetAngle !== 0) {
+      entry.rollAxisLoop = {
+        axis,
+        degPerSec: targetAngle / safeDuration,
+      }
+      return resolvedWaitHandle()
+    }
+
+    const getEntryAxisAngle = () =>
+      axis === 'x'
+        ? entry.rollAxisXDeg
+        : axis === 'y'
+          ? entry.rollAxisYDeg
+          : entry.rollDeg
+    const setEntryAxisAngle = (deg: number) => {
+      if (axis === 'x') entry.rollAxisXDeg = deg
+      else if (axis === 'y') entry.rollAxisYDeg = deg
+      else entry.rollDeg = deg
+    }
+
+    if (instant || safeDuration <= 0) {
+      setEntryAxisAngle(targetAngle)
+      this.persistRollState(entry)
+      this.layoutCharacterSprite(entry)
+      return resolvedWaitHandle()
+    }
+
+    const fromAngle = getEntryAxisAngle()
+    const tween = new Tween({
+      durationSec: safeDuration,
+      onUpdate: (t) => {
+        setEntryAxisAngle(lerp(fromAngle, targetAngle, t))
+        this.persistRollState(entry)
+        this.layoutCharacterSprite(entry)
+      },
+      onComplete: () => {
+        if (entry.rollTween === tween) {
+          entry.rollTween = null
+        }
+      },
+    })
+    entry.rollTween = tween
+    return tween.toWaitHandle()
+  }
+
+  stopCharacterRollAxisLoop(slot: string): void {
+    const entry = this.characterSprites.get(slot)
+    if (!entry) return
+    entry.rollAxisLoop = null
   }
 
   setCharacterDepth(slot: string, depth: number): void {
@@ -391,6 +597,7 @@ export class CharacterLayer implements StageLayer {
       const sprite = new Sprite(texture)
       sprite.label = `chara:${slot}`
       ;(overlay ? this.overlayContainer : this.container).addChild(sprite)
+      const storedRoll = this.characterRolls.get(slot)
       entry = {
         slot,
         charaGraphId,
@@ -405,6 +612,11 @@ export class CharacterLayer implements StageLayer {
         shakeOffsetX: 0,
         shakeOffsetY: 0,
         scale,
+        rollDeg: storedRoll?.rollDeg ?? 0,
+        rollAxisXDeg: storedRoll?.rollAxisXDeg ?? 0,
+        rollAxisYDeg: storedRoll?.rollAxisYDeg ?? 0,
+        rollPivotX: storedRoll?.pivotX ?? 0,
+        rollPivotY: storedRoll?.pivotY ?? 0,
         depth,
         shadow: resolvedShadow,
         filter: resolvedFilter,
@@ -415,6 +627,8 @@ export class CharacterLayer implements StageLayer {
         tween: null,
         moveTween: null,
         scaleTween: null,
+        rollTween: null,
+        rollAxisLoop: null,
         shakeTween: null,
         specialEffectTween: null,
         changeTween: null,
@@ -1156,6 +1370,10 @@ export class CharacterLayer implements StageLayer {
         shakeOffsetY: entry.shakeOffsetY,
         specialEffect: fxTransitioning && fxTween ? fxTween.effectType : null,
         overlay: entry.overlay,
+        rollDeg: entry.rollDeg,
+        rollAxisXDeg: entry.rollAxisXDeg,
+        rollAxisYDeg: entry.rollAxisYDeg,
+        rollLooping: entry.rollAxisLoop !== null,
       }
     }
     return out
@@ -1255,6 +1473,15 @@ export class CharacterLayer implements StageLayer {
       }
 
       entry.scaleTween?.step(dtSec)
+      entry.rollTween?.step(dtSec)
+      if (entry.rollAxisLoop) {
+        const deltaDeg = entry.rollAxisLoop.degPerSec * dtSec
+        if (entry.rollAxisLoop.axis === 'x') entry.rollAxisXDeg += deltaDeg
+        else if (entry.rollAxisLoop.axis === 'y') entry.rollAxisYDeg += deltaDeg
+        else entry.rollDeg += deltaDeg
+        this.persistRollState(entry)
+        this.layoutCharacterSprite(entry)
+      }
 
       const shakeTween = entry.shakeTween
       if (shakeTween && !shakeTween.settled) {
@@ -1334,6 +1561,7 @@ export class CharacterLayer implements StageLayer {
     this.characterFaces.clear()
     this.characterShadows.clear()
     this.characterFilters.clear()
+    this.characterRolls.clear()
     for (const entry of this.characterSprites.values()) {
       if (entry.tween && !entry.tween.settled) {
         entry.tween.settled = true
@@ -1349,6 +1577,11 @@ export class CharacterLayer implements StageLayer {
         entry.scaleTween.cancel()
         entry.scaleTween = null
       }
+      if (entry.rollTween) {
+        entry.rollTween.cancel()
+        entry.rollTween = null
+      }
+      entry.rollAxisLoop = null
       this.stopEntryShake(entry)
       this.cancelSpecialEffectTween(entry)
       this.cancelChangeTween(entry)

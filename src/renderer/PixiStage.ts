@@ -40,6 +40,8 @@ import type {
   StageCharacterFadeOutOptions,
   StageCharacterMoveOptions,
   StageCharacterMoveScaleOptions,
+  StageCharacterRollAxisOptions,
+  StageCharacterRollOptions,
   StageCharacterShakeOptions,
   StageCharacterSpecialEffectOptions,
   StageCharacterSpriteState,
@@ -329,6 +331,18 @@ export class PixiStage implements StageController {
 
   moveCharacterScale(options: StageCharacterMoveScaleOptions): WaitHandle {
     return this.characters.moveCharacterScale(options)
+  }
+
+  rollCharacter(options: StageCharacterRollOptions): WaitHandle {
+    return this.characters.rollCharacter(options)
+  }
+
+  rollCharacterAxis(options: StageCharacterRollAxisOptions): WaitHandle {
+    return this.characters.rollCharacterAxis(options)
+  }
+
+  stopCharacterRollAxisLoop(slot: string): void {
+    this.characters.stopCharacterRollAxisLoop(slot)
   }
 
   shakeCharacter(options: StageCharacterShakeOptions): WaitHandle {
