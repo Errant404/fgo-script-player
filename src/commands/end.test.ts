@@ -56,7 +56,6 @@ function createMockAudio(): AudioController {
 
 function createMockLoader(): AssetLoaderController {
   return {
-    getScriptUrl: () => '',
     getBackgroundUrl: () => '',
     getBgmUrl: () => '',
     getSeUrl: () => '',

@@ -1,4 +1,5 @@
 import { Texture } from 'pixi.js'
+import { fetchScriptMeta } from '../services/atlasApi.ts'
 import type { AssetLoaderController, Region } from './types.ts'
 
 const ATLAS_STATIC_BASE = 'https://static.atlasacademy.io'
@@ -16,20 +17,6 @@ export class AssetLoader implements AssetLoaderController {
   private readonly blobUrlMap = new Map<string, string>()
   private readonly scriptMemoryCache = new Map<string, string>()
   private readonly lruKeys: string[] = []
-
-  getScriptUrl(region: Region, scriptId: string): string {
-    let scriptPath: string
-    if (scriptId === 'WarEpilogue108') {
-      scriptPath = '01/WarEpilogue108'
-    } else if (scriptId.startsWith('94')) {
-      scriptPath = `94/${scriptId.slice(0, 4)}/${scriptId}`
-    } else if (scriptId.startsWith('0') || scriptId.startsWith('9')) {
-      scriptPath = `${scriptId.slice(0, 2)}/${scriptId}`
-    } else {
-      scriptPath = `Common/${scriptId}`
-    }
-    return `${ATLAS_STATIC_BASE}/${region}/Script/${scriptPath}.txt`
-  }
 
   getBackgroundUrl(region: Region, bgId: string): string {
     return `${ATLAS_STATIC_BASE}/${region}/Back/back${bgId}.png`
@@ -61,6 +48,7 @@ export class AssetLoader implements AssetLoaderController {
     region: Region,
     scriptId: string,
     signal?: AbortSignal,
+    scriptUrl?: string,
   ): Promise<string> {
     const cacheKey = `${region}:${scriptId}`
     const cached = this.scriptMemoryCache.get(cacheKey)
@@ -68,7 +56,18 @@ export class AssetLoader implements AssetLoaderController {
       return cached
     }
 
-    const url = this.getScriptUrl(region, scriptId)
+    let url = scriptUrl?.trim() || ''
+    if (!url) {
+      const meta = await fetchScriptMeta(region, scriptId, signal)
+      if (signal?.aborted) {
+        throw new DOMException('Aborted', 'AbortError')
+      }
+      if (!meta?.script) {
+        throw new Error(`Failed to resolve script URL for ${region}/${scriptId}`)
+      }
+      url = meta.script
+    }
+
     const res = await fetch(url, { signal })
     if (!res.ok) {
       throw new Error(`Failed to load script ${region}/${scriptId}: HTTP ${res.status}`)

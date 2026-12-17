@@ -3,22 +3,36 @@ import type { QuestNice, Region, WarBasic, WarNice } from '../types/atlas.ts'
 export const API_HOST = 'https://api.atlasacademy.io'
 
 const jsonMemoryCache = new Map<string, unknown>()
+const inFlightJsonRequests = new Map<string, Promise<unknown>>()
 
 async function fetchJsonCached<T>(url: string, signal?: AbortSignal): Promise<T> {
   if (jsonMemoryCache.has(url)) {
     return jsonMemoryCache.get(url) as T
   }
-  const res = await fetch(url, { signal })
-  if (!res.ok) {
-    throw new Error(`HTTP ${res.status} fetching ${url}`)
+  const existing = inFlightJsonRequests.get(url)
+  if (existing) {
+    return (await existing) as T
   }
-  const data = (await res.json()) as T
-  jsonMemoryCache.set(url, data)
-  return data
+  const req = (async () => {
+    const res = await fetch(url, { signal })
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status} fetching ${url}`)
+    }
+    const data = (await res.json()) as T
+    jsonMemoryCache.set(url, data)
+    return data
+  })()
+  inFlightJsonRequests.set(url, req)
+  try {
+    return await req
+  } finally {
+    inFlightJsonRequests.delete(url)
+  }
 }
 
 export function clearAtlasApiCache(): void {
   jsonMemoryCache.clear()
+  inFlightJsonRequests.clear()
 }
 
 export async function fetchWarList(

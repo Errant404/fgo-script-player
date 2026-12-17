@@ -77,11 +77,11 @@ function createMockLoader(): AssetLoaderController & { loadedUrls: string[] } {
   const loadedUrls: string[] = []
   return {
     loadedUrls,
-    getScriptUrl: (region, scriptId) => base.getScriptUrl(region, scriptId),
     getBackgroundUrl: (region, bgId) => base.getBackgroundUrl(region, bgId),
     getBgmUrl: (region, bgmName) => base.getBgmUrl(region, bgmName),
     getSeUrl: (region, seId) => base.getSeUrl(region, seId),
-    loadScript: (region, scriptId, signal) => base.loadScript(region, scriptId, signal),
+    loadScript: (region, scriptId, signal, scriptUrl) =>
+      base.loadScript(region, scriptId, signal, scriptUrl),
     loadTexture: vi.fn(async (url: string) => {
       loadedUrls.push(url)
       return Texture.WHITE

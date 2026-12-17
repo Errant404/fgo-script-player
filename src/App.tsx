@@ -262,7 +262,7 @@ export function App() {
       const targetStep = Math.max(1, sel.resumeStep ?? 1)
 
       void services.loader
-        .loadScript(sel.region, sel.scriptId, controller.signal)
+        .loadScript(sel.region, sel.scriptId, controller.signal, sel.scriptUrl)
         .then(async (rawText) => {
           if (controller.signal.aborted) return
           const parsed = parseScript(rawText, sel.region, sel.scriptId)

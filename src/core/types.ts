@@ -255,12 +255,16 @@ export interface AudioController {
 }
 
 export interface AssetLoaderController {
-  getScriptUrl(region: Region, scriptId: string): string
   getBackgroundUrl(region: Region, bgId: string): string
   getBgmUrl(region: Region, bgmName: string): string
   getCharaFigureUrl?(region: Region, charaGraphId: string): string
   getSeUrl(region: Region, seId: string): string
-  loadScript(region: Region, scriptId: string, signal?: AbortSignal): Promise<string>
+  loadScript(
+    region: Region,
+    scriptId: string,
+    signal?: AbortSignal,
+    scriptUrl?: string,
+  ): Promise<string>
   loadTexture(url: string, signal?: AbortSignal): Promise<import('pixi.js').Texture>
   clearCache(): Promise<void>
   getCachedCount(): number
