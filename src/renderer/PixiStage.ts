@@ -55,6 +55,7 @@ export class PixiStage implements StageController {
 
   private fadeSprite: Sprite | null = null
   private currentBgSprite: Sprite | null = null
+  private readonly characterFaces = new Map<string, number>()
 
   private _logicalWidth = STAGE_WIDTH_STANDARD
   private readonly _logicalHeight = STAGE_HEIGHT
@@ -442,9 +443,18 @@ export class PixiStage implements StageController {
     return { ...this.fadeState }
   }
 
+  setCharacterFace(slot: string, face: number): void {
+    this.characterFaces.set(slot, face)
+  }
+
+  getCharacterFace(slot: string): number | undefined {
+    return this.characterFaces.get(slot)
+  }
+
   clearSceneAndOverlays(): void {
     this.cancelBgTween()
     this.cancelFadeTween()
+    this.characterFaces.clear()
     if (this.currentBgSprite) {
       this.backgroundLayer.removeChild(this.currentBgSprite)
       this.currentBgSprite.destroy()

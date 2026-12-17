@@ -156,6 +156,7 @@ export interface StageController {
   startFade(options: StageFadeOptions): WaitHandle
   waitFade(): Promise<void>
   getFadeState(): FadeState
+  setCharacterFace?(slot: string, face: number): void
   clearSceneAndOverlays(): void
 }
 
