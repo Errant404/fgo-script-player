@@ -83,6 +83,16 @@ export interface MaskState {
   progress: number
 }
 
+export interface ShakeState {
+  active: boolean
+  cycleSec: number
+  xAmp: number
+  yAmp: number
+  durationSec: number
+  offsetX: number
+  offsetY: number
+}
+
 export interface DialogueState {
   visible: boolean
   speaker: string
@@ -151,6 +161,7 @@ export interface RuntimeState {
   background: BackgroundState
   fade: FadeState
   wipe: WipeState
+  shake: ShakeState
   characters: Record<string, CharacterSlotState>
   charaTalk: CharacterTalkState
   dialogue: DialogueState
@@ -187,6 +198,14 @@ export interface StageMaskOptions {
   color: number
   fromAlpha?: number
   toAlpha: number
+  durationSec: number
+  instant?: boolean
+}
+
+export interface StageShakeOptions {
+  cycleSec: number
+  xAmp: number
+  yAmp: number
   durationSec: number
   instant?: boolean
 }
@@ -258,6 +277,9 @@ export interface StageController {
   startWipe?(options: StageWipeOptions): WaitHandle
   clearWipe?(): void
   getWipeState?(): WipeState
+  startShake?(options: StageShakeOptions): WaitHandle
+  stopShake?(): void
+  getShakeState?(): ShakeState
   setCharaTalk?(state: CharacterTalkState): void
   getCharaTalkState?(): CharacterTalkState
   computeCharaTalkVisual?(slot: string, baseDepth?: number): CharacterTalkVisual

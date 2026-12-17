@@ -157,6 +157,15 @@ export class ScriptRuntime {
         range: 0,
         softness: 0,
       },
+      shake: this.stage?.getShakeState?.() ?? {
+        active: false,
+        cycleSec: 0,
+        xAmp: 0,
+        yAmp: 0,
+        durationSec: 0,
+        offsetX: 0,
+        offsetY: 0,
+      },
       characters: Object.fromEntries(
         Object.entries(this.characters).map(([k, v]) => [k, { ...v }]),
       ),
