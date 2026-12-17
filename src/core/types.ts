@@ -401,8 +401,9 @@ export interface AudioController {
   ): Promise<WaitHandle>
   stopSe(id?: string, fadeOutSec?: number): void
   playVoice(id: string, url: string, opts?: { volume?: number }): Promise<void>
-  stopVoice(): void
+  stopVoice(fadeOutSec?: number): void
   stopAll(): void
+  stopAllFade?(fadeOutSec?: number): void
   getBgmState(): BgmTelemetry | null
   getTelemetry(): AudioTelemetry
   setMuted(muted: boolean): void

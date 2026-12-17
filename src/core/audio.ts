@@ -129,6 +129,10 @@ export class AudioEngine implements AudioController {
     ReturnType<typeof setTimeout>
   >()
   private activeVoice: ActiveVoiceTrack | null = null
+  private readonly fadingOutVoice = new Map<
+    ActiveVoiceTrack,
+    ReturnType<typeof setTimeout>
+  >()
 
   private muted = false
   private masterVolume = 1.0
@@ -649,11 +653,39 @@ export class AudioEngine implements AudioController {
     }
   }
 
-  stopVoice(): void {
+  stopVoice(fadeOutSec = 0): void {
+    const safeFade = Math.max(0, Number.isFinite(fadeOutSec) ? fadeOutSec : 0)
+
+    if (safeFade <= 0) {
+      for (const [fadingTrack, timer] of this.fadingOutVoice) {
+        clearTimeout(timer)
+        this.teardownVoiceTrack(fadingTrack)
+      }
+      this.fadingOutVoice.clear()
+    }
+
     const track = this.activeVoice
     if (!track) return
     this.activeVoice = null
 
+    const ctx = this.audioCtx
+    if (ctx && track.gainNode && safeFade > 0) {
+      const now = ctx.currentTime
+      track.gainNode.gain.cancelScheduledValues(now)
+      track.gainNode.gain.setValueAtTime(track.gainNode.gain.value, now)
+      track.gainNode.gain.linearRampToValueAtTime(0, now + safeFade)
+      const timer = setTimeout(() => {
+        this.fadingOutVoice.delete(track)
+        this.teardownVoiceTrack(track)
+      }, Math.ceil(safeFade * 1000))
+      this.fadingOutVoice.set(track, timer)
+      return
+    }
+
+    this.teardownVoiceTrack(track)
+  }
+
+  private teardownVoiceTrack(track: ActiveVoiceTrack): void {
     if (this.audioCtx && track.gainNode) {
       const now = this.audioCtx.currentTime
       track.gainNode.gain.cancelScheduledValues(now)
@@ -680,7 +712,24 @@ export class AudioEngine implements AudioController {
   stopAll(): void {
     this.stopBgm(0)
     this.stopSe(undefined, 0)
-    this.stopVoice()
+    this.stopVoice(0)
+    this.stopAllCount += 1
+  }
+
+  /**
+   * Linearly fades out and stops ALL active audio channels (BGM, SE, Voice)
+   * over `fadeOutSec` seconds, while preserving silently prefetched BGM buffers.
+   * When `fadeOutSec <= 0`, delegates immediately to `stopAll()`.
+   */
+  stopAllFade(fadeOutSec = 0): void {
+    const safeFade = Math.max(0, Number.isFinite(fadeOutSec) ? fadeOutSec : 0)
+    if (safeFade <= 0) {
+      this.stopAll()
+      return
+    }
+    this.stopBgm(safeFade)
+    this.stopSe(undefined, safeFade)
+    this.stopVoice(safeFade)
     this.stopAllCount += 1
   }
 
