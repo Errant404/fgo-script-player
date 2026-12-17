@@ -1,4 +1,4 @@
-import { Texture } from 'pixi.js'
+import { Rectangle, Texture, TextureSource } from 'pixi.js'
 import { describe, expect, it, vi } from 'vitest'
 import '../../commands/index.ts'
 import { AudioEngine } from '../../core/audio.ts'
@@ -120,6 +120,58 @@ describe('CharacterLayer', () => {
     layer.clear()
     expect(layer.getCharacterSprites()).toEqual({})
     expect(layer.getCharacterFace('A')).toBeUndefined()
+  })
+
+  it('always crops 1024-wide and 2048-wide _merged.png sheets to top 768px body even without svtScript or WebGL renderer', () => {
+    const layer = new CharacterLayer(1024, () => null)
+
+    // Wide 2048x1536 _merged.png (e.g. Azrael 6053001_merged.png: 2048x768 body + 3 rows of 256x256 faces)
+    const wideSource = new TextureSource({ width: 2048, height: 1536 })
+    const wideTex = new Texture({ source: wideSource, frame: new Rectangle(0, 0, 2048, 1536) })
+
+    layer.fadeInCharacter({
+      slot: 'A',
+      charaGraphId: '6053001',
+      texture: wideTex,
+      x: 0,
+      y: 0,
+      depth: 1,
+      scale: 1,
+      durationSec: 0,
+      face: 0,
+      svtScript: null,
+    })
+
+    const spriteA = layer.container.children[0] as import('pixi.js').Sprite
+    expect(spriteA.texture.width).toBe(2048)
+    expect(spriteA.texture.height).toBe(768)
+    expect(spriteA.scale.x).toBe(1)
+
+    // Standard 1024x2560 _merged.png (e.g. Mash 98001000_merged.png)
+    const stdSource = new TextureSource({ width: 1024, height: 2560 })
+    const stdTex = new Texture({ source: stdSource, frame: new Rectangle(0, 0, 1024, 2560) })
+
+    layer.fadeInCharacter({
+      slot: 'B',
+      charaGraphId: '98001000',
+      texture: stdTex,
+      x: 0,
+      y: 0,
+      depth: 1,
+      scale: 1,
+      durationSec: 0,
+      face: 1,
+      svtScript: null,
+    })
+
+    const spriteB = layer.container.children[1] as import('pixi.js').Sprite
+    expect(spriteB.texture.width).toBe(1024)
+    expect(spriteB.texture.height).toBe(768)
+    expect(spriteB.scale.x).toBe(1)
+
+    layer.clear()
+    wideTex.destroy(true)
+    stdTex.destroy(true)
   })
 })
 

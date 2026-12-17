@@ -22,6 +22,7 @@ export const CHARA_TALK_DIM_TINT = 0x808080
 export const CHARA_TALK_DEPTH_BOOST = 1000
 
 const BASE_STAGE_WIDTH = 1024
+const BASE_BODY_HEIGHT = 768
 
 interface ActiveCharaTween {
   slot: string
@@ -54,6 +55,7 @@ interface CharacterSpriteEntry {
   svtScript: SvtScriptMeta | null
   face: number
   renderTexture: RenderTexture | null
+  croppedTexture: Texture | null
   x: number
   y: number
   scale: number
@@ -128,9 +130,14 @@ export class CharacterLayer {
   private layoutCharacterSprite(entry: CharacterSpriteEntry): void {
     const { sprite, x, y, scale } = entry
     sprite.anchor.set(0.5, 0)
-    // Normalize 2048x2048 HD figures into 1024-wide logical coordinates.
+    // Normalize 2048x2048 HD figures into 1024x1024 logical coordinates while
+    // preserving native 1x scale for 2048x768 wide CharaFigure bodies.
     const texW = sprite.texture.width || BASE_STAGE_WIDTH
-    const baseScale = BASE_STAGE_WIDTH / texW
+    const texH = sprite.texture.height || BASE_BODY_HEIGHT
+    const baseScale =
+      texW > BASE_STAGE_WIDTH && texH > BASE_STAGE_WIDTH
+        ? BASE_STAGE_WIDTH / texW
+        : 1
     sprite.scale.set(baseScale * scale)
     // FGO Unity coords: origin at stage horizontal center, +X right, +Y up.
     sprite.x = this.logicalWidth / 2 + x
@@ -147,26 +154,51 @@ export class CharacterLayer {
   }
 
   /**
-   * Composites the character's base body (top 1024x768 region of `*_merged.png`)
-   * with the active expression face crop (1-indexed grid cells below y=768 at
-   * `svtScript.faceX`, `svtScript.faceY`, `faceSize`) into a per-slot
-   * `RenderTexture` so half-alpha fades never bleed body pixels through the face.
+   * Composites the character's base body (top `texW x 768` region of `*_merged.png`,
+   * for both `1024`-wide standard and `2048`-wide figures) with the active expression
+   * face crop (1-indexed `256x256` grid cells in 4 columns below `y = 768`, stamped at
+   * native `svtScript.faceX`, `svtScript.faceY`) into a per-slot `RenderTexture` so
+   * half-alpha fades never bleed body pixels through the face and the bottom expression
+   * cell strip is never exposed even when `svtScript` is absent.
    */
   private composeCharacterTexture(entry: CharacterSpriteEntry): void {
     const src = entry.sourceTexture
     const texW = src.width || BASE_STAGE_WIDTH
     const texH = src.height || BASE_STAGE_WIDTH
-    const bodyH = Math.min(Math.round(texW * 0.75), texH)
+    const bodyH = Math.min(BASE_BODY_HEIGHT, texH)
     const hasFaceSheet = texH > bodyH
     const renderer = this.getRenderer()
 
-    if (!hasFaceSheet || !renderer) {
+    if (!hasFaceSheet) {
       if (entry.renderTexture) {
         entry.renderTexture.destroy(true)
         entry.renderTexture = null
       }
+      if (entry.croppedTexture) {
+        entry.croppedTexture.destroy(false)
+        entry.croppedTexture = null
+      }
       entry.sprite.texture = src
       return
+    }
+
+    if (!renderer) {
+      if (entry.renderTexture) {
+        entry.renderTexture.destroy(true)
+        entry.renderTexture = null
+      }
+      entry.croppedTexture?.destroy(false)
+      entry.croppedTexture = new Texture({
+        source: src.source,
+        frame: new Rectangle(0, 0, texW, bodyH),
+      })
+      entry.sprite.texture = entry.croppedTexture
+      return
+    }
+
+    if (entry.croppedTexture) {
+      entry.croppedTexture.destroy(false)
+      entry.croppedTexture = null
     }
 
     if (
@@ -191,22 +223,21 @@ export class CharacterLayer {
     composeRoot.addChild(bodySprite)
 
     let faceTex: Texture | null = null
-    if (entry.face >= 1) {
-      const ratio = texW / BASE_STAGE_WIDTH
-      const faceSize = Math.round((entry.svtScript?.faceSize ?? 256) * ratio)
-      const cols = Math.max(1, Math.floor(texW / faceSize))
+    if (entry.face >= 1 && entry.svtScript) {
+      const faceSize = entry.svtScript.faceSize > 0 ? entry.svtScript.faceSize : 256
+      const cols = Math.max(1, Math.floor(BASE_STAGE_WIDTH / faceSize))
       const idx = entry.face - 1
       const sx = (idx % cols) * faceSize
       const sy = bodyH + Math.floor(idx / cols) * faceSize
 
-      if (sy + faceSize <= texH) {
+      if (sx + faceSize <= texW && sy + faceSize <= texH) {
         faceTex = new Texture({
           source: src.source,
           frame: new Rectangle(sx, sy, faceSize, faceSize),
         })
         const faceSprite = new Sprite(faceTex)
-        faceSprite.x = Math.round((entry.svtScript?.faceX ?? 384) * ratio)
-        faceSprite.y = Math.round((entry.svtScript?.faceY ?? 149) * ratio)
+        faceSprite.x = Math.round(entry.svtScript.faceX)
+        faceSprite.y = Math.round(entry.svtScript.faceY)
         composeRoot.addChild(faceSprite)
       }
     }
@@ -276,6 +307,7 @@ export class CharacterLayer {
         svtScript,
         face: resolvedFace,
         renderTexture: null,
+        croppedTexture: null,
         x,
         y,
         scale,
@@ -622,6 +654,8 @@ export class CharacterLayer {
       entry.sprite.destroy()
       entry.renderTexture?.destroy(true)
       entry.renderTexture = null
+      entry.croppedTexture?.destroy(false)
+      entry.croppedTexture = null
     }
     this.characterSprites.clear()
     this.charaTalkState = {
