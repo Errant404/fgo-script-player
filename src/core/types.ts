@@ -410,6 +410,7 @@ export interface StageController {
   playCharacterSpecialEffect?(
     options: StageCharacterSpecialEffectOptions,
   ): WaitHandle
+  stopCharacterSpecialEffect?(slot: string, effectType?: string): void
   getCharacterSprites?(): Record<string, StageCharacterSpriteState>
   getCharacterAlpha?(slot: string): number | undefined
   setWipeFilter?(pattern: string, range: number, softness: number): void

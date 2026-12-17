@@ -242,6 +242,10 @@ export class PixiStage implements StageController {
     return this.characters.playCharacterSpecialEffect(options)
   }
 
+  stopCharacterSpecialEffect(slot: string, effectType?: string): void {
+    this.characters.stopCharacterSpecialEffect(slot, effectType)
+  }
+
   setCharacterFace(slot: string, face: number): void {
     this.characters.setCharacterFace(slot, face)
   }

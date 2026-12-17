@@ -892,6 +892,16 @@ export class CharacterLayer {
     }
   }
 
+  stopCharacterSpecialEffect(slot: string, effectType?: string): void {
+    const entry = this.characterSprites.get(slot)
+    if (!entry?.specialEffectTween) return
+    const fx = entry.specialEffectTween
+    if (effectType && effectType !== '0' && fx.effectType !== effectType) {
+      return
+    }
+    this.finishSpecialEffectTween(entry, fx)
+  }
+
   setCharacterFace(slot: string, face: number): void {
     this.characterFaces.set(slot, face)
     const entry = this.characterSprites.get(slot)
