@@ -86,6 +86,9 @@ export interface BgmTelemetry {
 export interface AudioTelemetry {
   bgm: BgmTelemetry | null
   seCount: number
+  activeSeIds: string[]
+  seRms: number
+  sePeak: number
   voicePlaying: boolean
   muted: boolean
   masterVolume: number
@@ -199,8 +202,8 @@ export interface AudioController {
   playSe(
     id: string,
     url: string,
-    opts?: { volume?: number; loop?: boolean },
-  ): Promise<void>
+    opts?: { volume?: number; fadeSec?: number; loop?: boolean; instant?: boolean },
+  ): Promise<WaitHandle>
   stopSe(id?: string, fadeOutSec?: number): void
   playVoice(id: string, url: string, opts?: { volume?: number }): Promise<void>
   stopVoice(): void
@@ -221,6 +224,7 @@ export interface AssetLoaderController {
   getBackgroundUrl(region: Region, bgId: string): string
   getBgmUrl(region: Region, bgmName: string): string
   getCharaFigureUrl?(region: Region, charaGraphId: string): string
+  getSeUrl(region: Region, seId: string): string
   loadScript(region: Region, scriptId: string, signal?: AbortSignal): Promise<string>
   loadTexture(url: string, signal?: AbortSignal): Promise<import('pixi.js').Texture>
   clearCache(): Promise<void>

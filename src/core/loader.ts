@@ -43,6 +43,20 @@ export class AssetLoader implements AssetLoaderController {
     return `${ATLAS_STATIC_BASE}/${region}/CharaFigure/${charaGraphId}/${charaGraphId}.png`
   }
 
+  getSeUrl(region: Region, seId: string): string {
+    const yearMatch = /^(\d{2})_/.exec(seId)
+    if (yearMatch) {
+      return `${ATLAS_STATIC_BASE}/${region}/Audio/SE_${yearMatch[1]}/${seId}.mp3`
+    }
+    if (/^ba[cs]?\d/i.test(seId)) {
+      return `${ATLAS_STATIC_BASE}/${region}/Audio/Battle/${seId}.mp3`
+    }
+    if (/^(?:ar|co|su|wo)\d/i.test(seId)) {
+      return `${ATLAS_STATIC_BASE}/${region}/Audio/ResidentSE/${seId}.mp3`
+    }
+    return `${ATLAS_STATIC_BASE}/${region}/Audio/SE/${seId}.mp3`
+  }
+
   async loadScript(
     region: Region,
     scriptId: string,
