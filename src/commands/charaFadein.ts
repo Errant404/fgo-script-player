@@ -1,6 +1,6 @@
 import { POSITION_LIST } from '../core/positions.ts'
 import { registerCommand } from '../core/registry.ts'
-import type { CharacterSlotState } from '../core/types.ts'
+import type { CharacterSlotState, CommandContext } from '../core/types.ts'
 import { loadSlotTexture } from './slotTexture.ts'
 
 export interface ParsedCharaFadeinArgs {
@@ -103,66 +103,94 @@ export function parseCharaFadeinArgs(
  * - `JP/0400052120:L509` (`[charaFadein F -200,100]` — 2-arg omitted duration typo)
  * - `JP/0100070441:L164` (inline `[charaFadein A 0.4 1]` inside dialogue line)
  */
+export interface SlotFadeInExecutionOptions {
+  commandName: 'charaFadein' | 'overlayFadein'
+  overlay: boolean
+}
+
+/**
+ * Shared execution path for `[charaFadein]` (standard `characterLayer`) and
+ * `[overlayFadein]` (camera-independent `characterOverlayLayer`).
+ */
+export async function executeSlotFadeIn(
+  ctx: CommandContext,
+  args: string[],
+  raw: string,
+  line: number,
+  options: SlotFadeInExecutionOptions,
+): Promise<void> {
+  const { commandName, overlay } = options
+  const slot = args[0]
+  if (!slot) {
+    ctx.recordGap(line, commandName, raw, 'Missing character slot argument')
+    return
+  }
+
+  const slotState = ctx.getState().characters[slot]
+  if (!slotState) {
+    ctx.recordGap(
+      line,
+      commandName,
+      raw,
+      `Unknown character slot "${slot}" (not registered via [charaSet]/[imageSet])`,
+    )
+    return
+  }
+
+  const parsed = parseCharaFadeinArgs(args, slotState)
+
+  // Preload texture (and svtScript face coordinates for CharaFigure slots)
+  // before mutating stage state so frame 0 renders without flicker or pop-in.
+  let texture: import('pixi.js').Texture | null = null
+  let svtScript: import('../core/types.ts').SvtScriptMeta | null = null
+  if (ctx.stage?.fadeInCharacter) {
+    const loaded = await loadSlotTexture(ctx, slotState, commandName, raw, line)
+    if (loaded.aborted) return
+    texture = loaded.texture
+    svtScript = loaded.svtScript
+  }
+
+  ctx.setCharacterSlot(slot, {
+    ...slotState,
+    visible: true,
+    alpha: 1,
+    x: parsed.x,
+    y: parsed.y,
+    overlay,
+  })
+
+  if (ctx.stage?.fadeInCharacter && texture) {
+    const handle = ctx.stage.fadeInCharacter({
+      slot,
+      charaGraphId: slotState.charaGraphId,
+      texture,
+      x: parsed.x,
+      y: parsed.y,
+      depth: slotState.depth,
+      scale: slotState.scale,
+      durationSec: parsed.durationSec,
+      instant: ctx.instant,
+      face: slotState.face,
+      svtScript,
+      filter: slotState.filter ?? null,
+      isImage: slotState.isImage ?? false,
+      isScene: slotState.isScene ?? false,
+      overlay,
+    })
+    ctx.registerWait('charaFade', handle, slot)
+    if (overlay) {
+      ctx.registerWait('overlayFade', handle, slot)
+    }
+  }
+}
+
 export const charaFadeinCommand = registerCommand({
   name: 'charaFadein',
   description: 'Fades a registered character slot onto the PixiJS v8 characterLayer.',
   async execute(ctx, args, raw, line) {
-    const slot = args[0]
-    if (!slot) {
-      ctx.recordGap(line, 'charaFadein', raw, 'Missing character slot argument')
-      return
-    }
-
-    const slotState = ctx.getState().characters[slot]
-    if (!slotState) {
-      ctx.recordGap(
-        line,
-        'charaFadein',
-        raw,
-        `Unknown character slot "${slot}" (not registered via [charaSet])`,
-      )
-      return
-    }
-
-    const parsed = parseCharaFadeinArgs(args, slotState)
-
-    // Preload texture (and svtScript face coordinates for CharaFigure slots)
-    // before mutating stage state so frame 0 renders without flicker or pop-in.
-    let texture: import('pixi.js').Texture | null = null
-    let svtScript: import('../core/types.ts').SvtScriptMeta | null = null
-    if (ctx.stage?.fadeInCharacter) {
-      const loaded = await loadSlotTexture(ctx, slotState, 'charaFadein', raw, line)
-      if (loaded.aborted) return
-      texture = loaded.texture
-      svtScript = loaded.svtScript
-    }
-
-    ctx.setCharacterSlot(slot, {
-      ...slotState,
-      visible: true,
-      alpha: 1,
-      x: parsed.x,
-      y: parsed.y,
+    await executeSlotFadeIn(ctx, args, raw, line, {
+      commandName: 'charaFadein',
+      overlay: false,
     })
-
-    if (ctx.stage?.fadeInCharacter && texture) {
-      const handle = ctx.stage.fadeInCharacter({
-        slot,
-        charaGraphId: slotState.charaGraphId,
-        texture,
-        x: parsed.x,
-        y: parsed.y,
-        depth: slotState.depth,
-        scale: slotState.scale,
-        durationSec: parsed.durationSec,
-        instant: ctx.instant,
-        face: slotState.face,
-        svtScript,
-        filter: slotState.filter ?? null,
-        isImage: slotState.isImage ?? false,
-        isScene: slotState.isScene ?? false,
-      })
-      ctx.registerWait('charaFade', handle, slot)
-    }
   },
 })

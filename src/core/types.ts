@@ -56,6 +56,8 @@ export interface CharacterSlotState {
   isImage?: boolean
   /** True when registered via `[sceneSet]` (loads directly from `Back/`). */
   isScene?: boolean
+  /** True when the slot is currently rendered on the camera-independent overlay layer via `[overlayFadein]`. */
+  overlay?: boolean
 }
 
 export interface CharacterTalkState {
@@ -433,6 +435,8 @@ export interface StageCharacterFadeInOptions {
   isImage?: boolean
   /** True when registered via `[sceneSet]` (loads directly from `Back/`). */
   isScene?: boolean
+  /** True when rendering into the camera-independent overlay plane via `[overlayFadein]`. */
+  overlay?: boolean
 }
 
 export interface StageCharacterFadeOutOptions {
@@ -512,6 +516,7 @@ export interface StageCharacterSpriteState {
   shakeOffsetX?: number
   shakeOffsetY?: number
   specialEffect?: string | null
+  overlay?: boolean
 }
 export interface StageController {
   readonly logicalWidth: number

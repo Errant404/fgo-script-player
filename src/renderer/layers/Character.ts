@@ -128,6 +128,7 @@ interface CharacterSpriteEntry {
   filter: CharacterFilterSpec | null
   isImage: boolean
   isScene: boolean
+  overlay: boolean
   colorFilter: ColorMatrixFilter | null
   tween: ActiveCharaTween | null
   moveTween: ActiveCharaMoveTween | null
@@ -143,6 +144,13 @@ interface CharacterSpriteEntry {
  */
 export class CharacterLayer implements StageLayer {
   readonly container = new Container({ label: 'characterLayer' })
+  /**
+   * Camera-independent overlay container for `[overlayFadein]` sprites (letterbox bars,
+   * full-screen CG overlays, and foreground character portraits). Mounted in `PixiStage`
+   * above `characterLayer` and `effectOverlay.container`, below `wipe` / `fadeLayer`,
+   * and outside `CameraController`.
+   */
+  readonly overlayContainer = new Container({ label: 'characterOverlayLayer' })
 
   private logicalWidth: number
   private readonly getRenderer: () => Renderer | null
@@ -160,6 +168,14 @@ export class CharacterLayer implements StageLayer {
     this.logicalWidth = width
     this.getRenderer = getRenderer
     this.container.sortableChildren = true
+    this.overlayContainer.sortableChildren = true
+  }
+
+  private syncEntryParent(entry: CharacterSpriteEntry): void {
+    const targetParent = entry.overlay ? this.overlayContainer : this.container
+    if (entry.sprite.parent !== targetParent) {
+      targetParent.addChild(entry.sprite)
+    }
   }
 
   resize(width: number): void {
@@ -228,6 +244,7 @@ export class CharacterLayer implements StageLayer {
     if (!entry) return
     entry.depth = depth
     this.container.sortableChildren = true
+    this.overlayContainer.sortableChildren = true
     this.applyCharaTalkToEntry(entry)
   }
 
@@ -316,6 +333,7 @@ export class CharacterLayer implements StageLayer {
       preserveMotion = false,
       isImage = false,
       isScene = false,
+      overlay = false,
     } = options
     const safeDuration = Math.max(0, Number.isFinite(durationSec) ? durationSec : 0)
     const targetAlpha = Math.max(
@@ -366,10 +384,12 @@ export class CharacterLayer implements StageLayer {
       entry.filter = resolvedFilter
       entry.isImage = isImage
       entry.isScene = isScene
+      entry.overlay = overlay
+      this.syncEntryParent(entry)
     } else {
       const sprite = new Sprite(texture)
       sprite.label = `chara:${slot}`
-      this.container.addChild(sprite)
+      ;(overlay ? this.overlayContainer : this.container).addChild(sprite)
       entry = {
         slot,
         charaGraphId,
@@ -389,6 +409,7 @@ export class CharacterLayer implements StageLayer {
         filter: resolvedFilter,
         isImage,
         isScene,
+        overlay,
         colorFilter: null,
         tween: null,
         moveTween: null,
@@ -897,7 +918,7 @@ export class CharacterLayer implements StageLayer {
     outgoingSprite.tint = entry.sprite.tint
     outgoingSprite.zIndex = entry.sprite.zIndex
     outgoingSprite.alpha = targetAlpha
-    this.container.addChild(outgoingSprite)
+    ;(entry.sprite.parent ?? this.container).addChild(outgoingSprite)
 
     // Transfer ownership of outgoing GPU textures so composeCharacterTexture allocates fresh targets.
     const outgoingRenderTexture = entry.renderTexture
@@ -1096,6 +1117,7 @@ export class CharacterLayer implements StageLayer {
         shakeOffsetX: entry.shakeOffsetX,
         shakeOffsetY: entry.shakeOffsetY,
         specialEffect: fxTransitioning && fxTween ? fxTween.effectType : null,
+        overlay: entry.overlay,
       }
     }
     return out
@@ -1147,6 +1169,7 @@ export class CharacterLayer implements StageLayer {
 
   private applyCharaTalkToLayer(): void {
     this.container.sortableChildren = true
+    this.overlayContainer.sortableChildren = true
     for (const entry of this.characterSprites.values()) {
       this.applyCharaTalkToEntry(entry)
     }
@@ -1288,7 +1311,7 @@ export class CharacterLayer implements StageLayer {
         entry.colorFilter.destroy()
         entry.colorFilter = null
       }
-      this.container.removeChild(entry.sprite)
+      entry.sprite.parent?.removeChild(entry.sprite)
       entry.sprite.destroy()
       entry.renderTexture?.destroy(true)
       entry.renderTexture = null

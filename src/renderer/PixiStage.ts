@@ -95,6 +95,7 @@ export class PixiStage implements StageController {
 
   readonly backgroundLayer: Container
   readonly characterLayer: Container
+  readonly characterOverlayLayer: Container
   readonly effectLayer = new Container({ label: 'effectLayer' })
   readonly fadeLayer = new Container({ label: 'fadeLayer' })
 
@@ -108,6 +109,7 @@ export class PixiStage implements StageController {
     )
     this.backgroundLayer = this.background.container
     this.characterLayer = this.characters.container
+    this.characterOverlayLayer = this.characters.overlayContainer
     this.camera = new CameraController(
       [this.backgroundLayer, this.characterLayer],
       this._logicalWidth,
@@ -197,6 +199,7 @@ export class PixiStage implements StageController {
 
     this.effectLayer.addChild(effectOverlay.container)
     this.effectLayer.addChild(this.communication.container)
+    this.effectLayer.addChild(this.characterOverlayLayer)
 
     this.wipe.mount(this.effectLayer, this._logicalWidth, this._logicalHeight)
     this.effectLayer.addChild(effectOverlay.foregroundContainer)
