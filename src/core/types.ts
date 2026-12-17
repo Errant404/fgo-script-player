@@ -328,6 +328,22 @@ export interface GapRecord {
   reason: string
 }
 
+export interface AdvCutsceneState {
+  active: boolean
+  sceneId: string | null
+  soundBank: string | null
+  rootObject: string | null
+  hiddenActors: string[]
+  animators: Record<string, string>
+}
+
+export type SpriteMaskMode = 'inside' | 'outside' | 'none'
+
+export interface SpriteMaskState {
+  activeMaskId: string | null
+  slotModes: Record<string, SpriteMaskMode>
+}
+
 export interface RuntimeState {
   region: Region
   scriptId: string
@@ -362,6 +378,7 @@ export interface RuntimeState {
   gaps: GapRecord[]
   loading: boolean
   error: string | null
+  adv?: AdvCutsceneState | null
 }
 
 export interface WarBoardPieceEffect {
@@ -823,6 +840,10 @@ export interface StageController {
     options: StageInsertionAnimationEndOptions,
   ): WaitHandle
   getInsertionAnimationsState?(): InsertionAnimationState[]
+  setSpriteMask?(maskId: string): void
+  setCharaMask?(slot: string, mode: SpriteMaskMode): void
+  clearSpriteMask?(): void
+  getSpriteMaskState?(): SpriteMaskState
   clearSceneAndOverlays(): void
 }
 
@@ -971,6 +992,7 @@ export interface CommandContext {
   skipNextSelectionBlock?(): boolean
   hasSvtEquip?(svtEquipId: string): boolean
   getGrandSvtCount?(): number
+  setAdvState?(state: AdvCutsceneState | null): void
   registerWait(
     channel: string,
     handle: WaitHandle | Promise<void>,

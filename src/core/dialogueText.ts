@@ -1,3 +1,5 @@
+import { HEX6_RE, HEX8_RE } from './color.ts'
+
 export type DialogueFontSize =
   | 'x-small'
   | 'small'
@@ -58,7 +60,6 @@ export interface DialogueParseOptions {
 }
 
 const DEFAULT_PLAYER_NAME = '藤丸'
-const HEX_COLOR_RE = /^[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?$/
 const STANDALONE_DIALOGUE_DIRECTIVE_LINE_RE =
   /^(?:\[(?:[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?|-|align(?:\s+(?:left|center|right|-))?|(?:s|speed)(?:\s+[^[\]]+)?|servantName(?:\s+[^[\]]+)?)\]\s*)+$/
 const LINE_TYPO_CMD_RE = /^line(\d+)$/
@@ -555,7 +556,7 @@ export function parseDialogueTokens(
       continue
     }
 
-    if (HEX_COLOR_RE.test(inner)) {
+    if (HEX6_RE.test(inner) || HEX8_RE.test(inner)) {
       activeColor = `#${inner}`
       continue
     }

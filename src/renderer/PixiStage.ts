@@ -25,6 +25,8 @@ import type {
   MovieState,
   PictureFrameState,
   ShakeState,
+  SpriteMaskMode,
+  SpriteMaskState,
   StageBackgroundOptions,
   StageBlurOptions,
   StageCameraMoveOptions,
@@ -79,6 +81,7 @@ import { EffectOverlay } from './layers/Effect.ts'
 import { InsertionAnimationLayer } from './layers/InsertionAnimation.ts'
 import { MovieLayer } from './layers/Movie.ts'
 import { OverlayLayer } from './layers/Overlay.ts'
+import { SpriteMaskLayer } from './layers/SpriteMask.ts'
 import type { StageLayer } from './StageLayer.ts'
 import { WipeLayer } from './layers/Wipe.ts'
 
@@ -117,6 +120,7 @@ export class PixiStage implements StageController {
   private readonly edgeBlur: EdgeBlurLayer
   private readonly communication: CommunicationLayer
   private readonly insertionAnimation: InsertionAnimationLayer
+  private readonly spriteMask: SpriteMaskLayer
   private effectOverlay: EffectOverlay | null = null
   private readonly captureLayer: CaptureLayer
   private readonly movie: MovieLayer
@@ -149,6 +153,11 @@ export class PixiStage implements StageController {
       this._logicalWidth,
       this._logicalHeight,
     )
+    this.spriteMask = new SpriteMaskLayer(
+      this._logicalWidth,
+      this._logicalHeight,
+      (slot) => this.characters.getSlotSprite(slot),
+    )
     this.movie = new MovieLayer(this._logicalWidth, this._logicalHeight)
     this.captureLayer = new CaptureLayer(
       this._logicalWidth,
@@ -176,6 +185,7 @@ export class PixiStage implements StageController {
       this.overlays,
       this.camera,
       this.communication,
+      this.spriteMask,
       this.captureLayer,
       this.insertionAnimation,
       this.movie,
@@ -257,6 +267,7 @@ export class PixiStage implements StageController {
     this.effectLayer.addChild(this.communication.container)
     this.effectLayer.addChild(this.characterOverlayLayer)
     this.effectLayer.addChild(this.insertionAnimation.container)
+    this.effectLayer.addChild(this.spriteMask.container)
 
     this.wipe.mount(this.effectLayer, this._logicalWidth, this._logicalHeight)
     this.effectLayer.addChild(effectOverlay.foregroundContainer)
@@ -641,6 +652,24 @@ export class PixiStage implements StageController {
 
   getInsertionAnimationsState(): InsertionAnimationState[] {
     return this.insertionAnimation.getState()
+  }
+
+  // --- Sprite Mask ---
+
+  setSpriteMask(maskId: string): void {
+    this.spriteMask.setSpriteMask(maskId)
+  }
+
+  setCharaMask(slot: string, mode: SpriteMaskMode): void {
+    this.spriteMask.setCharaMask(slot, mode)
+  }
+
+  clearSpriteMask(): void {
+    this.spriteMask.clearSpriteMask()
+  }
+
+  getSpriteMaskState(): SpriteMaskState {
+    return this.spriteMask.getState()
   }
 
   // --- Camera (Shake) ---

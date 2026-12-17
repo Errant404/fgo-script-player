@@ -2,6 +2,7 @@ import { joinDialogueLines } from './dialogueText.ts'
 import { extractInlineCommands } from './parser.ts'
 import { commandRegistry } from './registry.ts'
 import type {
+  AdvCutsceneState,
   AssetLoaderController,
   AudioController,
   CharacterSlotState,
@@ -115,6 +116,7 @@ export class ScriptRuntime {
   private gaps: GapRecord[] = []
   private loading = false
   private error: string | null = null
+  private adv: AdvCutsceneState | null = null
 
   private pendingSpeaker = ''
   private pendingTextLines: string[] = []
@@ -420,6 +422,13 @@ export class ScriptRuntime {
       gaps: [...this.gaps],
       loading: this.loading,
       error: this.error,
+      adv: this.adv
+        ? {
+            ...this.adv,
+            hiddenActors: [...this.adv.hiddenActors],
+            animators: { ...this.adv.animators },
+          }
+        : null,
     }
   }
 
@@ -473,6 +482,7 @@ export class ScriptRuntime {
     this.history = []
     this.gaps = []
     this.error = null
+    this.adv = null
     this.pendingSpeaker = ''
     this.pendingTextLines = []
     this.pendingStartLine = null
@@ -824,6 +834,15 @@ export class ScriptRuntime {
       skipNextSelectionBlock: () => this.skipNextSelectionBlockInternal(),
       hasSvtEquip: (svtEquipId) => this.hasSvtEquip(svtEquipId),
       getGrandSvtCount: () => this.grandSvtCount,
+      setAdvState: (state) => {
+        this.adv = state
+          ? {
+              ...state,
+              hiddenActors: [...state.hiddenActors],
+              animators: { ...state.animators },
+            }
+          : null
+      },
       setDialogueVisible: (visible) => {
         const nextShake = visible ? (this.dialogue.shake ?? null) : null
         if (this.dialogue.visible === visible && this.dialogue.shake === nextShake) {
