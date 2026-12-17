@@ -409,7 +409,7 @@ export class ScriptRuntime {
       return false
     }
 
-    const ctx = this.createCommandContext(instant, signal)
+    const ctx = this.createCommandContext(instant, signal, cmd.inline ?? false)
     await handler.execute(ctx, cmd.args, cmd.raw, cmd.line)
     return true
   }
@@ -417,6 +417,7 @@ export class ScriptRuntime {
   private createCommandContext(
     instant: boolean,
     signal: AbortSignal,
+    inline = false,
   ): CommandContext {
     const script = this.script
     return {
@@ -452,7 +453,7 @@ export class ScriptRuntime {
         this.pendingEndLine = line
       },
       commitDialogue: (line) => {
-        this.commitDialogueInternal(line, instant)
+        this.commitDialogueInternal(line, instant, inline)
       },
       clearPendingDialogue: () => {
         this.pendingSpeaker = ''
@@ -510,7 +511,11 @@ export class ScriptRuntime {
     }
   }
 
-  private commitDialogueInternal(line: number, instant: boolean): void {
+  private commitDialogueInternal(
+    line: number,
+    instant: boolean,
+    preserveSpeaker = false,
+  ): void {
     const rawText = this.pendingTextLines.join('\n')
     const startLine = this.pendingStartLine ?? line
     const endLine = Math.max(this.pendingEndLine ?? line, line)
@@ -532,7 +537,9 @@ export class ScriptRuntime {
       sourceRange: range,
     })
 
-    this.pendingSpeaker = ''
+    if (!preserveSpeaker) {
+      this.pendingSpeaker = ''
+    }
     this.pendingTextLines = []
     this.pendingStartLine = null
     this.pendingEndLine = null

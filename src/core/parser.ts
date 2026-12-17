@@ -143,7 +143,7 @@ export function parseScript(
       continue
     }
 
-    if (trimmed.startsWith('＄') || trimmed.startsWith('//')) {
+    if (trimmed.startsWith('＄') || trimmed.startsWith('//') || /^？(?:[1-9]：|！)/.test(trimmed)) {
       nodes.push({ kind: 'comment', raw: trimmed, line: lineNum })
       continue
     }

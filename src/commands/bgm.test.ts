@@ -57,8 +57,11 @@ describe('[bgm] command', () => {
 
     const sample = [
       '[bgm BGM_EVENT_24]',
+      '[k]',
       '[bgm BGM_EVENT_11 1.0 0.5]',
+      '[k]',
       '[bgm BGM_EVENT_11 1.0 1.0]',
+      '[k]',
     ].join('\n')
 
     runtime.loadParsedScript(parseScript(sample, 'JP', '0400030310'))
@@ -122,7 +125,9 @@ describe('[bgm] command', () => {
 
     const sample = [
       '[bgm BGM_EVENT_11 1.0 0.5]',
+      '[k]',
       '[bgm BGM_EVENT_11 1.0 1.0]',
+      '[k]',
     ].join('\n')
 
     runtime.loadParsedScript(parseScript(sample, 'JP', '0400030310'))

@@ -1,5 +1,6 @@
 import './commands/index.ts'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { DialogueBox, type DialogueBoxHandle } from './components/DialogueBox.tsx'
 import { AudioEngine } from './core/audio.ts'
 import { AssetLoader } from './core/loader.ts'
 import { parseScript } from './core/parser.ts'
@@ -78,6 +79,7 @@ export function App() {
 
   const stageHostRef = useRef<HTMLDivElement | null>(null)
   const stageRef = useRef<PixiStage | null>(null)
+  const dialogueBoxRef = useRef<DialogueBoxHandle | null>(null)
   const activeSourceLineRef = useRef<HTMLDivElement | null>(null)
   const [rendererType, setRendererType] = useState<string>('uninitialized')
 
@@ -205,6 +207,17 @@ export function App() {
     void services.runtime.nextStep()
   }, [services, state.loading, state.pauseReason])
 
+  const handleStageClick = useCallback(() => {
+    if (state.loading) return
+    void services.audio.resumeOnUserGesture()
+    if (state.dialogue.visible && dialogueBoxRef.current && !dialogueBoxRef.current.isComplete()) {
+      dialogueBoxRef.current.snapComplete()
+      return
+    }
+    if (state.pauseReason === 'end') return
+    void services.runtime.nextStep()
+  }, [services, state.dialogue.visible, state.loading, state.pauseReason])
+
   const handlePrev = useCallback(() => {
     void services.audio.resumeOnUserGesture()
     void services.runtime.prevStep()
@@ -284,9 +297,15 @@ export function App() {
           <div
             className={`stage-canvas${state.fullScreen ? ' fullscreen-ratio' : ''}`}
             data-testid="stage-frame"
-            onClick={handleNext}
+            onClick={handleStageClick}
           >
             <div ref={stageHostRef} className="pixi-host" data-testid="pixi-host" />
+            <DialogueBox
+              ref={dialogueBoxRef}
+              dialogue={state.dialogue}
+              awaitingAdvance={state.paused && state.pauseReason === 'k'}
+              onAdvanceClick={handleNext}
+            />
           </div>
           {state.error && <div className="error-banner">{state.error}</div>}
         </main>

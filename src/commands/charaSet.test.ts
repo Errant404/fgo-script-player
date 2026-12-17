@@ -116,18 +116,15 @@ describe('[charaSet] command', () => {
 
     runtime.loadParsedScript(parseScript(sample, 'JP', '0100000011'))
 
-    // Step 1: initial [charaSet A]
+    // Step 1: initial [charaSet A] through first [k]
     const s1 = await runtime.nextStep()
     expect(s1.characters.A.charaGraphId).toBe('98001000')
     expect(s1.characters.A.basePosition).toBe(1)
     expect(s1.characters.A.baseName).toBe('？？？')
 
-    // Step 2: first [k]
-    await runtime.nextStep()
-
-    // Step 3: mid-script re-assignment of slot A
-    const s3 = await runtime.nextStep()
-    expect(s3.characters.A).toEqual({
+    // Step 2: mid-script re-assignment of slot A through second [k]
+    const s2 = await runtime.nextStep()
+    expect(s2.characters.A).toEqual({
       slot: 'A',
       charaGraphId: '8001000',
       basePosition: 0,
@@ -139,9 +136,9 @@ describe('[charaSet] command', () => {
       scale: 1,
     })
 
-    // Rollback to step 2 restores original slot A definition
+    // Rollback to step 1 restores original slot A definition
     const rolledBack = await runtime.prevStep()
-    expect(rolledBack.step).toBe(2)
+    expect(rolledBack.step).toBe(1)
     expect(rolledBack.characters.A.charaGraphId).toBe('98001000')
     expect(rolledBack.characters.A.basePosition).toBe(1)
     expect(rolledBack.characters.A.baseName).toBe('？？？')

@@ -39,7 +39,6 @@ describe('[soundStopAll] command', () => {
 
     const state = await runtime.nextStep()
     expect(state.step).toBe(1)
-    expect(state.pauseReason).toBe('cmd:soundStopAll')
     expect(state.audio.bgm).toBeNull()
     expect(state.audio.seCount).toBe(0)
     expect(state.audio.voicePlaying).toBe(false)
@@ -69,19 +68,17 @@ describe('[soundStopAll] command', () => {
     ].join('\n')
 
     runtime.loadParsedScript(parseScript(sample, 'JP', '0100000010'))
-    const initialStopAllCount = audio.getTelemetry().stopAllCount
+    const initialStops = audio.getTelemetry().stopAllCount
 
-    const states = []
-    let current = await runtime.nextStep()
-    states.push(current)
-    while (current.pauseReason !== 'end' && states.length < 10) {
-      current = await runtime.nextStep()
-      states.push(current)
-    }
+    const s1 = await runtime.nextStep()
+    expect(s1.pauseReason).toBe('k')
+    expect(s1.dialogue.visible).toBe(true)
+    expect(s1.audio.stopAllCount).toBe(initialStops + 1)
 
-    expect(states.some((s) => s.dialogue.visible)).toBe(true)
-    expect(current.audio.bgm).toBeNull()
-    expect(current.audio.stopAllCount).toBe(initialStopAllCount + 2)
+    const s2 = await runtime.nextStep()
+    expect(s2.pauseReason).toBe('end')
+    expect(s2.audio.bgm).toBeNull()
+    expect(s2.audio.stopAllCount).toBe(initialStops + 2)
 
     runtime.dispose()
     audio.dispose()

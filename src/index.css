@@ -119,6 +119,73 @@ body,
   height: 100%;
 }
 
+.dialogue-box {
+  position: absolute;
+  left: 50%;
+  bottom: 3.5%;
+  transform: translateX(-50%);
+  width: 88%;
+  max-height: 40%;
+  overflow-y: auto;
+  padding: 12px 20px 14px;
+  background: rgba(11, 14, 23, 0.86);
+  border: 1px solid #3a4155;
+  border-radius: 4px;
+  color: #f4f6fb;
+  z-index: 10;
+  user-select: text;
+}
+
+.dialogue-speaker {
+  color: #e8c468;
+  font-size: clamp(13px, 1.55vw, 17px);
+  font-weight: 600;
+  line-height: 1.35;
+  margin-bottom: 4px;
+}
+
+.dialogue-text {
+  color: #f4f6fb;
+  font-size: clamp(14px, 1.7vw, 19px);
+  line-height: 1.75;
+  min-height: 3.5em;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.dialogue-text ruby,
+.dialogue-speaker ruby {
+  ruby-position: over;
+}
+
+.dialogue-text ruby rt,
+.dialogue-speaker ruby rt {
+  font-size: 0.55em;
+  line-height: 1;
+}
+
+.dialogue-advance-indicator {
+  position: absolute;
+  right: 12px;
+  bottom: 8px;
+  pointer-events: none;
+  color: #e8c468;
+  font-size: 0.8em;
+  line-height: 1;
+  opacity: 0.85;
+  animation: dialogue-blink 1.1s ease-in-out infinite;
+}
+
+@keyframes dialogue-blink {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 0.95;
+  }
+}
+
 .error-banner {
   position: absolute;
   bottom: 12px;

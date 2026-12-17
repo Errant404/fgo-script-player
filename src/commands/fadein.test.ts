@@ -114,11 +114,11 @@ describe('[fadein] command', () => {
     const { stage, calls, completeLastFade } = createMockStage()
     const runtime = new ScriptRuntime(audio, loader, stage)
 
-    const sample = ['[fadein black 1]', '[fadein white 2.0]'].join('\n')
+    const sample = ['[fadein black 1]', '[k]', '[fadein white 2.0]', '[k]'].join('\n')
     runtime.loadParsedScript(parseScript(sample, 'JP', '0100000010'))
 
     const s1 = await runtime.nextStep()
-    expect(s1.pauseReason).toBe('cmd:fadein')
+    expect(s1.pauseReason).toBe('k')
     expect(calls[0]).toEqual({
       color: 0x000000,
       fromAlpha: 1,
@@ -135,7 +135,7 @@ describe('[fadein] command', () => {
     expect(runtime.getState().fade.active).toBe(false)
 
     const s2 = await runtime.nextStep()
-    expect(s2.pauseReason).toBe('cmd:fadein')
+    expect(s2.pauseReason).toBe('k')
     expect(calls[1]).toEqual({
       color: 0xffffff,
       fromAlpha: 1,
@@ -249,6 +249,7 @@ describe('[fadein] command', () => {
 
     const sample = [
       '[fadein black 1.0]',
+      '[k]',
       'そうだ。[fadein black 0.5]いっそオルタになるのはどうかな？',
       '[k]',
     ].join('\n')
