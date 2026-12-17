@@ -10,6 +10,7 @@ import type {
   BlurState,
   CameraFilterSpec,
   CameraState,
+  CaptureState,
   CharacterCutState,
   CharacterFilterSpec,
   CharacterTalkState,
@@ -53,6 +54,7 @@ import {
   BackgroundLayer,
   DEFAULT_BACK_CAMERA_COLOR,
 } from './layers/Background.ts'
+import { CaptureLayer } from './layers/Capture.ts'
 import {
   CHARA_TALK_DEPTH_BOOST,
   CHARA_TALK_DIM_TINT,
@@ -101,6 +103,7 @@ export class PixiStage implements StageController {
   private readonly cutin: CutinLayer
   private readonly communication: CommunicationLayer
   private effectOverlay: EffectOverlay | null = null
+  private readonly captureLayer: CaptureLayer
   private readonly movie: MovieLayer
   private readonly wipe = new WipeLayer()
   private readonly overlays = new OverlayLayer()
@@ -125,6 +128,12 @@ export class PixiStage implements StageController {
       this.initialized ? this.app.renderer : null,
     )
     this.movie = new MovieLayer(this._logicalWidth, this._logicalHeight)
+    this.captureLayer = new CaptureLayer(
+      this._logicalWidth,
+      this._logicalHeight,
+      () => (this.initialized ? this.app.renderer : null),
+      () => (this.initialized ? this.app.stage : null),
+    )
     this.backgroundLayer = this.background.container
     this.characterLayer = this.characters.container
     this.characterOverlayLayer = this.characters.overlayContainer
@@ -144,6 +153,7 @@ export class PixiStage implements StageController {
       this.overlays,
       this.camera,
       this.communication,
+      this.captureLayer,
       this.movie,
     ]
     if (this.effectOverlay) {
@@ -214,6 +224,7 @@ export class PixiStage implements StageController {
       effectOverlay.backgroundContainer,
       this.characterLayer,
       this.effectLayer,
+      this.captureLayer.container,
       this.movie.container,
       this.fadeLayer,
     )
@@ -533,6 +544,24 @@ export class PixiStage implements StageController {
 
   getMovieState(): MovieState {
     return this.movie.getState()
+  }
+
+  // --- Screen Capture & Stage Special Effects ---
+
+  captureStage(): void {
+    this.captureLayer.capture()
+  }
+
+  releaseCapture(): void {
+    this.captureLayer.release()
+  }
+
+  playStageSpecialEffect(effectType: string, instant = false): WaitHandle {
+    return this.captureLayer.playSpecialEffect(effectType, instant)
+  }
+
+  getCaptureState(): CaptureState {
+    return this.captureLayer.getState()
   }
 
   // --- Camera (Shake) ---

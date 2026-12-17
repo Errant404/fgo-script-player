@@ -531,6 +531,12 @@ export interface StageCharacterCutoutOptions {
   instant?: boolean
 }
 
+export interface CaptureState {
+  hasCapture: boolean
+  activeSpecialEffect: string | null
+  progress: number
+}
+
 export interface StageCharacterShakeOptions {
   slot: string
   cycleSec: number
@@ -625,6 +631,10 @@ export interface StageController {
   startCharacterCutout?(options: StageCharacterCutoutOptions): WaitHandle
   stopCharacterCut?(slot: string): void
   getCharacterCutState?(slot: string): CharacterCutState | null
+  captureStage?(): void
+  releaseCapture?(): void
+  playStageSpecialEffect?(effectType: string, instant?: boolean): WaitHandle
+  getCaptureState?(): CaptureState
   playCharacterSpecialEffect?(
     options: StageCharacterSpecialEffectOptions,
   ): WaitHandle
