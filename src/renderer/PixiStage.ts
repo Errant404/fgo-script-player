@@ -10,6 +10,7 @@ import type {
   StageCharacterSpriteState,
   StageController,
   StageFadeOptions,
+  StageWipeOptions,
   WaitHandle,
   WipeState,
 } from '../core/types.ts'
@@ -37,6 +38,16 @@ interface ActiveFadeTween {
 interface ActiveBgTween {
   outgoing: Sprite
   incoming: Sprite
+  durationSec: number
+  elapsedSec: number
+  resolve: () => void
+  settled: boolean
+}
+
+interface ActiveWipeTween {
+  pattern: string
+  direction: 'out' | 'in'
+  softness: number
   durationSec: number
   elapsedSec: number
   resolve: () => void
@@ -121,11 +132,13 @@ export class PixiStage implements StageController {
 
   private activeFadeTween: ActiveFadeTween | null = null
   private activeBgTween: ActiveBgTween | null = null
+  private activeWipeTween: ActiveWipeTween | null = null
 
   private readonly onTick = (ticker: Ticker): void => {
     const dtSec = ticker.deltaMS / 1000
     this.updateBgTween(dtSec)
     this.updateCharacterTweens(dtSec)
+    this.updateWipeTween(dtSec)
     this.updateFadeTween(dtSec)
   }
 
@@ -732,6 +745,7 @@ export class PixiStage implements StageController {
   }
 
   setWipeFilter(pattern: string, range: number, softness: number): void {
+    this.cancelWipeTween()
     const clampedRange = Math.max(0, Math.min(1, Number.isFinite(range) ? range : 0))
     const clampedSoftness = Math.max(0, Number.isFinite(softness) ? softness : 0)
     const active = clampedRange > 0
@@ -740,24 +754,172 @@ export class PixiStage implements StageController {
       pattern: active ? pattern : null,
       range: clampedRange,
       softness: clampedSoftness,
+      direction: null,
+      transitioning: false,
+      progress: 1,
     }
     if (this.wipeOverlay) {
       this.wipeOverlay.setFilter(pattern, clampedRange, clampedSoftness)
     }
   }
 
+  startWipe(options: StageWipeOptions): WaitHandle {
+    const {
+      pattern,
+      direction,
+      durationSec,
+      softness = 1,
+      instant = false,
+    } = options
+    const safeDuration = Math.max(0, Number.isFinite(durationSec) ? durationSec : 0)
+    const safeSoftness = Math.max(0, Number.isFinite(softness) ? softness : 1)
+
+    this.cancelWipeTween()
+
+    if (instant || safeDuration <= 0) {
+      const finalRange = direction === 'out' ? 1 : 0
+      if (this.wipeOverlay) {
+        if (finalRange > 0) {
+          this.wipeOverlay.setFilter(pattern, finalRange, safeSoftness)
+        } else {
+          this.wipeOverlay.clear()
+        }
+      }
+      this.wipeState = {
+        active: finalRange > 0,
+        pattern: finalRange > 0 ? pattern : null,
+        range: finalRange,
+        softness: safeSoftness,
+        direction,
+        transitioning: false,
+        progress: 1,
+      }
+      return {
+        promise: Promise.resolve(),
+        settleNow: () => {},
+      }
+    }
+
+    const startRange = direction === 'out' ? 0 : 1
+    if (this.wipeOverlay) {
+      if (startRange > 0) {
+        this.wipeOverlay.setFilter(pattern, startRange, safeSoftness)
+      } else {
+        this.wipeOverlay.clear()
+      }
+    }
+    this.wipeState = {
+      active: true,
+      pattern,
+      range: startRange,
+      softness: safeSoftness,
+      direction,
+      transitioning: true,
+      progress: 0,
+    }
+
+    let resolveFn!: () => void
+    const promise = new Promise<void>((resolve) => {
+      resolveFn = resolve
+    })
+
+    const tween: ActiveWipeTween = {
+      pattern,
+      direction,
+      softness: safeSoftness,
+      durationSec: safeDuration,
+      elapsedSec: 0,
+      resolve: resolveFn,
+      settled: false,
+    }
+    this.activeWipeTween = tween
+
+    return {
+      promise,
+      settleNow: () => {
+        if (this.activeWipeTween === tween) {
+          this.finishWipeTween(tween)
+        }
+      },
+    }
+  }
+
+  private updateWipeTween(dtSec: number): void {
+    const tween = this.activeWipeTween
+    if (!tween || tween.settled) return
+    tween.elapsedSec += dtSec
+    const progress = Math.min(1, tween.elapsedSec / tween.durationSec)
+    const range = tween.direction === 'out' ? progress : 1 - progress
+    if (this.wipeOverlay) {
+      if (range > 0) {
+        this.wipeOverlay.setFilter(tween.pattern, range, tween.softness)
+      } else {
+        this.wipeOverlay.clear()
+      }
+    }
+    this.wipeState = {
+      active: progress < 1 || range > 0,
+      pattern: progress < 1 || range > 0 ? tween.pattern : null,
+      range,
+      softness: tween.softness,
+      direction: tween.direction,
+      transitioning: progress < 1,
+      progress,
+    }
+    if (progress >= 1) {
+      this.finishWipeTween(tween)
+    }
+  }
+
+  private finishWipeTween(tween: ActiveWipeTween): void {
+    if (tween.settled) return
+    tween.settled = true
+    const finalRange = tween.direction === 'out' ? 1 : 0
+    if (this.wipeOverlay) {
+      if (finalRange > 0) {
+        this.wipeOverlay.setFilter(tween.pattern, finalRange, tween.softness)
+      } else {
+        this.wipeOverlay.clear()
+      }
+    }
+    this.activeWipeTween = null
+    this.wipeState = {
+      active: finalRange > 0,
+      pattern: finalRange > 0 ? tween.pattern : null,
+      range: finalRange,
+      softness: tween.softness,
+      direction: tween.direction,
+      transitioning: false,
+      progress: 1,
+    }
+    tween.resolve()
+  }
+
+  private cancelWipeTween(): void {
+    if (this.activeWipeTween) {
+      const tween = this.activeWipeTween
+      tween.settled = true
+      this.activeWipeTween = null
+      tween.resolve()
+    }
+  }
+
   clearWipe(): void {
+    this.cancelWipeTween()
     this.wipeState = {
       active: false,
       pattern: null,
       range: 0,
       softness: 0,
+      direction: null,
+      transitioning: false,
+      progress: 1,
     }
     this.wipeOverlay?.clear()
   }
 
   getWipeState(): WipeState {
-    return this.wipeOverlay ? this.wipeOverlay.getState() : { ...this.wipeState }
+    return { ...this.wipeState }
   }
 
   setCharaTalk(state: CharacterTalkState): void {
@@ -808,6 +970,7 @@ export class PixiStage implements StageController {
 
   clearSceneAndOverlays(): void {
     this.cancelBgTween()
+    this.cancelWipeTween()
     this.cancelFadeTween()
     this.characterFaces.clear()
     for (const entry of this.characterSprites.values()) {
@@ -851,6 +1014,7 @@ export class PixiStage implements StageController {
     if (this.destroyed) return
     this.destroyed = true
     this.cancelBgTween()
+    this.cancelWipeTween()
     this.cancelFadeTween()
     if (this.wipeOverlay) {
       this.wipeOverlay.destroy()

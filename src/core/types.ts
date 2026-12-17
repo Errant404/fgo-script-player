@@ -71,6 +71,9 @@ export interface WipeState {
   pattern: string | null
   range: number
   softness: number
+  direction?: 'out' | 'in' | null
+  transitioning?: boolean
+  progress?: number
 }
 
 export interface DialogueState {
@@ -165,6 +168,14 @@ export interface StageFadeOptions {
   withFrameFade?: boolean
 }
 
+export interface StageWipeOptions {
+  pattern: string
+  direction: 'out' | 'in'
+  durationSec: number
+  softness?: number
+  instant?: boolean
+}
+
 export interface StageBackgroundOptions {
   bgId: string
   texture: import('pixi.js').Texture
@@ -217,6 +228,7 @@ export interface StageController {
   getCharacterSprites?(): Record<string, StageCharacterSpriteState>
   getCharacterAlpha?(slot: string): number | undefined
   setWipeFilter?(pattern: string, range: number, softness: number): void
+  startWipe?(options: StageWipeOptions): WaitHandle
   clearWipe?(): void
   getWipeState?(): WipeState
   setCharaTalk?(state: CharacterTalkState): void

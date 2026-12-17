@@ -3,19 +3,60 @@ import type { WipeState } from '../core/types.ts'
 
 const PATTERN_TO_ID: Record<string, number> = {
   cinema: 0,
-  circleIn: 1,
-  openEye: 2,
-  downToUp: 3,
-  upToDown: 4,
-  rightToLeft: 5,
-  leftToRight: 6,
-  rectangleStripDownToUp: 7,
-  verBlind: 8,
-  cutVer: 9,
+  circlein: 1,
+  loveheartin: 1,
+  openeye: 2,
+  downtoup: 3,
+  uptodown: 4,
+  righttoleft: 5,
+  lefttoright: 6,
+  rectanglelefttoright: 6,
+  windleft: 6,
+  rectanglestripdowntoup: 7,
+  verblind: 8,
+  cutver: 9,
   moya: 10,
+  gunya: 10,
+  magic: 10,
+  fire: 10,
+  blackfire: 10,
+  clash: 10,
+  damage: 10,
+  paper: 10,
   moza: 11,
-  noiseUzumaki: 12,
+  mozafade: 11,
+  mezo: 11,
+  noise: 11,
+  polka04: 11,
+  noiseuzumaki: 12,
+  uzumaki: 12,
+  uzumakibig: 12,
+  guruguru: 12,
+  unguruguru: 12,
   sazanami: 13,
+  rectanglestriplefttoright: 14,
+  rectanglestriprighttoleft: 15,
+  rectanglestripuptodown: 16,
+  circleout: 17,
+  loveheartout: 17,
+  heartout: 17,
+  heartoutbig: 17,
+  square: 18,
+  diaout: 19,
+  squaredia: 19,
+  cutside: 20,
+  cutacross: 20,
+  lineacross: 20,
+  lineacrossbig: 20,
+  sideblind: 21,
+  rollright: 22,
+  rollflashright: 22,
+  windmill: 22,
+  rollleft: 23,
+  leftuptorightdown: 24,
+  leftdowntorightup: 25,
+  rightuptoleftdown: 26,
+  rightdowntoleftup: 27,
 }
 
 const WIPE_VERTEX = `
@@ -135,6 +176,62 @@ const WIPE_FRAGMENT = `
       // sazanami: horizontal ripple wave mask
       float wave = 0.5 + 0.5 * sin(vUV.y * 28.0 + sin(vUV.x * 10.0) * 2.0);
       m = clamp(vUV.y * 0.7 + wave * 0.3, 0.0, 1.0);
+    } else if (pat == 14) {
+      // rectangleStripLeftToRight: staggered horizontal rows wiping left-to-right
+      float row = floor(vUV.y * 6.0);
+      float stagger = (row / 5.0) * 0.25;
+      m = clamp(vUV.x * 0.75 + stagger, 0.0, 1.0);
+    } else if (pat == 15) {
+      // rectangleStripRightToLeft: staggered horizontal rows wiping right-to-left
+      float row = floor(vUV.y * 6.0);
+      float stagger = (row / 5.0) * 0.25;
+      m = clamp((1.0 - vUV.x) * 0.75 + stagger, 0.0, 1.0);
+    } else if (pat == 16) {
+      // rectangleStripUpToDown: staggered vertical columns wiping top-to-bottom
+      float col = floor(vUV.x * 12.0);
+      float stagger = hash21(vec2(col, 7.0)) * 0.25;
+      m = clamp(vUV.y * 0.75 + stagger, 0.0, 1.0);
+    } else if (pat == 17) {
+      // circleOut / loveHeartOut: expanding circle outward from center
+      vec2 d = (vUV - 0.5) * vec2(uAspect, 1.0);
+      float maxR = length(vec2(0.5 * uAspect, 0.5));
+      m = clamp(length(d) / maxR, 0.0, 1.0);
+    } else if (pat == 18) {
+      // square: expanding square outward from center
+      vec2 d = abs(vUV - 0.5) * 2.0;
+      m = clamp(max(d.x, d.y), 0.0, 1.0);
+    } else if (pat == 19) {
+      // diaOut / squareDia: expanding diamond outward from center
+      vec2 d = abs(vUV - 0.5);
+      m = clamp(d.x + d.y, 0.0, 1.0);
+    } else if (pat == 20) {
+      // cutSide: left and right curtains closing symmetrically toward center
+      m = min(vUV.x, 1.0 - vUV.x) * 2.0;
+    } else if (pat == 21) {
+      // sideBlind: vertical Venetian blinds closing horizontally
+      m = fract(vUV.x * 8.0);
+    } else if (pat == 22) {
+      // rollRight: clockwise radial sweep from 12 o'clock
+      vec2 d = vUV - 0.5;
+      float angle = atan(d.x, -d.y);
+      m = fract(angle / 6.2831853);
+    } else if (pat == 23) {
+      // rollLeft: counter-clockwise radial sweep from 12 o'clock
+      vec2 d = vUV - 0.5;
+      float angle = atan(-d.x, -d.y);
+      m = fract(angle / 6.2831853);
+    } else if (pat == 24) {
+      // leftUpToRightDown: diagonal sweep from top-left
+      m = clamp((vUV.x + vUV.y) * 0.5, 0.0, 1.0);
+    } else if (pat == 25) {
+      // leftDownToRightUp: diagonal sweep from bottom-left
+      m = clamp((vUV.x + (1.0 - vUV.y)) * 0.5, 0.0, 1.0);
+    } else if (pat == 26) {
+      // rightUpToLeftDown: diagonal sweep from top-right
+      m = clamp(((1.0 - vUV.x) + vUV.y) * 0.5, 0.0, 1.0);
+    } else if (pat == 27) {
+      // rightDownToLeftUp: diagonal sweep from bottom-right
+      m = clamp(((1.0 - vUV.x) + (1.0 - vUV.y)) * 0.5, 0.0, 1.0);
     } else {
       vec2 d = (vUV - 0.5) * vec2(uAspect, 1.0);
       float maxR = length(vec2(0.5 * uAspect, 0.5));
@@ -148,7 +245,8 @@ const WIPE_FRAGMENT = `
 `
 
 export function resolveWipePatternId(pattern: string): number {
-  return PATTERN_TO_ID[pattern] ?? PATTERN_TO_ID.circleIn
+  const key = pattern.trim().toLowerCase()
+  return PATTERN_TO_ID[key] ?? PATTERN_TO_ID.circlein
 }
 
 /**
