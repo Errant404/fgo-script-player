@@ -175,6 +175,24 @@ export interface DialogueState {
   turnPageEnabled?: boolean
 }
 
+export type BlurType = 'lens' | 'motion' | 'glass'
+
+export interface StageBlurOptions {
+  type: BlurType
+  durationSec: number
+  strength: number
+  maxDepth?: number
+  instant?: boolean
+}
+
+export interface BlurState {
+  active: boolean
+  type: BlurType | null
+  strength: number
+  transitioning: boolean
+  progress: number
+}
+
 export interface HistoryEntry {
   step: number
   speaker: string
@@ -532,6 +550,9 @@ export interface StageController {
   moveCamera?(options: StageCameraMoveOptions): WaitHandle
   getCameraState?(): CameraState
   setCameraFilter?(filter: CameraFilterSpec | null): void
+  setBlur?(options: StageBlurOptions): WaitHandle
+  clearBlur?(durationSec?: number, instant?: boolean): WaitHandle
+  getBlurState?(): BlurState
   setCharaTalk?(state: CharacterTalkState): void
   getCharaTalkState?(): CharacterTalkState
   computeCharaTalkVisual?(slot: string, baseDepth?: number): CharacterTalkVisual

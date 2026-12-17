@@ -7,6 +7,7 @@ import {
 import type {
   ActiveEffectState,
   BackgroundState,
+  BlurState,
   CameraFilterSpec,
   CameraState,
   CharacterFilterSpec,
@@ -19,6 +20,7 @@ import type {
   PictureFrameState,
   ShakeState,
   StageBackgroundOptions,
+  StageBlurOptions,
   StageCameraMoveOptions,
   StageCharacterChangeOptions,
   StageCharacterFadeInOptions,
@@ -455,6 +457,18 @@ export class PixiStage implements StageController {
 
   setCameraFilter(filter: CameraFilterSpec | null): void {
     this.camera.setFilter(filter)
+  }
+
+  setBlur(options: StageBlurOptions): WaitHandle {
+    return this.camera.setBlur(options)
+  }
+
+  clearBlur(durationSec = 0, instant = false): WaitHandle {
+    return this.camera.clearBlur(durationSec, instant)
+  }
+
+  getBlurState(): BlurState {
+    return this.camera.getBlurState()
   }
 
   // --- Forwarding helpers for deterministic unit-test stepping ---

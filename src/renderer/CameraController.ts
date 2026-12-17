@@ -1,9 +1,17 @@
-import { ColorMatrixFilter, type Container } from 'pixi.js'
+import {
+  BlurFilter,
+  ColorMatrixFilter,
+  type Container,
+  type Filter,
+} from 'pixi.js'
 import { STAGE_HEIGHT, STAGE_WIDTH_STANDARD } from '../core/constants.ts'
 import type {
+  BlurState,
+  BlurType,
   CameraFilterSpec,
   CameraState,
   ShakeState,
+  StageBlurOptions,
   StageCameraMoveOptions,
   StageShakeOptions,
   WaitHandle,
@@ -21,6 +29,10 @@ export const MIN_SHAKE_CYCLE_SEC = 1 / 60
 const CSS_DARKRED_HEX = 0x8b0000
 // Procedural contrast boost for ColorMatrixFilter approximation of `[cameraFilter aberration]`.
 const ABERRATION_CONTRAST_AMOUNT = 0.25
+// Maps FGO `[blur]` strength (0..5 across 1,671 JP corpus hits) to PixiJS v8 BlurFilter pixel radius (0..10px).
+const BLUR_STRENGTH_TO_PX = 2
+// PixiJS v8 BlurFilter default pass count (4 passes for smooth Gaussian falloff).
+const BLUR_FILTER_QUALITY = 4
 
 interface ActiveShakeTween {
   cycleSec: number
@@ -49,6 +61,10 @@ export class CameraController implements StageLayer {
   private activeMoveTween: Tween | null = null
   private activeFilter: CameraFilterSpec | null = null
   private colorFilter: ColorMatrixFilter | null = null
+  private blurType: BlurType | null = null
+  private blurStrength = 0
+  private activeBlurTween: Tween | null = null
+  private blurFilter: BlurFilter | null = null
 
   private activeShakeTween: ActiveShakeTween | null = null
   private shakeState: ShakeState = {
@@ -79,9 +95,7 @@ export class CameraController implements StageLayer {
   addTarget(target: Container): void {
     if (this.targets.includes(target)) return
     this.targets.push(target)
-    if (this.colorFilter) {
-      target.filters = [this.colorFilter]
-    }
+    this.syncTargetFilters()
     this.applyTransform()
   }
 
@@ -161,11 +175,9 @@ export class CameraController implements StageLayer {
 
   setFilter(filter: CameraFilterSpec | null): void {
     if (this.colorFilter) {
-      for (const target of this.targets) {
-        target.filters = null
-      }
       this.colorFilter.destroy()
       this.colorFilter = null
+      this.syncTargetFilters()
     }
 
     if (!filter || filter.type === 'normal') {
@@ -207,8 +219,116 @@ export class CameraController implements StageLayer {
     }
 
     this.colorFilter = cm
+    this.syncTargetFilters()
+  }
+
+  setBlur(options: StageBlurOptions): WaitHandle {
+    const safeStrength = Math.max(
+      0,
+      Number.isFinite(options.strength) ? options.strength : 0,
+    )
+    const safeDuration = Math.max(
+      0,
+      Number.isFinite(options.durationSec) ? options.durationSec : 0,
+    )
+    const instant = Boolean(options.instant)
+
+    if (this.activeBlurTween) {
+      this.activeBlurTween.cancel()
+      this.activeBlurTween = null
+    }
+
+    if (safeStrength <= 0 && (instant || safeDuration <= 0)) {
+      this.teardownBlurFilter()
+      return resolvedWaitHandle()
+    }
+
+    this.blurType = options.type
+
+    if (instant || safeDuration <= 0) {
+      this.blurStrength = safeStrength
+      this.applyBlurStrength()
+      return resolvedWaitHandle()
+    }
+
+    const fromStrength = this.blurStrength
+    const tween = new Tween({
+      durationSec: safeDuration,
+      onUpdate: (t) => {
+        this.blurStrength = lerp(fromStrength, safeStrength, t)
+        this.applyBlurStrength()
+      },
+      onComplete: () => {
+        if (this.activeBlurTween === tween) {
+          this.activeBlurTween = null
+        }
+        if (this.blurStrength <= 0) {
+          this.teardownBlurFilter()
+        }
+      },
+    })
+    this.activeBlurTween = tween
+    this.applyBlurStrength()
+    return tween.toWaitHandle()
+  }
+
+  clearBlur(durationSec = 0, instant = false): WaitHandle {
+    if (!this.blurType && this.blurStrength <= 0 && !this.blurFilter) {
+      return resolvedWaitHandle()
+    }
+    return this.setBlur({
+      type: this.blurType ?? 'lens',
+      strength: 0,
+      durationSec,
+      instant,
+    })
+  }
+
+  getBlurState(): BlurState {
+    const tween = this.activeBlurTween
+    const transitioning = Boolean(tween?.isActive)
+    const progress = transitioning && tween ? tween.progress : 1
+    return {
+      active: this.blurStrength > 0 || transitioning,
+      type: this.blurType,
+      strength: this.blurStrength,
+      transitioning,
+      progress,
+    }
+  }
+
+  private applyBlurStrength(): void {
+    if (typeof document === 'undefined') {
+      return
+    }
+    if (!this.blurFilter) {
+      this.blurFilter = new BlurFilter({
+        strength: this.blurStrength * BLUR_STRENGTH_TO_PX,
+        quality: BLUR_FILTER_QUALITY,
+      })
+      this.syncTargetFilters()
+    } else {
+      this.blurFilter.strength = this.blurStrength * BLUR_STRENGTH_TO_PX
+    }
+  }
+
+  private teardownBlurFilter(): void {
+    this.blurType = null
+    this.blurStrength = 0
+    if (this.blurFilter) {
+      this.blurFilter.destroy()
+      this.blurFilter = null
+      this.syncTargetFilters()
+    }
+  }
+
+  private syncTargetFilters(): void {
+    const list: Filter[] = []
+    if (this.colorFilter) list.push(this.colorFilter)
+    if (this.blurFilter) list.push(this.blurFilter)
+    const next = list.length > 0 ? list : null
     for (const target of this.targets) {
-      target.filters = [cm]
+      target.filters = next
     }
   }
 
@@ -284,6 +404,7 @@ export class CameraController implements StageLayer {
 
   update(dtSec: number): void {
     this.activeMoveTween?.step(dtSec)
+    this.activeBlurTween?.step(dtSec)
 
     const tween = this.activeShakeTween
     if (!tween) return
@@ -354,6 +475,11 @@ export class CameraController implements StageLayer {
     this.cameraY = 0
     this.cameraScale = 1
     this.setFilter(null)
+    if (this.activeBlurTween) {
+      this.activeBlurTween.cancel()
+      this.activeBlurTween = null
+    }
+    this.teardownBlurFilter()
     this.stopShake()
   }
 
