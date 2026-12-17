@@ -43,7 +43,10 @@ import type {
   WipeState,
 } from '../core/types.ts'
 import { CameraController } from './CameraController.ts'
-import { BackgroundLayer } from './layers/Background.ts'
+import {
+  BackgroundLayer,
+  DEFAULT_BACK_CAMERA_COLOR,
+} from './layers/Background.ts'
 import {
   CHARA_TALK_DEPTH_BOOST,
   CHARA_TALK_DIM_TINT,
@@ -241,6 +244,17 @@ export class PixiStage implements StageController {
 
   getBackgroundState(): BackgroundState {
     return this.background.getBackgroundState()
+  }
+
+  setBackCameraColor(rgb: number): void {
+    this.background.setBackCameraColor(rgb)
+    if (this.initialized) {
+      this.app.renderer.background.color = this.background.getBackCameraColor()
+    }
+  }
+
+  getBackCameraColor(): number {
+    return this.background.getBackCameraColor()
   }
 
   // --- Characters ---
@@ -489,6 +503,9 @@ export class PixiStage implements StageController {
   clearSceneAndOverlays(): void {
     for (const layer of this.getManagedLayers()) {
       layer.clear()
+    }
+    if (this.initialized) {
+      this.app.renderer.background.color = DEFAULT_BACK_CAMERA_COLOR
     }
   }
 

@@ -524,6 +524,8 @@ export interface StageController {
   setFullScreen(enabled: boolean): void
   setBackground(options: StageBackgroundOptions): WaitHandle
   getBackgroundState(): BackgroundState
+  setBackCameraColor?(rgb: number): void
+  getBackCameraColor?(): number
   startFade(options: StageFadeOptions): WaitHandle
   waitFade(): Promise<void>
   getFadeState(): FadeState

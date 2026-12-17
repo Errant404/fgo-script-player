@@ -1,10 +1,12 @@
-import { Container, Sprite } from 'pixi.js'
+import { Container, Graphics, Sprite } from 'pixi.js'
 import type {
   BackgroundState,
   StageBackgroundOptions,
   WaitHandle,
 } from '../../core/types.ts'
 import type { StageLayer } from './types.ts'
+
+export const DEFAULT_BACK_CAMERA_COLOR = 0x000000
 
 interface ActiveBgTween {
   outgoing: Sprite
@@ -23,6 +25,8 @@ export class BackgroundLayer implements StageLayer {
 
   private logicalWidth: number
   private logicalHeight: number
+  private readonly clearBackdrop = new Graphics()
+  private backCameraColor = DEFAULT_BACK_CAMERA_COLOR
   private currentBgSprite: Sprite | null = null
   private activeBgTween: ActiveBgTween | null = null
   private bgState: BackgroundState = {
@@ -35,11 +39,32 @@ export class BackgroundLayer implements StageLayer {
   constructor(width: number, height: number) {
     this.logicalWidth = width
     this.logicalHeight = height
+    this.container.addChild(this.clearBackdrop)
+    this.redrawClearBackdrop()
+  }
+
+  setBackCameraColor(rgb: number): void {
+    const safeRgb = Number.isFinite(rgb) ? (rgb >>> 0) & 0xffffff : DEFAULT_BACK_CAMERA_COLOR
+    if (this.backCameraColor === safeRgb) return
+    this.backCameraColor = safeRgb
+    this.redrawClearBackdrop()
+  }
+
+  getBackCameraColor(): number {
+    return this.backCameraColor
+  }
+
+  private redrawClearBackdrop(): void {
+    this.clearBackdrop.clear()
+    this.clearBackdrop
+      .rect(0, 0, this.logicalWidth, this.logicalHeight)
+      .fill({ color: this.backCameraColor, alpha: 1 })
   }
 
   resize(width: number, height: number): void {
     this.logicalWidth = width
     this.logicalHeight = height
+    this.redrawClearBackdrop()
     if (this.currentBgSprite) {
       this.layoutBackgroundSprite(this.currentBgSprite, this.bgState.fullWidth)
     }
@@ -198,9 +223,11 @@ export class BackgroundLayer implements StageLayer {
       transitioning: false,
       progress: 1,
     }
+    this.setBackCameraColor(DEFAULT_BACK_CAMERA_COLOR)
   }
 
   destroy(): void {
     this.cancelTween()
+    this.clearBackdrop.destroy()
   }
 }
