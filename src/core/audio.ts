@@ -113,6 +113,10 @@ export class AudioEngine implements AudioController {
   private readonly bgmBuffer = new Float32Array(new ArrayBuffer(2048 * 4))
 
   private activeBgm: ActiveBgmTrack | null = null
+  private readonly fadingOutBgm = new Map<
+    ActiveBgmTrack,
+    ReturnType<typeof setTimeout>
+  >()
   private readonly prefetchedBgm = new Map<string, HTMLAudioElement>()
   private readonly activeSe = new Set<ActiveSeTrack>()
   private activeVoice: ActiveVoiceTrack | null = null
@@ -345,25 +349,40 @@ export class AudioEngine implements AudioController {
   }
 
   stopBgm(fadeOutSec = 0): void {
+    const safeFade = Math.max(0, Number.isFinite(fadeOutSec) ? fadeOutSec : 0)
+
+    if (safeFade <= 0) {
+      this.flushFadingOutBgm()
+    }
+
     const track = this.activeBgm
     if (!track) return
     this.activeBgm = null
 
     const ctx = this.audioCtx
-    const safeFade = Math.max(0, Number.isFinite(fadeOutSec) ? fadeOutSec : 0)
 
     if (ctx && track.gainNode && safeFade > 0) {
       const now = ctx.currentTime
       track.gainNode.gain.cancelScheduledValues(now)
       track.gainNode.gain.setValueAtTime(track.gainNode.gain.value, now)
       track.gainNode.gain.linearRampToValueAtTime(0, now + safeFade)
-      setTimeout(() => {
+      const timer = setTimeout(() => {
+        this.fadingOutBgm.delete(track)
         this.teardownBgmTrack(track)
       }, Math.ceil(safeFade * 1000))
+      this.fadingOutBgm.set(track, timer)
       return
     }
 
     this.teardownBgmTrack(track)
+  }
+
+  private flushFadingOutBgm(): void {
+    for (const [track, timer] of this.fadingOutBgm) {
+      clearTimeout(timer)
+      this.teardownBgmTrack(track)
+    }
+    this.fadingOutBgm.clear()
   }
 
   private teardownBgmTrack(track: ActiveBgmTrack): void {
