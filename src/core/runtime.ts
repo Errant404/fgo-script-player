@@ -4,6 +4,7 @@ import type {
   AssetLoaderController,
   AudioController,
   CharacterSlotState,
+  CharacterTalkState,
   CommandContext,
   DialogueState,
   GapRecord,
@@ -17,6 +18,14 @@ import type {
 import { WaitChannelRegistry } from './waitRegistry.ts'
 
 export type RuntimeListener = (state: RuntimeState) => void
+
+function createDefaultCharaTalk(): CharacterTalkState {
+  return {
+    enabled: true,
+    depthEnabled: true,
+    activeSlots: [],
+  }
+}
 
 function createEmptyDialogue(): DialogueState {
   return {
@@ -57,6 +66,7 @@ export class ScriptRuntime {
   private sourceRange: [number, number] | null = null
   private fullScreen = false
   private characters: Record<string, CharacterSlotState> = {}
+  private charaTalk: CharacterTalkState = createDefaultCharaTalk()
   private dialogue: DialogueState = createEmptyDialogue()
   private history: HistoryEntry[] = []
   private gaps: GapRecord[] = []
@@ -150,6 +160,10 @@ export class ScriptRuntime {
       characters: Object.fromEntries(
         Object.entries(this.characters).map(([k, v]) => [k, { ...v }]),
       ),
+      charaTalk: {
+        ...this.charaTalk,
+        activeSlots: [...this.charaTalk.activeSlots],
+      },
       dialogue: {
         ...this.dialogue,
         sourceRange: this.dialogue.sourceRange
@@ -203,6 +217,7 @@ export class ScriptRuntime {
     this.sourceRange = null
     this.fullScreen = false
     this.characters = {}
+    this.charaTalk = createDefaultCharaTalk()
     this.dialogue = createEmptyDialogue()
     this.history = []
     this.gaps = []
@@ -448,6 +463,13 @@ export class ScriptRuntime {
       },
       deleteCharacterSlot: (slot) => {
         delete this.characters[slot]
+      },
+      setCharaTalk: (state) => {
+        this.charaTalk = {
+          enabled: state.enabled,
+          depthEnabled: state.depthEnabled,
+          activeSlots: [...state.activeSlots],
+        }
       },
       setFullScreen: (enabled) => {
         this.fullScreen = enabled

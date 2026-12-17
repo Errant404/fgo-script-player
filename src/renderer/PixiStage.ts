@@ -1,6 +1,8 @@
 import { Application, Container, Sprite, Texture, type Ticker } from 'pixi.js'
 import type {
   BackgroundState,
+  CharacterTalkState,
+  CharacterTalkVisual,
   FadeState,
   StageBackgroundOptions,
   StageCharacterFadeInOptions,
@@ -17,6 +19,9 @@ export const STAGE_WIDTH_STANDARD = 1024
 export const STAGE_WIDTH_FULLSCREEN = 1344
 export const STAGE_HEIGHT = 576
 export const MAX_STAGE_DPR = 2
+export const CHARA_TALK_HIGHLIGHT_TINT = 0xffffff
+export const CHARA_TALK_DIM_TINT = 0x808080
+export const CHARA_TALK_DEPTH_BOOST = 1000
 
 interface ActiveFadeTween {
   fromAlpha: number
@@ -83,6 +88,11 @@ export class PixiStage implements StageController {
   private readonly characterFaces = new Map<string, number>()
   private readonly characterSprites = new Map<string, CharacterSpriteEntry>()
   private wipeOverlay: WipeOverlay | null = null
+  private charaTalkState: CharacterTalkState = {
+    enabled: true,
+    depthEnabled: true,
+    activeSlots: [],
+  }
 
   private _logicalWidth = STAGE_WIDTH_STANDARD
   private readonly _logicalHeight = STAGE_HEIGHT
@@ -286,6 +296,7 @@ export class PixiStage implements StageController {
     }
 
     this.layoutCharacterSprite(entry)
+    this.applyCharaTalkToEntry(entry)
     entry.sprite.visible = true
 
     if (instant || safeDuration <= 0) {
@@ -749,6 +760,52 @@ export class PixiStage implements StageController {
     return this.wipeOverlay ? this.wipeOverlay.getState() : { ...this.wipeState }
   }
 
+  setCharaTalk(state: CharacterTalkState): void {
+    this.charaTalkState = {
+      enabled: state.enabled,
+      depthEnabled: state.depthEnabled,
+      activeSlots: [...state.activeSlots],
+    }
+    this.applyCharaTalkToLayer()
+  }
+
+  getCharaTalkState(): CharacterTalkState {
+    return {
+      ...this.charaTalkState,
+      activeSlots: [...this.charaTalkState.activeSlots],
+    }
+  }
+
+  computeCharaTalkVisual(slot: string, baseDepth = 0): CharacterTalkVisual {
+    const { enabled, depthEnabled, activeSlots } = this.charaTalkState
+    if (!enabled || activeSlots.length === 0) {
+      return {
+        highlighted: true,
+        tint: CHARA_TALK_HIGHLIGHT_TINT,
+        zIndex: baseDepth,
+      }
+    }
+    const isActive = activeSlots.includes(slot)
+    return {
+      highlighted: isActive,
+      tint: isActive ? CHARA_TALK_HIGHLIGHT_TINT : CHARA_TALK_DIM_TINT,
+      zIndex: isActive && depthEnabled ? baseDepth + CHARA_TALK_DEPTH_BOOST : baseDepth,
+    }
+  }
+
+  private applyCharaTalkToEntry(entry: CharacterSpriteEntry): void {
+    const visual = this.computeCharaTalkVisual(entry.slot, entry.depth)
+    entry.sprite.tint = visual.tint
+    entry.sprite.zIndex = visual.zIndex
+  }
+
+  private applyCharaTalkToLayer(): void {
+    this.characterLayer.sortableChildren = true
+    for (const entry of this.characterSprites.values()) {
+      this.applyCharaTalkToEntry(entry)
+    }
+  }
+
   clearSceneAndOverlays(): void {
     this.cancelBgTween()
     this.cancelFadeTween()
@@ -764,6 +821,11 @@ export class PixiStage implements StageController {
     }
     this.characterSprites.clear()
     this.clearWipe()
+    this.charaTalkState = {
+      enabled: true,
+      depthEnabled: true,
+      activeSlots: [],
+    }
     if (this.currentBgSprite) {
       this.backgroundLayer.removeChild(this.currentBgSprite)
       this.currentBgSprite.destroy()

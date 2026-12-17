@@ -39,6 +39,18 @@ export interface CharacterSlotState {
   y?: number
 }
 
+export interface CharacterTalkState {
+  enabled: boolean
+  depthEnabled: boolean
+  activeSlots: string[]
+}
+
+export interface CharacterTalkVisual {
+  highlighted: boolean
+  tint: number
+  zIndex: number
+}
+
 export interface BackgroundState {
   bgId: string | null
   fullWidth: boolean
@@ -130,6 +142,7 @@ export interface RuntimeState {
   fade: FadeState
   wipe: WipeState
   characters: Record<string, CharacterSlotState>
+  charaTalk: CharacterTalkState
   dialogue: DialogueState
   history: HistoryEntry[]
   audio: AudioTelemetry
@@ -206,6 +219,9 @@ export interface StageController {
   setWipeFilter?(pattern: string, range: number, softness: number): void
   clearWipe?(): void
   getWipeState?(): WipeState
+  setCharaTalk?(state: CharacterTalkState): void
+  getCharaTalkState?(): CharacterTalkState
+  computeCharaTalkVisual?(slot: string, baseDepth?: number): CharacterTalkVisual
   clearSceneAndOverlays(): void
 }
 
@@ -261,6 +277,7 @@ export interface CommandContext {
   getState(): RuntimeState
   setCharacterSlot(slot: string, state: CharacterSlotState): void
   deleteCharacterSlot(slot: string): void
+  setCharaTalk(state: CharacterTalkState): void
   setFullScreen(enabled: boolean): void
   setDialogueVisible(visible: boolean): void
   appendDialogueLine(raw: string, line: number): void
