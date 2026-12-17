@@ -1632,8 +1632,10 @@ export class PixiStage implements StageController {
       return { promise: Promise.resolve(), settleNow: () => {} }
     }
 
-    const initialAlpha = mode === 'loop' ? clampedEndAlpha : 0
-    const initialColor = initialAlpha > 0 ? endColor : peakColor
+    const initialAlpha =
+      safeIn <= 0 ? clampedPeakAlpha : mode === 'loop' ? clampedEndAlpha : 0
+    const initialColor =
+      safeIn <= 0 ? peakColor : initialAlpha > 0 ? endColor : peakColor
     this.applyFlashVisual(initialColor, initialAlpha)
     this.flashState = {
       active: true,
@@ -1676,7 +1678,24 @@ export class PixiStage implements StageController {
     }
   }
 
-  stopFlash(): void {
+  stopFlash(durationSec = 0, instant = false): WaitHandle {
+    const safeDuration = Math.max(0, Number.isFinite(durationSec) ? durationSec : 0)
+    const currentAlpha = this.flashState.alpha
+    const currentColor = this.flashState.color
+
+    if (!instant && safeDuration > 0 && currentAlpha > 0) {
+      return this.startFlash({
+        mode: 'once',
+        inSec: 0,
+        outSec: safeDuration,
+        peakColor: currentColor,
+        peakAlpha: currentAlpha,
+        endColor: currentColor,
+        endAlpha: 0,
+        instant: false,
+      })
+    }
+
     this.cancelFlashTween()
     this.applyFlashVisual(0x000000, 0)
     this.flashState = {
@@ -1687,6 +1706,7 @@ export class PixiStage implements StageController {
       phase: 'idle',
       progress: 1,
     }
+    return { promise: Promise.resolve(), settleNow: () => {} }
   }
 
   getFlashState(): FlashState {

@@ -305,7 +305,7 @@ export interface StageController {
   startMask?(options: StageMaskOptions): WaitHandle
   getMaskState?(): MaskState
   startFlash?(options: StageFlashOptions): WaitHandle
-  stopFlash?(): void
+  stopFlash?(durationSec?: number, instant?: boolean): WaitHandle | void
   getFlashState?(): FlashState
   setCharacterFace?(slot: string, face: number): void
   setCharacterDepth?(slot: string, depth: number): void
