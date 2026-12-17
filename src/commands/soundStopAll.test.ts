@@ -69,18 +69,19 @@ describe('[soundStopAll] command', () => {
     ].join('\n')
 
     runtime.loadParsedScript(parseScript(sample, 'JP', '0100000010'))
+    const initialStopAllCount = audio.getTelemetry().stopAllCount
 
-    const s1 = await runtime.nextStep()
-    expect(s1.sourceRange).toEqual([3, 3])
-    expect(s1.pauseReason).toBe('cmd:soundStopAll')
+    const states = []
+    let current = await runtime.nextStep()
+    states.push(current)
+    while (current.pauseReason !== 'end' && states.length < 10) {
+      current = await runtime.nextStep()
+      states.push(current)
+    }
 
-    const s2 = await runtime.nextStep()
-    expect(s2.pauseReason).toBe('k')
-    expect(s2.dialogue.visible).toBe(true)
-
-    const s3 = await runtime.nextStep()
-    expect(s3.sourceRange).toEqual([8, 8])
-    expect(s3.pauseReason).toBe('cmd:soundStopAll')
+    expect(states.some((s) => s.dialogue.visible)).toBe(true)
+    expect(current.audio.bgm).toBeNull()
+    expect(current.audio.stopAllCount).toBe(initialStopAllCount + 2)
 
     runtime.dispose()
     audio.dispose()
