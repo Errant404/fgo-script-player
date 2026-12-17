@@ -141,6 +141,12 @@ export class ScriptRuntime {
         progress: 1,
         withFrameFade: false,
       },
+      wipe: this.stage?.getWipeState?.() ?? {
+        active: false,
+        pattern: null,
+        range: 0,
+        softness: 0,
+      },
       characters: Object.fromEntries(
         Object.entries(this.characters).map(([k, v]) => [k, { ...v }]),
       ),

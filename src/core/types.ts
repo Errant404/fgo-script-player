@@ -54,6 +54,13 @@ export interface FadeState {
   withFrameFade: boolean
 }
 
+export interface WipeState {
+  active: boolean
+  pattern: string | null
+  range: number
+  softness: number
+}
+
 export interface DialogueState {
   visible: boolean
   speaker: string
@@ -121,6 +128,7 @@ export interface RuntimeState {
   fullScreen: boolean
   background: BackgroundState
   fade: FadeState
+  wipe: WipeState
   characters: Record<string, CharacterSlotState>
   dialogue: DialogueState
   history: HistoryEntry[]
@@ -195,6 +203,9 @@ export interface StageController {
   fadeOutCharacter?(options: StageCharacterFadeOutOptions): WaitHandle
   getCharacterSprites?(): Record<string, StageCharacterSpriteState>
   getCharacterAlpha?(slot: string): number | undefined
+  setWipeFilter?(pattern: string, range: number, softness: number): void
+  clearWipe?(): void
+  getWipeState?(): WipeState
   clearSceneAndOverlays(): void
 }
 

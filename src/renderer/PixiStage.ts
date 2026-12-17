@@ -9,7 +9,9 @@ import type {
   StageController,
   StageFadeOptions,
   WaitHandle,
+  WipeState,
 } from '../core/types.ts'
+import { WipeOverlay } from './WipeOverlay.ts'
 
 export const STAGE_WIDTH_STANDARD = 1024
 export const STAGE_WIDTH_FULLSCREEN = 1344
@@ -80,6 +82,7 @@ export class PixiStage implements StageController {
   private currentBgSprite: Sprite | null = null
   private readonly characterFaces = new Map<string, number>()
   private readonly characterSprites = new Map<string, CharacterSpriteEntry>()
+  private wipeOverlay: WipeOverlay | null = null
 
   private _logicalWidth = STAGE_WIDTH_STANDARD
   private readonly _logicalHeight = STAGE_HEIGHT
@@ -97,6 +100,13 @@ export class PixiStage implements StageController {
     active: false,
     progress: 1,
     withFrameFade: false,
+  }
+
+  private wipeState: WipeState = {
+    active: false,
+    pattern: null,
+    range: 0,
+    softness: 0,
   }
 
   private activeFadeTween: ActiveFadeTween | null = null
@@ -159,6 +169,17 @@ export class PixiStage implements StageController {
       this.fadeLayer,
     )
 
+    const wipeOverlay = new WipeOverlay(this._logicalWidth, this._logicalHeight)
+    if (this.wipeState.active && this.wipeState.pattern) {
+      wipeOverlay.setFilter(
+        this.wipeState.pattern,
+        this.wipeState.range,
+        this.wipeState.softness,
+      )
+    }
+    this.effectLayer.addChild(wipeOverlay.mesh)
+    this.wipeOverlay = wipeOverlay
+
     const fadeSprite = new Sprite(Texture.WHITE)
     fadeSprite.label = 'fadeOverlay'
     fadeSprite.width = this._logicalWidth
@@ -190,6 +211,9 @@ export class PixiStage implements StageController {
     if (this.fadeSprite) {
       this.fadeSprite.width = this._logicalWidth
       this.fadeSprite.height = this._logicalHeight
+    }
+    if (this.wipeOverlay) {
+      this.wipeOverlay.resize(this._logicalWidth, this._logicalHeight)
     }
     if (this.currentBgSprite) {
       this.layoutBackgroundSprite(this.currentBgSprite, this.bgState.fullWidth)
@@ -696,6 +720,35 @@ export class PixiStage implements StageController {
     }
   }
 
+  setWipeFilter(pattern: string, range: number, softness: number): void {
+    const clampedRange = Math.max(0, Math.min(1, Number.isFinite(range) ? range : 0))
+    const clampedSoftness = Math.max(0, Number.isFinite(softness) ? softness : 0)
+    const active = clampedRange > 0
+    this.wipeState = {
+      active,
+      pattern: active ? pattern : null,
+      range: clampedRange,
+      softness: clampedSoftness,
+    }
+    if (this.wipeOverlay) {
+      this.wipeOverlay.setFilter(pattern, clampedRange, clampedSoftness)
+    }
+  }
+
+  clearWipe(): void {
+    this.wipeState = {
+      active: false,
+      pattern: null,
+      range: 0,
+      softness: 0,
+    }
+    this.wipeOverlay?.clear()
+  }
+
+  getWipeState(): WipeState {
+    return this.wipeOverlay ? this.wipeOverlay.getState() : { ...this.wipeState }
+  }
+
   clearSceneAndOverlays(): void {
     this.cancelBgTween()
     this.cancelFadeTween()
@@ -710,6 +763,7 @@ export class PixiStage implements StageController {
       entry.sprite.destroy()
     }
     this.characterSprites.clear()
+    this.clearWipe()
     if (this.currentBgSprite) {
       this.backgroundLayer.removeChild(this.currentBgSprite)
       this.currentBgSprite.destroy()
@@ -736,6 +790,10 @@ export class PixiStage implements StageController {
     this.destroyed = true
     this.cancelBgTween()
     this.cancelFadeTween()
+    if (this.wipeOverlay) {
+      this.wipeOverlay.destroy()
+      this.wipeOverlay = null
+    }
     if (this.initialized) {
       this.app.ticker.remove(this.onTick)
       this.app.destroy(true, { children: true })
