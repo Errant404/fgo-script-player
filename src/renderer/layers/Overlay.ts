@@ -1,4 +1,5 @@
 import { Sprite, Texture, type Container } from 'pixi.js'
+import { STAGE_HEIGHT, STAGE_WIDTH_STANDARD } from '../../core/constants.ts'
 import type {
   FadeState,
   FlashState,
@@ -57,12 +58,14 @@ function lerpFlashRgba(
  * - `fadeSprite` on `fadeLayer` above `maskSprite` (`[fadein]` / `[fadeout]`)
  */
 export class OverlayLayer implements StageLayer {
+  private effectLayerRef: Container | null = null
+  private fadeLayerRef: Container | null = null
   private pictureFrameSprite: Sprite | null = null
   private flashSprite: Sprite | null = null
   private maskSprite: Sprite | null = null
   private fadeSprite: Sprite | null = null
-  private stageWidth = 1024
-  private stageHeight = 576
+  private stageWidth = STAGE_WIDTH_STANDARD
+  private stageHeight = STAGE_HEIGHT
 
   private pictureFrameState: PictureFrameState = {
     active: false,
@@ -104,6 +107,8 @@ export class OverlayLayer implements StageLayer {
     width: number,
     height: number,
   ): void {
+    this.effectLayerRef = effectLayer
+    this.fadeLayerRef = fadeLayer
     this.stageWidth = width
     this.stageHeight = height
 
@@ -586,16 +591,51 @@ export class OverlayLayer implements StageLayer {
       return
     }
 
+    const top = Boolean(options.top)
     this.pictureFrameState = {
       active: true,
       imageName: options.imageName,
       forceFullScreenSize: Boolean(options.forceFullScreenSize),
+      ...(top ? { top: true } : {}),
     }
 
     if (this.pictureFrameSprite) {
+      this.reparentPictureFrame(top)
       this.pictureFrameSprite.texture = options.texture
       this.layoutPictureFrame()
       this.pictureFrameSprite.visible = true
+    }
+  }
+
+  private reparentPictureFrame(top: boolean): void {
+    const sprite = this.pictureFrameSprite
+    if (!sprite) return
+
+    if (top) {
+      if (this.fadeLayerRef) {
+        // Place above maskSprite and fadeSprite on fadeLayer (below DOM UI).
+        this.fadeLayerRef.addChild(sprite)
+      }
+      return
+    }
+
+    if (this.effectLayerRef) {
+      if (
+        this.flashSprite &&
+        this.flashSprite.parent === this.effectLayerRef
+      ) {
+        const flashIndex = this.effectLayerRef.getChildIndex(this.flashSprite)
+        if (sprite.parent === this.effectLayerRef) {
+          const currentIndex = this.effectLayerRef.getChildIndex(sprite)
+          const targetIndex =
+            currentIndex < flashIndex ? flashIndex - 1 : flashIndex
+          this.effectLayerRef.setChildIndex(sprite, targetIndex)
+        } else {
+          this.effectLayerRef.addChildAt(sprite, flashIndex)
+        }
+      } else {
+        this.effectLayerRef.addChild(sprite)
+      }
     }
   }
 
@@ -646,6 +686,8 @@ export class OverlayLayer implements StageLayer {
     this.cancelMaskTween()
     this.cancelFadeTween()
     this.cancelFlashTween()
+    this.effectLayerRef = null
+    this.fadeLayerRef = null
     this.pictureFrameSprite = null
     this.flashSprite = null
     this.maskSprite = null

@@ -113,12 +113,14 @@ export interface PictureFrameState {
   active: boolean
   imageName: string | null
   forceFullScreenSize: boolean
+  top?: boolean
 }
 
 export interface StagePictureFrameOptions {
   imageName: string
   texture: import('pixi.js').Texture
   forceFullScreenSize?: boolean
+  top?: boolean
 }
 
 export interface ShakeState {

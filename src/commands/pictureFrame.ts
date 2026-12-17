@@ -1,9 +1,51 @@
 import { getImageUrl } from '../core/loader.ts'
 import { registerCommand } from '../core/registry.ts'
+import type { CommandContext } from '../core/types.ts'
 
 export interface ParsedPictureFrameArgs {
   imageName: string | null
   forceFullScreenSize: boolean
+}
+
+/**
+ * Shared execution helper for `[pictureFrame]` and `[pictureFrameTop]`,
+ * differing only in `top` z-layer mounting on `OverlayLayer`.
+ */
+export async function executePictureFrame(
+  ctx: CommandContext,
+  args: string[],
+  raw: string,
+  line: number,
+  options: { commandName: 'pictureFrame' | 'pictureFrameTop'; top: boolean },
+): Promise<void> {
+  const parsed = parsePictureFrameArgs(args)
+  if (!parsed.imageName) {
+    ctx.stage?.setPictureFrame?.(null)
+    return
+  }
+
+  const url = ctx.loader.getImageUrl
+    ? ctx.loader.getImageUrl(ctx.region, parsed.imageName)
+    : getImageUrl(ctx.region, parsed.imageName)
+
+  try {
+    const texture = await ctx.loader.loadTexture(url, ctx.signal)
+    if (ctx.signal.aborted) return
+    ctx.stage?.setPictureFrame?.({
+      imageName: parsed.imageName,
+      texture,
+      forceFullScreenSize: parsed.forceFullScreenSize,
+      ...(options.top ? { top: true } : {}),
+    })
+  } catch (err) {
+    if (ctx.signal.aborted) return
+    ctx.recordGap(
+      line,
+      options.commandName,
+      raw,
+      `Failed to load [${options.commandName}] "${parsed.imageName}": ${err instanceof Error ? err.message : String(err)}`,
+    )
+  }
 }
 
 /**
@@ -56,32 +98,9 @@ export const pictureFrameCommand = registerCommand({
   description:
     'Displays or clears a full-stage image frame / cinematic letterbox overlay via Atlas Academy Image CDN.',
   async execute(ctx, args, raw, line) {
-    const parsed = parsePictureFrameArgs(args)
-    if (!parsed.imageName) {
-      ctx.stage?.setPictureFrame?.(null)
-      return
-    }
-
-    const url = ctx.loader.getImageUrl
-      ? ctx.loader.getImageUrl(ctx.region, parsed.imageName)
-      : getImageUrl(ctx.region, parsed.imageName)
-
-    try {
-      const texture = await ctx.loader.loadTexture(url, ctx.signal)
-      if (ctx.signal.aborted) return
-      ctx.stage?.setPictureFrame?.({
-        imageName: parsed.imageName,
-        texture,
-        forceFullScreenSize: parsed.forceFullScreenSize,
-      })
-    } catch (err) {
-      if (ctx.signal.aborted) return
-      ctx.recordGap(
-        line,
-        'pictureFrame',
-        raw,
-        `Failed to load [pictureFrame] "${parsed.imageName}": ${err instanceof Error ? err.message : String(err)}`,
-      )
-    }
+    await executePictureFrame(ctx, args, raw, line, {
+      commandName: 'pictureFrame',
+      top: false,
+    })
   },
 })
