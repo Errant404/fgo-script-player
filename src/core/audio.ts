@@ -33,6 +33,8 @@ interface ActiveVoiceTrack {
   element: HTMLAudioElement
   sourceNode: MediaElementAudioSourceNode | null
   gainNode: GainNode | null
+  resolveEnded: () => void
+  endedSettled: boolean
 }
 
 function createHeadlessAudioMock(src: string): HTMLAudioElement {
@@ -119,6 +121,7 @@ export class AudioEngine implements AudioController {
   private seBus: GainNode | null = null
   private seAnalyser: AnalyserNode | null = null
   private voiceBus: GainNode | null = null
+  private voiceAnalyser: AnalyserNode | null = null
 
   private readonly masterBuffer = new Float32Array(
     new ArrayBuffer(ANALYSER_FFT_SIZE * Float32Array.BYTES_PER_ELEMENT),
@@ -127,6 +130,9 @@ export class AudioEngine implements AudioController {
     new ArrayBuffer(ANALYSER_FFT_SIZE * Float32Array.BYTES_PER_ELEMENT),
   )
   private readonly seBuffer = new Float32Array(
+    new ArrayBuffer(ANALYSER_FFT_SIZE * Float32Array.BYTES_PER_ELEMENT),
+  )
+  private readonly voiceBuffer = new Float32Array(
     new ArrayBuffer(ANALYSER_FFT_SIZE * Float32Array.BYTES_PER_ELEMENT),
   )
 
@@ -188,11 +194,14 @@ export class AudioEngine implements AudioController {
     const seAnalyser = ctx.createAnalyser()
     seAnalyser.fftSize = ANALYSER_FFT_SIZE
     const voiceBus = ctx.createGain()
+    const voiceAnalyser = ctx.createAnalyser()
+    voiceAnalyser.fftSize = ANALYSER_FFT_SIZE
 
     bgmBus.connect(masterGain)
     seBus.connect(seAnalyser)
     seAnalyser.connect(masterGain)
-    voiceBus.connect(masterGain)
+    voiceBus.connect(voiceAnalyser)
+    voiceAnalyser.connect(masterGain)
     masterGain.connect(masterAnalyser)
     masterAnalyser.connect(ctx.destination)
 
@@ -203,6 +212,7 @@ export class AudioEngine implements AudioController {
     this.seBus = seBus
     this.seAnalyser = seAnalyser
     this.voiceBus = voiceBus
+    this.voiceAnalyser = voiceAnalyser
 
     this.applyBusVolumes()
     return ctx
@@ -607,25 +617,51 @@ export class AudioEngine implements AudioController {
     } catch {
       // Ignore
     }
+    if (!track.endedSettled) {
+      track.endedSettled = true
+      track.resolveEnded()
+    }
   }
 
   async playVoice(
     id: string,
     url: string,
-    opts?: { volume?: number },
-  ): Promise<void> {
-    this.stopVoice()
+    opts?: { volume?: number; instant?: boolean; fallbackUrl?: string | null },
+  ): Promise<WaitHandle> {
+    this.stopVoice(0)
+    if (opts?.instant) {
+      return { promise: Promise.resolve(), settleNow: () => {} }
+    }
+
     const volume = Math.max(0, opts?.volume ?? 1)
     const ctx = this.ensureAudioGraph()
 
+    let resolveEnded!: () => void
+    const promise = new Promise<void>((resolve) => {
+      resolveEnded = resolve
+    })
+
     if (typeof Audio === 'undefined') {
-      this.activeVoice = {
+      const track: ActiveVoiceTrack = {
         id,
         element: createHeadlessAudioMock(url),
         sourceNode: null,
         gainNode: null,
+        resolveEnded,
+        endedSettled: false,
       }
-      return
+      this.activeVoice = track
+      return {
+        promise,
+        settleNow: () => {
+          if (this.activeVoice === track) {
+            this.stopVoice(0)
+          } else if (!track.endedSettled) {
+            track.endedSettled = true
+            track.resolveEnded()
+          }
+        },
+      }
     }
 
     const element = new Audio()
@@ -644,25 +680,63 @@ export class AudioEngine implements AudioController {
       gainNode.connect(this.voiceBus)
     }
 
-    const track: ActiveVoiceTrack = { id, element, sourceNode, gainNode }
+    const track: ActiveVoiceTrack = {
+      id,
+      element,
+      sourceNode,
+      gainNode,
+      resolveEnded,
+      endedSettled: false,
+    }
     this.activeVoice = track
+
     element.addEventListener(
       'ended',
       () => {
         if (this.activeVoice === track) {
-          this.stopVoice()
+          this.stopVoice(0)
         }
       },
       { once: true },
     )
 
     await waitMediaReady(element)
-    if (this.activeVoice !== track) return
+    if (this.activeVoice !== track) {
+      return { promise: Promise.resolve(), settleNow: () => {} }
+    }
+
+    if (element.error && opts?.fallbackUrl) {
+      element.src = opts.fallbackUrl
+      element.load()
+      await waitMediaReady(element)
+      if (this.activeVoice !== track) {
+        return { promise: Promise.resolve(), settleNow: () => {} }
+      }
+    }
+
+    if (element.error) {
+      this.stopVoice(0)
+      return { promise: Promise.resolve(), settleNow: () => {} }
+    }
 
     try {
       await element.play()
     } catch {
-      // Ignore
+      if (this.activeVoice === track) {
+        this.stopVoice(0)
+      }
+    }
+
+    return {
+      promise,
+      settleNow: () => {
+        if (this.activeVoice === track) {
+          this.stopVoice(0)
+        } else if (!track.endedSettled) {
+          track.endedSettled = true
+          track.resolveEnded()
+        }
+      },
     }
   }
 
@@ -715,6 +789,10 @@ export class AudioEngine implements AudioController {
       track.gainNode?.disconnect()
     } catch {
       // Ignore
+    }
+    if (!track.endedSettled) {
+      track.endedSettled = true
+      track.resolveEnded()
     }
   }
 
@@ -777,6 +855,10 @@ export class AudioEngine implements AudioController {
       this.seAnalyser,
       this.seBuffer,
     )
+    const { rms: voiceRms, peak: voicePeak } = sampleAnalyser(
+      this.voiceAnalyser,
+      this.voiceBuffer,
+    )
     return {
       bgm: this.getBgmState(),
       seCount: this.activeSe.size,
@@ -784,6 +866,9 @@ export class AudioEngine implements AudioController {
       seRms,
       sePeak,
       voicePlaying: this.activeVoice !== null && !this.activeVoice.element.paused,
+      voiceId: this.activeVoice?.id ?? null,
+      voiceRms,
+      voicePeak,
       muted: this.muted,
       masterVolume: this.masterVolume,
       bgmVolume: this.bgmVolume,

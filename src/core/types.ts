@@ -139,6 +139,9 @@ export interface AudioTelemetry {
   seRms: number
   sePeak: number
   voicePlaying: boolean
+  voiceId?: string | null
+  voiceRms?: number
+  voicePeak?: number
   muted: boolean
   masterVolume: number
   bgmVolume: number
@@ -428,7 +431,11 @@ export interface AudioController {
     opts?: { volume?: number; fadeSec?: number; loop?: boolean; instant?: boolean },
   ): Promise<WaitHandle>
   stopSe(id?: string, fadeOutSec?: number): void
-  playVoice(id: string, url: string, opts?: { volume?: number }): Promise<void>
+  playVoice(
+    id: string,
+    url: string,
+    opts?: { volume?: number; instant?: boolean; fallbackUrl?: string | null },
+  ): Promise<WaitHandle | void>
   stopVoice(fadeOutSec?: number): void
   stopAll(): void
   stopAllFade?(fadeOutSec?: number): void
@@ -454,6 +461,8 @@ export interface AssetLoaderController {
     signal?: AbortSignal,
   ): Promise<SvtScriptMeta | null>
   getSeUrl(region: Region, seId: string): string
+  getVoiceUrl?(region: Region, voiceId: string): string
+  getVoiceFallbackUrl?(region: Region, voiceId: string): string | null
   loadScript(
     region: Region,
     scriptId: string,

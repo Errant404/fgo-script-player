@@ -38,6 +38,44 @@ export class AssetLoader implements AssetLoaderController {
     return `${ATLAS_STATIC_BASE}/${region}/Audio/Bgm/${bgmName}/${bgmName}.mp3`
   }
 
+  /**
+   * Resolves the primary Atlas Academy voice MP3 URL for a `[voice <voiceId>]` cue:
+   * - `NP_<svtId>_<idx>` -> `Audio/NoblePhantasm_<svtId>/<voiceId>.mp3`
+   * - `<svtId>_<form>_B<...>` (battle cues) -> `Audio/Servants_<svtId>/<form>_B<...>.mp3`
+   * - `<svtId>_<form>_M|X|S<...>` (story/MyRoom/event/summon cues) -> `Audio/ChrVoice_<svtId>/<form>_<cue>.mp3`
+   */
+  getVoiceUrl(region: Region, voiceId: string): string {
+    const trimmed = voiceId.trim()
+    const npMatch = /^NP_(\d+)_(.+)$/i.exec(trimmed)
+    if (npMatch) {
+      return `${ATLAS_STATIC_BASE}/${region}/Audio/NoblePhantasm_${npMatch[1]}/${trimmed}.mp3`
+    }
+    const splitIdx = trimmed.indexOf('_')
+    if (splitIdx > 0 && splitIdx < trimmed.length - 1) {
+      const prefix = trimmed.slice(0, splitIdx)
+      const file = trimmed.slice(splitIdx + 1)
+      const isBattleCue = /^\d+_B/i.test(file)
+      const bank = isBattleCue ? 'Servants' : 'ChrVoice'
+      return `${ATLAS_STATIC_BASE}/${region}/Audio/${bank}_${prefix}/${file}.mp3`
+    }
+    return `${ATLAS_STATIC_BASE}/${region}/Audio/ChrVoice/${trimmed}.mp3`
+  }
+
+  /**
+   * Alternate voice bank URL (`Servants_` <-> `ChrVoice_`) used if the primary bank returns 404.
+   */
+  getVoiceFallbackUrl(region: Region, voiceId: string): string | null {
+    const trimmed = voiceId.trim()
+    if (/^NP_\d+_/i.test(trimmed)) return null
+    const splitIdx = trimmed.indexOf('_')
+    if (splitIdx <= 0 || splitIdx >= trimmed.length - 1) return null
+    const prefix = trimmed.slice(0, splitIdx)
+    const file = trimmed.slice(splitIdx + 1)
+    const isBattleCue = /^\d+_B/i.test(file)
+    const altBank = isBattleCue ? 'ChrVoice' : 'Servants'
+    return `${ATLAS_STATIC_BASE}/${region}/Audio/${altBank}_${prefix}/${file}.mp3`
+  }
+
   getCharaFigureUrl(region: Region, charaGraphId: string): string {
     return `${ATLAS_STATIC_BASE}/${region}/CharaFigure/${charaGraphId}/${charaGraphId}.png`
   }
