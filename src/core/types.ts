@@ -403,8 +403,8 @@ export interface StageController {
   getCharaTalkState?(): CharacterTalkState
   computeCharaTalkVisual?(slot: string, baseDepth?: number): CharacterTalkVisual
   playEffect?(options: StageEffectOptions): WaitHandle
-  stopEffect?(name?: string, foreground?: boolean): void
-  destroyEffect?(name?: string, foreground?: boolean): void
+  stopEffect?(name?: string, foreground?: boolean, slot?: string): void
+  destroyEffect?(name?: string, foreground?: boolean, slot?: string): void
   getEffectsState?(): ActiveEffectState[]
   showCommunicationChara?(options: StageCommunicationCharaOptions): WaitHandle
   setCommunicationCharaFace?(face: number): void

@@ -330,12 +330,12 @@ export class PixiStage implements StageController {
     return this.effectOverlay.play(options)
   }
 
-  stopEffect(name?: string, foreground?: boolean): void {
-    this.effectOverlay?.stop(name, foreground)
+  stopEffect(name?: string, foreground?: boolean, slot?: string): void {
+    this.effectOverlay?.stop(name, foreground, slot)
   }
 
-  destroyEffect(name?: string, foreground?: boolean): void {
-    this.effectOverlay?.destroyEffect(name, foreground)
+  destroyEffect(name?: string, foreground?: boolean, slot?: string): void {
+    this.effectOverlay?.destroyEffect(name, foreground, slot)
   }
 
   getEffectsState(): ActiveEffectState[] {
