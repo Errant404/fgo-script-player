@@ -596,6 +596,27 @@ export class ScriptRuntime {
         this.pendingStartLine = null
         this.pendingEndLine = null
       },
+      clearDialogueText: () => {
+        this.pendingSpeaker = ''
+        this.pendingTextLines = []
+        this.pendingStartLine = null
+        this.pendingEndLine = null
+        if (
+          this.dialogue.speaker !== '' ||
+          this.dialogue.rawText !== '' ||
+          this.dialogue.shake !== null
+        ) {
+          this.dialogue = {
+            ...this.dialogue,
+            speaker: '',
+            rawText: '',
+            shake: null,
+          }
+          if (!instant) {
+            this.emit()
+          }
+        }
+      },
       requestPause: (reason) => {
         this.stepPauseRequested = reason
         if (reason === 'end') {

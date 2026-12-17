@@ -641,6 +641,7 @@ export interface CommandContext {
   setSpeaker(raw: string, line: number): void
   commitDialogue(line: number): void
   clearPendingDialogue(): void
+  clearDialogueText?(): void
   requestPause(reason: string): void
   jumpToNextLabel(labelName: string): boolean
   setFlag?(key: string, value: string): void
