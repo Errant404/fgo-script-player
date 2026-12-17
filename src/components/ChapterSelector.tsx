@@ -44,7 +44,7 @@ export interface ScriptSelection {
 
 interface ChapterSelectorProps {
   region: Region;
-  onChangeRegion: (region: Region) => void;
+  onChangeRegion?: (region: Region) => void;
   onSelectScript: (selection: ScriptSelection) => void;
   lastProgress: SavedProgress | null;
   onClose?: () => void;
@@ -55,13 +55,13 @@ type WarCategory = 'main' | 'event' | 'other';
 
 export function ChapterSelector({
   region,
-  onChangeRegion,
   onSelectScript,
   lastProgress,
   onClose,
   canClose,
 }: ChapterSelectorProps) {
-  const t = getMessages(region);
+  const [browseRegion, setBrowseRegion] = useState<Region>(region);
+  const t = getMessages(browseRegion);
   const [wars, setWars] = useState<WarBasic[]>([]);
   const [loadingWars, setLoadingWars] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -81,7 +81,7 @@ export function ChapterSelector({
     setSelectedWarId(null);
     setWarDetail(null);
 
-    fetchWarList(region)
+    fetchWarList(browseRegion)
       .then((list) => {
         if (!cancelled) setWars(list);
       })
@@ -95,7 +95,7 @@ export function ChapterSelector({
     return () => {
       cancelled = true;
     };
-  }, [region]);
+  }, [browseRegion]);
 
   useEffect(() => {
     if (selectedWarId === null) {
@@ -106,7 +106,7 @@ export function ChapterSelector({
     setLoadingDetail(true);
     setError(null);
 
-    fetchWarDetail(region, selectedWarId)
+    fetchWarDetail(browseRegion, selectedWarId)
       .then((detail) => {
         if (!cancelled) {
           setWarDetail(detail);
@@ -124,7 +124,7 @@ export function ChapterSelector({
     return () => {
       cancelled = true;
     };
-  }, [region, selectedWarId]);
+  }, [browseRegion, selectedWarId]);
 
   const filteredWars = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -172,7 +172,7 @@ export function ChapterSelector({
     e.preventDefault();
     const id = directScriptId.trim();
     if (!id) return;
-    onSelectScript({ region, scriptId: id, resumeStep: 0 });
+    onSelectScript({ region: browseRegion, scriptId: id, resumeStep: 0 });
   };
 
   return (
@@ -183,8 +183,8 @@ export function ChapterSelector({
           <div className="modal-header-actions">
             <select
               aria-label={t.region}
-              value={region}
-              onChange={(e) => onChangeRegion(e.target.value as Region)}
+              value={browseRegion}
+              onChange={(e) => setBrowseRegion(e.target.value as Region)}
             >
               {REGIONS.map((r) => (
                 <option key={r} value={r}>
@@ -349,7 +349,7 @@ export function ChapterSelector({
                           className="script-chip"
                           onClick={() =>
                             onSelectScript({
-                              region,
+                              region: browseRegion,
                               scriptId: openingScriptId,
                               warId: warDetail.id,
                               warName: warDetail.name,
@@ -394,7 +394,7 @@ export function ChapterSelector({
                                   className="script-chip"
                                   onClick={() =>
                                     onSelectScript({
-                                      region,
+                                      region: browseRegion,
                                       scriptId: sc.scriptId,
                                       scriptUrl: sc.script,
                                       warId: warDetail.id,

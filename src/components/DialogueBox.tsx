@@ -13,6 +13,7 @@ import { startShakeAnimation } from '../engine/constants';
 import type {
   ActiveDialogue,
   DialogueNode,
+  DialogueTextAlign,
   DialogueUiStyle,
   ParsedChoiceOption,
   ShakeState,
@@ -271,6 +272,82 @@ function renderNodesInternal(
   });
 }
 
+export function reconcileRevealUnits(args: {
+  prevUnits: number;
+  prevTotalUnits: number;
+  nextTotalUnits: number;
+  isTyping: boolean;
+  instantReveal: boolean;
+}): number {
+  const { prevUnits, prevTotalUnits, nextTotalUnits, isTyping, instantReveal } = args;
+  if (instantReveal) return nextTotalUnits;
+  if (!isTyping && prevUnits >= prevTotalUnits) {
+    return nextTotalUnits;
+  }
+  return Math.max(0, Math.min(prevUnits, nextTotalUnits));
+}
+
+export function resetTypingOnUnmount(
+  typingRef: { current: boolean },
+  onTypingChange?: (typing: boolean) => void
+) {
+  if (typingRef.current) {
+    typingRef.current = false;
+    onTypingChange?.(false);
+  }
+}
+
+interface AlignedDialogueLine {
+  nodes: DialogueNode[];
+  align: DialogueTextAlign;
+}
+
+function flattenGenderNodes(nodes: DialogueNode[], ctx: ExecutionContext): DialogueNode[] {
+  const out: DialogueNode[] = [];
+  for (const node of nodes) {
+    if (node.type === 'gender') {
+      const branch = ctx.masterGender === 'male' ? node.male : node.female;
+      for (const child of flattenGenderNodes(branch, ctx)) {
+        out.push({
+          ...child,
+          colorHex: child.colorHex ?? node.colorHex,
+          size: child.size ?? node.size,
+          align: child.align ?? node.align,
+        });
+      }
+    } else {
+      out.push(node);
+    }
+  }
+  return out;
+}
+
+export function groupDialogueLines(
+  nodes: DialogueNode[],
+  ctx: ExecutionContext,
+  defaultAlign: DialogueTextAlign
+): AlignedDialogueLine[] {
+  const flat = flattenGenderNodes(nodes, ctx);
+  const lines: AlignedDialogueLine[] = [];
+  let current: DialogueNode[] = [];
+
+  const pushCurrent = () => {
+    const lineAlign = current.find((n) => n.align)?.align ?? defaultAlign;
+    lines.push({ nodes: current, align: lineAlign });
+    current = [];
+  };
+
+  for (const node of flat) {
+    if (node.type === 'newline') {
+      pushCurrent();
+    } else {
+      current.push(node);
+    }
+  }
+  pushCurrent();
+  return lines;
+}
+
 export function renderDialogueNodes(
   nodes: DialogueNode[],
   ctx: ExecutionContext,
@@ -335,6 +412,7 @@ export const DialogueBox = forwardRef<DialogueBoxHandle, DialogueBoxProps>(funct
   const rafRef = useRef<number | null>(null);
   const typingRef = useRef(false);
   const startedKeyRef = useRef<string>('');
+  const prevTotalUnitsRef = useRef<number>(schedule?.totalUnits ?? 0);
   const onTypingChangeRef = useRef(onTypingChange);
   onTypingChangeRef.current = onTypingChange;
   const scheduleRef = useRef(schedule);
@@ -355,6 +433,14 @@ export const DialogueBox = forwardRef<DialogueBoxHandle, DialogueBoxProps>(funct
     }
   }, []);
 
+  // Ensure unmounting while typing never leaks `isDialogueTyping = true` to App
+  useEffect(() => {
+    return () => {
+      cancelRaf();
+      resetTypingOnUnmount(typingRef, onTypingChangeRef.current);
+    };
+  }, [cancelRaf]);
+
   const completeTyping = useCallback((): boolean => {
     if (!typingRef.current) return false;
     cancelRaf();
@@ -372,6 +458,7 @@ export const DialogueBox = forwardRef<DialogueBoxHandle, DialogueBoxProps>(funct
     if (!dialogueKey || !activeSchedule) {
       cancelRaf();
       startedKeyRef.current = '';
+      prevTotalUnitsRef.current = 0;
       setRevealState({ key: '', units: 0 });
       setTypingState(false);
       return;
@@ -380,6 +467,7 @@ export const DialogueBox = forwardRef<DialogueBoxHandle, DialogueBoxProps>(funct
     if (dialogueKey === startedKeyRef.current) {
       if (instantReveal) {
         cancelRaf();
+        prevTotalUnitsRef.current = activeSchedule.totalUnits;
         setRevealState({ key: dialogueKey, units: activeSchedule.totalUnits });
         setTypingState(false);
       }
@@ -388,6 +476,7 @@ export const DialogueBox = forwardRef<DialogueBoxHandle, DialogueBoxProps>(funct
 
     cancelRaf();
     startedKeyRef.current = dialogueKey;
+    prevTotalUnitsRef.current = activeSchedule.totalUnits;
 
     if (instantReveal || activeSchedule.totalDurationMs <= 0) {
       setRevealState({ key: dialogueKey, units: activeSchedule.totalUnits });
@@ -403,16 +492,17 @@ export const DialogueBox = forwardRef<DialogueBoxHandle, DialogueBoxProps>(funct
     let lastCount = initialCount;
 
     const tick = (now: number) => {
+      const liveSchedule = scheduleRef.current ?? activeSchedule;
       const elapsed = Math.max(0, now - startTime);
-      const nextCount = countRevealedAtMs(activeSchedule, elapsed);
+      const nextCount = countRevealedAtMs(liveSchedule, elapsed);
       if (nextCount !== lastCount) {
         lastCount = nextCount;
         setRevealState({ key: dialogueKey, units: nextCount });
       }
-      if (elapsed >= activeSchedule.totalDurationMs && nextCount >= activeSchedule.totalUnits) {
+      if (elapsed >= liveSchedule.totalDurationMs && nextCount >= liveSchedule.totalUnits) {
         rafRef.current = null;
-        if (lastCount !== activeSchedule.totalUnits) {
-          setRevealState({ key: dialogueKey, units: activeSchedule.totalUnits });
+        if (lastCount !== liveSchedule.totalUnits) {
+          setRevealState({ key: dialogueKey, units: liveSchedule.totalUnits });
         }
         setTypingState(false);
         return;
@@ -425,6 +515,25 @@ export const DialogueBox = forwardRef<DialogueBoxHandle, DialogueBoxProps>(funct
       cancelRaf();
     };
   }, [dialogueKey, instantReveal, cancelRaf, setTypingState]);
+
+  // Reconcile revealed unit count when masterName/masterGender changes schedule length for the same dialogueKey
+  useEffect(() => {
+    if (!dialogueKey || !schedule || dialogueKey !== startedKeyRef.current) return;
+    const prevTotal = prevTotalUnitsRef.current;
+    if (prevTotal === schedule.totalUnits) return;
+    prevTotalUnitsRef.current = schedule.totalUnits;
+    setRevealState((prev) => {
+      if (prev.key !== dialogueKey) return prev;
+      const nextUnits = reconcileRevealUnits({
+        prevUnits: prev.units,
+        prevTotalUnits: prevTotal,
+        nextTotalUnits: schedule.totalUnits,
+        isTyping: typingRef.current,
+        instantReveal,
+      });
+      return nextUnits === prev.units ? prev : { key: dialogueKey, units: nextUnits };
+    });
+  }, [dialogueKey, schedule, instantReveal]);
 
   // Compute synchronous display count on the very first frame of a new dialogue to prevent any 1-frame flash
   const revealedUnits = (() => {
@@ -521,15 +630,15 @@ export const DialogueBox = forwardRef<DialogueBoxHandle, DialogueBoxProps>(funct
     .filter(Boolean)
     .join(' ');
 
-  // Check if any node has explicit horizontal align, else fall back to messageAlign (left/center/right)
-  const alignNode = dialogue.nodes.find((n) => n.align);
-  const textAlign =
-    alignNode?.align ??
-    (msgAlign === 'center' || msgAlign === 'right' || msgAlign === 'left'
+  const defaultTextAlign: DialogueTextAlign =
+    msgAlign === 'center' || msgAlign === 'right' || msgAlign === 'left'
       ? msgAlign
       : isCinema
         ? 'center'
-        : 'left');
+        : 'left';
+
+  const alignedLines = groupDialogueLines(dialogue.nodes, ctx, defaultTextAlign);
+  const hasPerLineAlign = alignedLines.some((l) => l.nodes.some((n) => Boolean(n.align)));
 
   const hasSpeaker = Boolean(dialogue.speaker && dialogue.speaker.nodes.length > 0);
   const effectivelyTyping =
@@ -537,6 +646,7 @@ export const DialogueBox = forwardRef<DialogueBoxHandle, DialogueBoxProps>(funct
   const showTurnPage = !effectivelyTyping && (uiStyle?.turnPage ?? 'on') !== 'off';
   const revealLimit =
     schedule && revealedUnits < schedule.totalUnits ? revealedUnits : undefined;
+  const lineBudget = revealLimit !== undefined ? { remaining: revealLimit } : undefined;
 
   return (
     <div
@@ -581,12 +691,29 @@ export const DialogueBox = forwardRef<DialogueBoxHandle, DialogueBoxProps>(funct
       )}
       <div
         className="dialogue-body"
-        style={{ textAlign }}
+        style={hasPerLineAlign ? undefined : { textAlign: defaultTextAlign }}
         data-typing={effectivelyTyping ? 'true' : 'false'}
         data-revealed={revealedUnits}
         data-total={schedule?.totalUnits ?? 0}
       >
-        {renderDialogueNodes(dialogue.nodes, ctx, 'body', revealLimit)}
+        {hasPerLineAlign
+          ? alignedLines.map((line, idx) => {
+              const hasVisibleNode = line.nodes.some(
+                (n) => n.type !== 'speed' && n.type !== 'pause'
+              );
+              return (
+                <div
+                  key={`line-${idx}`}
+                  className="dialogue-line"
+                  style={{ textAlign: line.align }}
+                >
+                  {hasVisibleNode
+                    ? renderNodesInternal(line.nodes, ctx, `body-${idx}`, lineBudget)
+                    : <br />}
+                </div>
+              );
+            })
+          : renderDialogueNodes(dialogue.nodes, ctx, 'body', revealLimit)}
       </div>
       {showTurnPage && (
         <span
