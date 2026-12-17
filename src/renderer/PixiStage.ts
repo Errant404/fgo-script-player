@@ -2,6 +2,7 @@ import { Application, Container, type Ticker } from 'pixi.js'
 import type {
   ActiveEffectState,
   BackgroundState,
+  CameraFilterSpec,
   CameraState,
   CharacterFilterSpec,
   CharacterTalkState,
@@ -424,6 +425,10 @@ export class PixiStage implements StageController {
 
   getCameraState(): CameraState {
     return this.camera.getCameraState()
+  }
+
+  setCameraFilter(filter: CameraFilterSpec | null): void {
+    this.camera.setFilter(filter)
   }
 
   // --- Forwarding helpers for deterministic unit-test stepping ---

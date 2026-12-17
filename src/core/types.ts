@@ -117,12 +117,27 @@ export interface ShakeState {
   offsetY: number
 }
 
+export type CameraFilterType =
+  | 'normal'
+  | 'gray'
+  | 'sepia'
+  | 'inversion'
+  | 'darkred'
+  | 'aberration'
+
+export interface CameraFilterSpec {
+  type: CameraFilterType
+  /** Optional 6-tuple [rx, ry, gx, gy, bx, by] pixel offsets for `aberration`. */
+  offsets?: [number, number, number, number, number, number]
+}
+
 export interface CameraState {
   x: number
   y: number
   scale: number
   transitioning: boolean
   progress: number
+  filter?: CameraFilterSpec | null
 }
 
 export interface MessageShakeState {
@@ -483,6 +498,7 @@ export interface StageController {
   getShakeState?(): ShakeState
   moveCamera?(options: StageCameraMoveOptions): WaitHandle
   getCameraState?(): CameraState
+  setCameraFilter?(filter: CameraFilterSpec | null): void
   setCharaTalk?(state: CharacterTalkState): void
   getCharaTalkState?(): CharacterTalkState
   computeCharaTalkVisual?(slot: string, baseDepth?: number): CharacterTalkVisual

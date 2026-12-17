@@ -1,5 +1,6 @@
-import type { Container } from 'pixi.js'
+import { ColorMatrixFilter, type Container } from 'pixi.js'
 import type {
+  CameraFilterSpec,
   CameraState,
   ShakeState,
   StageCameraMoveOptions,
@@ -16,6 +17,10 @@ export const MIN_SHAKE_CYCLE_SEC = 1 / 60
 // Default FGO 16:9 logical stage dimensions (1024x576) for camera center pivot.
 const DEFAULT_STAGE_WIDTH = 1024
 const DEFAULT_STAGE_HEIGHT = 576
+// W3C CSS Color Module Level 4 named `darkred` (#8B0000) for `[cameraFilter darkred]`.
+const CSS_DARKRED_HEX = 0x8b0000
+// Procedural contrast boost for ColorMatrixFilter approximation of `[cameraFilter aberration]`.
+const ABERRATION_CONTRAST_AMOUNT = 0.25
 
 interface ActiveShakeTween {
   cycleSec: number
@@ -54,6 +59,8 @@ export class CameraController {
   private cameraY = 0
   private cameraScale = 1
   private activeMoveTween: ActiveCameraMoveTween | null = null
+  private activeFilter: CameraFilterSpec | null = null
+  private colorFilter: ColorMatrixFilter | null = null
 
   private activeShakeTween: ActiveShakeTween | null = null
   private shakeState: ShakeState = {
@@ -154,6 +161,65 @@ export class CameraController {
       scale: this.cameraScale,
       transitioning,
       progress,
+      filter: this.activeFilter
+        ? {
+            type: this.activeFilter.type,
+            ...(this.activeFilter.offsets ? { offsets: [...this.activeFilter.offsets] } : {}),
+          }
+        : null,
+    }
+  }
+
+  setFilter(filter: CameraFilterSpec | null): void {
+    if (this.colorFilter) {
+      for (const target of this.targets) {
+        target.filters = null
+      }
+      this.colorFilter.destroy()
+      this.colorFilter = null
+    }
+
+    if (!filter || filter.type === 'normal') {
+      this.activeFilter = null
+      return
+    }
+
+    this.activeFilter = {
+      type: filter.type,
+      ...(filter.offsets ? { offsets: [...filter.offsets] } : {}),
+    }
+
+    // Headless Node unit tests have no DOM/WebGL canvas for PixiJS Filter compilation.
+    if (typeof document === 'undefined') {
+      return
+    }
+
+    const cm = new ColorMatrixFilter()
+    switch (filter.type) {
+      case 'gray':
+        cm.desaturate()
+        break
+      case 'sepia':
+        cm.sepia(false)
+        break
+      case 'inversion':
+        cm.negative(false)
+        break
+      case 'darkred':
+        // PixiJS `_loadMatrix(m, true)` right-multiplies (`current * m`), so
+        // `saturate(-1, true)` desaturates the source pixel first, then
+        // `tint(CSS_DARKRED_HEX)` washes luminance into W3C `darkred` (#8B0000).
+        cm.tint(CSS_DARKRED_HEX, false)
+        cm.saturate(-1, true)
+        break
+      case 'aberration':
+        cm.contrast(ABERRATION_CONTRAST_AMOUNT, false)
+        break
+    }
+
+    this.colorFilter = cm
+    for (const target of this.targets) {
+      target.filters = [cm]
     }
   }
 
@@ -323,6 +389,7 @@ export class CameraController {
     this.cameraX = 0
     this.cameraY = 0
     this.cameraScale = 1
+    this.setFilter(null)
     this.stopShake()
   }
 
