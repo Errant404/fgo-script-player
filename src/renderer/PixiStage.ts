@@ -461,6 +461,34 @@ export class PixiStage implements StageController {
     this.effectOverlay?.destroyEffect(name, foreground, slot, background)
   }
 
+  pauseEffect(
+    name?: string,
+    foreground?: boolean,
+    slot?: string,
+    background?: boolean,
+  ): void {
+    this.effectOverlay?.pauseEffect(name, foreground, slot, background)
+  }
+
+  resumeEffect(
+    name?: string,
+    foreground?: boolean,
+    slot?: string,
+    background?: boolean,
+    instant?: boolean,
+  ): WaitHandle {
+    if (!this.effectOverlay) {
+      return { promise: Promise.resolve(), settleNow: () => {} }
+    }
+    return this.effectOverlay.resumeEffect(
+      name,
+      foreground,
+      slot,
+      background,
+      instant,
+    )
+  }
+
   getEffectsState(): ActiveEffectState[] {
     return this.effectOverlay ? this.effectOverlay.getActiveEffects() : []
   }

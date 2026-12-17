@@ -270,6 +270,7 @@ export interface ActiveEffectState {
   progress: number
   foreground?: boolean
   background?: boolean
+  paused?: boolean
 }
 
 export interface CommunicationCharaState {
@@ -392,6 +393,7 @@ export interface StageEffectOptions {
   scale?: number
   foreground?: boolean
   background?: boolean
+  paused?: boolean
   instant?: boolean
 }
 
@@ -625,6 +627,19 @@ export interface StageController {
     slot?: string,
     background?: boolean,
   ): void
+  pauseEffect?(
+    name?: string,
+    foreground?: boolean,
+    slot?: string,
+    background?: boolean,
+  ): void
+  resumeEffect?(
+    name?: string,
+    foreground?: boolean,
+    slot?: string,
+    background?: boolean,
+    instant?: boolean,
+  ): WaitHandle
   getEffectsState?(): ActiveEffectState[]
   showCommunicationChara?(options: StageCommunicationCharaOptions): WaitHandle
   setCommunicationCharaFace?(face: number): void

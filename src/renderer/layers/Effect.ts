@@ -4,6 +4,7 @@ import type {
   StageEffectOptions,
   WaitHandle,
 } from '../../core/types.ts'
+import { resolvedWaitHandle } from '../tween.ts'
 import type { StageLayer } from './types.ts'
 
 export type EffectFamily =
@@ -110,6 +111,7 @@ interface EffectInstance {
   looping: boolean
   foreground: boolean
   background: boolean
+  paused: boolean
   durationSec: number
   elapsedSec: number
   x: number
@@ -118,6 +120,7 @@ interface EffectInstance {
   flipY: boolean
   scale: number
   graphics: Graphics
+  promise: Promise<void>
   resolve: () => void
   settled: boolean
 }
@@ -166,12 +169,13 @@ export class EffectOverlay implements StageLayer {
       scale = 1,
       foreground = false,
       background = false,
+      paused = false,
       instant = false,
     } = options
     const { family, looping, durationSec } = classifyEffectFamily(name)
 
-    if (instant && !looping) {
-      return { promise: Promise.resolve(), settleNow: () => {} }
+    if (instant && !looping && !paused) {
+      return resolvedWaitHandle()
     }
 
     // Replace existing looping instance with the same name, plane & slot to prevent duplicate stacking.
@@ -186,6 +190,7 @@ export class EffectOverlay implements StageLayer {
         ? 'fowardEffect'
         : 'effect'
     graphics.label = slot ? `${prefix}:${slot}:${name}` : `${prefix}:${name}`
+    graphics.visible = !paused
     const targetContainer = background
       ? this.backgroundContainer
       : foreground
@@ -205,14 +210,16 @@ export class EffectOverlay implements StageLayer {
       looping,
       foreground,
       background,
+      paused,
       durationSec,
-      elapsedSec: instant ? 0.5 : 0,
+      elapsedSec: instant && !paused ? 0.5 : 0,
       x,
       y,
       flipX,
       flipY,
       scale: Number.isFinite(scale) && scale > 0 ? scale : 1,
       graphics,
+      promise,
       resolve: resolveFn,
       settled: false,
     }
@@ -221,13 +228,12 @@ export class EffectOverlay implements StageLayer {
     this.drawInstance(inst)
     this.instances.push(inst)
 
-    if (looping) {
-      inst.settled = true
-      resolveFn()
-      return {
-        promise: Promise.resolve(),
-        settleNow: () => {},
+    if (looping || paused) {
+      if (looping) {
+        inst.settled = true
+        resolveFn()
       }
+      return resolvedWaitHandle()
     }
 
     return {
@@ -243,12 +249,70 @@ export class EffectOverlay implements StageLayer {
     const safeDt = Math.max(0, Math.min(MAX_FRAME_DT_SEC, dtSec))
     for (let i = this.instances.length - 1; i >= 0; i -= 1) {
       const inst = this.instances[i]
+      if (inst.paused) continue
       inst.elapsedSec += safeDt
       if (!inst.looping && inst.elapsedSec >= inst.durationSec) {
         this.finishInstance(inst)
         continue
       }
       this.drawInstance(inst)
+    }
+  }
+
+  pauseEffect(
+    name?: string,
+    foreground?: boolean,
+    slot?: string,
+    background?: boolean,
+  ): void {
+    for (const inst of this.instances) {
+      if (this.matchesInstance(inst, name, foreground, slot, background)) {
+        inst.paused = true
+      }
+    }
+  }
+
+  resumeEffect(
+    name?: string,
+    foreground?: boolean,
+    slot?: string,
+    background?: boolean,
+    instant = false,
+  ): WaitHandle {
+    const resumedOneShots: EffectInstance[] = []
+    for (let i = this.instances.length - 1; i >= 0; i -= 1) {
+      const inst = this.instances[i]
+      if (!this.matchesInstance(inst, name, foreground, slot, background)) {
+        continue
+      }
+      inst.paused = false
+      inst.graphics.visible = true
+      if (instant && !inst.looping) {
+        this.finishInstance(inst)
+        continue
+      }
+      if (instant && inst.looping) {
+        inst.elapsedSec = 0.5
+      }
+      this.drawInstance(inst)
+      if (!inst.looping) {
+        resumedOneShots.push(inst)
+      }
+    }
+
+    if (resumedOneShots.length === 0) {
+      return resolvedWaitHandle()
+    }
+
+    return {
+      promise: Promise.all(resumedOneShots.map((inst) => inst.promise)).then(
+        () => {},
+      ),
+      settleNow: () => {
+        for (const inst of resumedOneShots) {
+          this.finishInstance(inst)
+        }
+      },
     }
   }
 
@@ -298,6 +362,7 @@ export class EffectOverlay implements StageLayer {
       looping: inst.looping,
       foreground: inst.foreground,
       background: inst.background,
+      ...(inst.paused ? { paused: true } : {}),
       progress: inst.looping
         ? 1
         : Math.min(1, inst.durationSec > 0 ? inst.elapsedSec / inst.durationSec : 1),
@@ -309,6 +374,20 @@ export class EffectOverlay implements StageLayer {
     this.backgroundContainer.destroy({ children: true })
     this.container.destroy({ children: true })
     this.foregroundContainer.destroy({ children: true })
+  }
+
+  private matchesInstance(
+    inst: EffectInstance,
+    name?: string,
+    foreground?: boolean,
+    slot?: string,
+    background?: boolean,
+  ): boolean {
+    if (name !== undefined && inst.name !== name) return false
+    if (foreground !== undefined && inst.foreground !== foreground) return false
+    if (background !== undefined && inst.background !== background) return false
+    if (slot !== undefined && inst.slot !== slot) return false
+    return true
   }
 
   private removeMatching(
