@@ -126,7 +126,6 @@ export class PixiStage implements StageController {
   private initialized = false
   private destroyed = false
   private renderPaused = false
-  private pendingRendererResize = false
 
   private _logicalWidth = STAGE_WIDTH_STANDARD
   private readonly _logicalHeight = STAGE_HEIGHT
@@ -324,12 +323,8 @@ export class PixiStage implements StageController {
     if (nextWidth === this._logicalWidth) return
     this._logicalWidth = nextWidth
 
-    if (this.initialized) {
-      if (this.renderPaused) {
-        this.pendingRendererResize = true
-      } else {
-        this.app.renderer.resize(this._logicalWidth, this._logicalHeight)
-      }
+    if (this.initialized && !this.renderPaused) {
+      this.app.renderer.resize(this._logicalWidth, this._logicalHeight)
     }
     for (const layer of this.getManagedLayers()) {
       layer.resize?.(this._logicalWidth, this._logicalHeight)
@@ -348,14 +343,11 @@ export class PixiStage implements StageController {
       this.app.ticker.stop()
       return
     }
-    if (this.pendingRendererResize) {
-      this.pendingRendererResize = false
-      if (
-        this.app.renderer.width !== this._logicalWidth ||
-        this.app.renderer.height !== this._logicalHeight
-      ) {
-        this.app.renderer.resize(this._logicalWidth, this._logicalHeight)
-      }
+    if (
+      this.app.renderer.width !== this._logicalWidth ||
+      this.app.renderer.height !== this._logicalHeight
+    ) {
+      this.app.renderer.resize(this._logicalWidth, this._logicalHeight)
     }
     this.app.render()
     this.app.ticker.start()

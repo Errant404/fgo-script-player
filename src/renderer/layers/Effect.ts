@@ -438,13 +438,9 @@ export class EffectOverlay implements StageLayer {
 
   moveSlot(slot: string, slotX: number, slotY: number): void {
     for (const inst of this.instances) {
-      if (inst.slot !== slot) continue
-      const nextX = slotX + inst.offsetX
-      const nextY = slotY + inst.offsetY
-      if (inst.x === nextX && inst.y === nextY) continue
-      inst.x = nextX
-      inst.y = nextY
-      this.positionInstance(inst)
+      if (inst.slot === slot) {
+        this.updateSlotInstance(inst, slotX, slotY)
+      }
     }
   }
 
@@ -452,16 +448,24 @@ export class EffectOverlay implements StageLayer {
     sprites: Record<string, StageCharacterSpriteState>,
   ): void {
     for (const inst of this.instances) {
-      if (!inst.slot) continue
-      const sprite = sprites[inst.slot]
-      if (!sprite) continue
-      const nextX = sprite.x + inst.offsetX
-      const nextY = sprite.y + inst.offsetY
-      if (inst.x === nextX && inst.y === nextY) continue
-      inst.x = nextX
-      inst.y = nextY
-      this.positionInstance(inst)
+      const sprite = inst.slot ? sprites[inst.slot] : undefined
+      if (sprite) {
+        this.updateSlotInstance(inst, sprite.x, sprite.y)
+      }
     }
+  }
+
+  private updateSlotInstance(
+    inst: EffectInstance,
+    slotX: number,
+    slotY: number,
+  ): void {
+    const nextX = slotX + inst.offsetX
+    const nextY = slotY + inst.offsetY
+    if (inst.x === nextX && inst.y === nextY) return
+    inst.x = nextX
+    inst.y = nextY
+    this.positionInstance(inst)
   }
 
   private positionInstance(inst: EffectInstance): void {

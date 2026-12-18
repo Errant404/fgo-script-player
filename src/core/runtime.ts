@@ -696,122 +696,56 @@ export class ScriptRuntime {
     return this.seekToStep(target, opts)
   }
 
-  async seekToStep(
-    targetStep: number,
-    opts?: { instantTarget?: boolean; silent?: boolean },
+  /**
+   * Shared lifecycle wrapper for seek operations: freezes canvas redraws,
+   * suppresses intermediate emissions while fast-forwarding, snaps typewriter
+   * reveal at the landing step, and cleanly restores render state on completion
+   * or cancellation.
+   */
+  private async runSeekSession(
+    opts: { resetStage: boolean; clearLoading: boolean },
+    execute: (ctx: {
+      isAborted: () => boolean
+      setSuppressEmit: (suppress: boolean) => void
+      resumeRender: () => void
+    }) => Promise<void>,
   ): Promise<RuntimeState> {
     if (!this.script) return this.getState()
-    const clampedTarget = Math.max(1, Math.floor(targetStep))
-    const instantTarget = opts?.instantTarget ?? false
-    const silent = opts?.silent ?? false
     this.abortExecution()
-    this.resetInternalState()
-
-    const runToken = this.executionToken
-    const signal = this.abortController.signal
-    const isAborted = () => signal.aborted || runToken !== this.executionToken
-    const prevSuppress = this.suppressEmit
-
-    let renderUnpaused = false
-    const resumeRender = () => {
-      if (!renderUnpaused) {
-        renderUnpaused = true
-        this.stage?.setRenderPaused?.(false)
-      }
-    }
-    this.stage?.setRenderPaused?.(true)
-    try {
-      while (
-        this.step < clampedTarget &&
-        !this.ended &&
-        this.pc < this.script.nodes.length
-      ) {
-        if (isAborted()) return this.getState()
-        const isFinalTargetStep = this.step + 1 === clampedTarget
-        const useInstant = !isFinalTargetStep || instantTarget
-        this.suppressEmit = silent || !isFinalTargetStep
-        if (isFinalTargetStep && !silent && !instantTarget) {
-          this.suppressEmit = false
-          resumeRender()
-          this.emit()
-        }
-        await this.nextStep({ instant: useInstant })
-        if (isAborted()) return this.getState()
-      }
-
-      if (isAborted()) return this.getState()
-
-      // Ensure seek/rollback snaps typewriter reveal cleanly without re-typing.
-      if (this.dialogue.visible) {
-        this.dialogue = {
-          ...this.dialogue,
-          instantReveal: true,
-        }
-      }
-
-      this.suppressEmit = false
-      resumeRender()
-      this.emit()
-      return this.getState()
-    } finally {
-      if (runToken === this.executionToken) {
-        resumeRender()
-      }
-      this.suppressEmit = prevSuppress
-    }
-  }
-
-  /**
-   * Click-to-seek helper for Debug Inspector Source tab: seeks to the step
-   * whose execution reaches or crosses `targetLine`.
-   */
-  async seekToLine(targetLine: number): Promise<RuntimeState> {
-    if (!this.script) return this.getState()
-
-    // If settled at an earlier step boundary and seeking forward, step forward directly
-    // instead of wiping and replaying from node 0 (avoids multi-step visual flicker).
-    const canStepForward =
-      !this.loading &&
-      !this.ended &&
-      this.paused &&
-      this.pauseReason !== 'wait:touch' &&
-      this.sourceRange !== null &&
-      targetLine > this.sourceRange[1]
-
-    this.abortExecution()
-    if (!canStepForward) {
+    if (opts.resetStage) {
       this.resetInternalState()
     } else {
       this.error = null
     }
-    this.loading = false
+    if (opts.clearLoading) {
+      this.loading = false
+    }
 
     const runToken = this.executionToken
     const signal = this.abortController.signal
     const isAborted = () => signal.aborted || runToken !== this.executionToken
     const prevSuppress = this.suppressEmit
-
-    let renderUnpaused = false
+    let renderResumed = false
     const resumeRender = () => {
-      if (!renderUnpaused) {
-        renderUnpaused = true
+      if (!renderResumed) {
+        renderResumed = true
         this.stage?.setRenderPaused?.(false)
       }
     }
+
     this.stage?.setRenderPaused?.(true)
     try {
-      this.suppressEmit = true
-      while (!this.ended && this.pc < this.script.nodes.length) {
-        if (isAborted()) return this.getState()
-        await this.nextStep({ instant: true })
-        if (isAborted()) return this.getState()
-        if (this.sourceRange && this.sourceRange[1] >= targetLine) {
-          break
-        }
-      }
+      await execute({
+        isAborted,
+        setSuppressEmit: (suppress) => {
+          this.suppressEmit = suppress
+        },
+        resumeRender,
+      })
 
       if (isAborted()) return this.getState()
 
+      // Ensure seek/rollback snaps typewriter reveal cleanly without re-typing.
       if (this.dialogue.visible) {
         this.dialogue = { ...this.dialogue, instantReveal: true }
       }
@@ -825,6 +759,69 @@ export class ScriptRuntime {
       }
       this.suppressEmit = prevSuppress
     }
+  }
+
+  async seekToStep(
+    targetStep: number,
+    opts?: { instantTarget?: boolean; silent?: boolean },
+  ): Promise<RuntimeState> {
+    if (!this.script) return this.getState()
+    const clampedTarget = Math.max(1, Math.floor(targetStep))
+    const instantTarget = opts?.instantTarget ?? false
+    const silent = opts?.silent ?? false
+
+    return this.runSeekSession(
+      { resetStage: true, clearLoading: false },
+      async ({ isAborted, setSuppressEmit, resumeRender }) => {
+        while (
+          this.step < clampedTarget &&
+          !this.ended &&
+          this.pc < this.script!.nodes.length
+        ) {
+          if (isAborted()) return
+          const isFinalTargetStep = this.step + 1 === clampedTarget
+          const useInstant = !isFinalTargetStep || instantTarget
+          setSuppressEmit(silent || !isFinalTargetStep)
+          if (isFinalTargetStep && !silent && !instantTarget) {
+            setSuppressEmit(false)
+            resumeRender()
+            this.emit()
+          }
+          await this.nextStep({ instant: useInstant })
+          if (isAborted()) return
+        }
+      },
+    )
+  }
+
+  /**
+   * Click-to-seek helper for Debug Inspector Source tab: seeks to the step
+   * whose execution reaches or crosses `targetLine`.
+   */
+  async seekToLine(targetLine: number): Promise<RuntimeState> {
+    if (!this.script) return this.getState()
+    const canStepForward =
+      !this.loading &&
+      !this.ended &&
+      this.paused &&
+      this.pauseReason !== 'wait:touch' &&
+      this.sourceRange !== null &&
+      targetLine > this.sourceRange[1]
+
+    return this.runSeekSession(
+      { resetStage: !canStepForward, clearLoading: true },
+      async ({ isAborted, setSuppressEmit }) => {
+        setSuppressEmit(true)
+        while (!this.ended && this.pc < this.script!.nodes.length) {
+          if (isAborted()) return
+          await this.nextStep({ instant: true })
+          if (isAborted()) return
+          if (this.sourceRange && this.sourceRange[1] >= targetLine) {
+            return
+          }
+        }
+      },
+    )
   }
 
   private runCommandWithLiveEmit(
