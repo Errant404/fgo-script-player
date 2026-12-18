@@ -2,17 +2,7 @@ import { ATLAS_STATIC_BASE } from '../core/constants.ts'
 import { registerCommand } from '../core/registry.ts'
 import type { CommandContext, CommandHandler } from '../core/types.ts'
 import { type FsSide, resolveFsOffsetX } from './charaFSPositions.ts'
-
-function parseCoordPair(raw: string | undefined): { x: number; y: number } {
-  if (!raw || !raw.includes(',')) return { x: 0, y: 0 }
-  const [rawX, rawY] = raw.split(',')
-  const x = Number.parseFloat(rawX ?? '')
-  const y = Number.parseFloat(rawY ?? '')
-  return {
-    x: Number.isFinite(x) ? x : 0,
-    y: Number.isFinite(y) ? y : 0,
-  }
-}
+import { parseCoordPair } from './parseArgs.ts'
 
 function registerInsertionSet(
   commandName: string,
@@ -32,7 +22,7 @@ function registerInsertionSet(
         )
         return
       }
-      const coords = parseCoordPair(args[1])
+      const coords = parseCoordPair(args[1]) ?? { x: 0, y: 0 }
       const offsetX = side ? resolveFsOffsetX(ctx, side) : 0
       ctx.stage?.setInsertionAnimation?.(name, coords.x + offsetX, coords.y)
     },

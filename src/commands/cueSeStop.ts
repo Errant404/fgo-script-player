@@ -5,11 +5,7 @@ export interface ParsedCueSeStopArgs {
   fadeOutSec: number
 }
 
-function parseNonNegativeNumber(raw: string | undefined): number | null {
-  if (!raw) return null
-  const val = Number.parseFloat(raw.trim().replace(',', '.'))
-  return Number.isFinite(val) && val >= 0 ? val : null
-}
+import { parseNonNegativeFloat } from './parseArgs.ts'
 
 /**
  * Parses `[cueSeStop ...]` arguments across all 3 JP-corpus forms:
@@ -30,18 +26,18 @@ export function parseCueSeStopArgs(args: string[]): ParsedCueSeStopArgs | null {
   }
 
   if (args.length >= 3) {
-    const secondNum = parseNonNegativeNumber(args[1])
+    const secondNum = parseNonNegativeFloat(args[1])
     if (secondNum === null) {
       const cueName = args[1]?.trim()
       if (!cueName) return null
-      const fadeOutSec = parseNonNegativeNumber(args[2]) ?? 0
+      const fadeOutSec = parseNonNegativeFloat(args[2]) ?? 0
       return { cueName, fadeOutSec }
     }
     return { cueName: first, fadeOutSec: secondNum }
   }
 
   if (args.length === 2) {
-    const fadeOutSec = parseNonNegativeNumber(args[1])
+    const fadeOutSec = parseNonNegativeFloat(args[1])
     if (fadeOutSec === null) {
       return null
     }

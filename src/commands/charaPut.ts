@@ -1,35 +1,12 @@
 import { POSITION_LIST } from '../core/positions.ts'
 import { registerCommand } from '../core/registry.ts'
 import type { CharacterSlotState } from '../core/types.ts'
+import { parsePositionToken } from './parseArgs.ts'
 
 export interface ParsedCharaPutArgs {
   slot: string
   x: number
   y: number
-}
-
-function parsePositionToken(
-  token: string,
-  fallbackX: number,
-  fallbackY: number,
-): { x: number; y: number } {
-  if (token.includes(',')) {
-    const [rawX, rawY] = token.split(',')
-    const x = Number.parseFloat(rawX)
-    const y = Number.parseFloat(rawY)
-    return {
-      x: Number.isFinite(x) ? x : fallbackX,
-      y: Number.isFinite(y) ? y : fallbackY,
-    }
-  }
-  const num = Number.parseFloat(token)
-  if (!Number.isFinite(num)) {
-    return { x: fallbackX, y: fallbackY }
-  }
-  if (Number.isInteger(num) && num in POSITION_LIST) {
-    return { x: POSITION_LIST[num], y: 0 }
-  }
-  return { x: num, y: fallbackY }
 }
 
 /**

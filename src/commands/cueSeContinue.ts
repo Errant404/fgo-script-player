@@ -1,4 +1,9 @@
 import { registerCommand } from '../core/registry.ts'
+import { parseNonNegativeFloat } from './parseArgs.ts'
+import {
+  collectMatchingTrackKeys,
+  makeSeContinueTrackKey,
+} from './seContinue.ts'
 
 export interface ParsedCueSeContinueArgs {
   cueSheet: string
@@ -21,23 +26,10 @@ export interface ParsedCueSeContinueVolumeArgs {
   instanceId?: string
 }
 
-function parseNonNegativeNumber(raw: string | undefined): number | null {
-  if (!raw) return null
-  const normalized = raw.trim().replace(',', '.')
-  if (!normalized) return null
-  const val = Number(normalized)
-  return Number.isFinite(val) && val >= 0 ? val : null
-}
-
 /**
  * Formats the unique `AudioEngine` track key for a `[cueSeContinue]` instance.
  */
-export function makeCueSeContinueTrackKey(
-  cueName: string,
-  instanceId?: string,
-): string {
-  return instanceId ? `${cueName}#${instanceId}` : cueName
-}
+export const makeCueSeContinueTrackKey = makeSeContinueTrackKey
 
 /**
  * Parses `[cueSeContinue ...]` arguments across all 3 JP-corpus arities:
@@ -66,7 +58,7 @@ export function parseCueSeContinueArgs(
     }
   }
   if (args.length === 4) {
-    const volume = parseNonNegativeNumber(args[2])
+    const volume = parseNonNegativeFloat(args[2])
     if (volume === null) return null
     return {
       cueSheet,
@@ -76,8 +68,8 @@ export function parseCueSeContinueArgs(
       instanceId: args[3].trim(),
     }
   }
-  const fadeSec = parseNonNegativeNumber(args[2])
-  const volume = parseNonNegativeNumber(args[3])
+  const fadeSec = parseNonNegativeFloat(args[2])
+  const volume = parseNonNegativeFloat(args[3])
   if (fadeSec === null || volume === null) return null
   return {
     cueSheet,
@@ -106,15 +98,15 @@ export function parseCueSeContinueStopArgs(
     return { cueName: first, fadeOutSec: 0 }
   }
 
-  if (args.length >= 4 && parseNonNegativeNumber(args[1]) === null) {
+  if (args.length >= 4 && parseNonNegativeFloat(args[1]) === null) {
     const cueName = args[1]?.trim()
-    const fadeOutSec = parseNonNegativeNumber(args[2])
+    const fadeOutSec = parseNonNegativeFloat(args[2])
     if (!cueName || fadeOutSec === null) return null
     const instanceId = args[3]?.trim() || undefined
     return { cueName, fadeOutSec, instanceId }
   }
 
-  const fadeOutSec = parseNonNegativeNumber(args[1])
+  const fadeOutSec = parseNonNegativeFloat(args[1])
   if (fadeOutSec === null) return null
   const instanceId = args[2]?.trim() || undefined
   return { cueName: first, fadeOutSec, instanceId }
@@ -128,26 +120,11 @@ export function parseCueSeContinueVolumeArgs(
 ): ParsedCueSeContinueVolumeArgs | null {
   if (args.length < 3) return null
   const cueName = args[0]?.trim()
-  const durationSec = parseNonNegativeNumber(args[1])
-  const volume = parseNonNegativeNumber(args[2])
+  const durationSec = parseNonNegativeFloat(args[1])
+  const volume = parseNonNegativeFloat(args[2])
   if (!cueName || durationSec === null || volume === null) return null
   const instanceId = args[3]?.trim() || undefined
   return { cueName, durationSec, volume, instanceId }
-}
-
-function collectMatchingTrackKeys(
-  activeSeIds: readonly string[],
-  cueName: string,
-  instanceId?: string,
-): string[] {
-  if (instanceId) {
-    return [makeCueSeContinueTrackKey(cueName, instanceId)]
-  }
-  const prefix = `${cueName}#`
-  const matched = activeSeIds.filter(
-    (id) => id === cueName || id.startsWith(prefix),
-  )
-  return matched.length > 0 ? matched : [cueName]
 }
 
 /**

@@ -2,7 +2,7 @@ import { registerCommand } from '../core/registry.ts'
 import type { CommandContext } from '../core/types.ts'
 import { DEFAULT_SUB_CAMERA_CHANNEL } from '../renderer/layers/SubCamera.ts'
 import { parseBlurArgs, parseBlurOffArgs } from './blur.ts'
-import { parseNonNegativeFloat } from './parseArgs.ts'
+import { parseCoordPair, parseNonNegativeFloat } from './parseArgs.ts'
 
 function parseChannelPrefix(args: string[]): { channel: string; rest: string[] } {
   const first = args[0]?.trim() ?? ''
@@ -10,15 +10,6 @@ function parseChannelPrefix(args: string[]): { channel: string; rest: string[] }
     return { channel: first.toUpperCase(), rest: args.slice(1) }
   }
   return { channel: DEFAULT_SUB_CAMERA_CHANNEL, rest: args }
-}
-
-function parseCoordPair(token: string | undefined): { x: number; y: number } | null {
-  if (!token || !token.includes(',')) return null
-  const [rawX, rawY] = token.split(',')
-  const x = Number.parseFloat(rawX ?? '')
-  const y = Number.parseFloat(rawY ?? '')
-  if (!Number.isFinite(x) || !Number.isFinite(y)) return null
-  return { x, y }
 }
 
 /**

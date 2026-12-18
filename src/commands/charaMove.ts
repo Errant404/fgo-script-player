@@ -1,6 +1,7 @@
 import { POSITION_LIST } from '../core/positions.ts'
 import { registerCommand } from '../core/registry.ts'
 import type { CharacterSlotState } from '../core/types.ts'
+import { parseDurationToken, parsePositionToken } from './parseArgs.ts'
 
 export interface ParsedCharaMoveArgs {
   slot: string
@@ -8,37 +9,6 @@ export interface ParsedCharaMoveArgs {
   y: number
   durationSec: number
   easing?: string
-}
-
-function parsePositionToken(
-  token: string,
-  fallbackX: number,
-  fallbackY: number,
-): { x: number; y: number } {
-  if (token.includes(',')) {
-    const [rawX, rawY] = token.split(',')
-    const x = Number.parseFloat(rawX)
-    const y = Number.parseFloat(rawY)
-    return {
-      x: Number.isFinite(x) ? x : fallbackX,
-      y: Number.isFinite(y) ? y : fallbackY,
-    }
-  }
-  const num = Number.parseFloat(token)
-  if (!Number.isFinite(num)) {
-    return { x: fallbackX, y: fallbackY }
-  }
-  if (Number.isInteger(num) && num in POSITION_LIST) {
-    return { x: POSITION_LIST[num], y: 0 }
-  }
-  // Rare bare X-offset typos (e.g. `-1256`, `-280`, `-2`).
-  return { x: num, y: fallbackY }
-}
-
-function parseDurationToken(token: string | undefined): number {
-  if (!token) return 0
-  const parsed = Number.parseFloat(token.replace(',', '.'))
-  return Number.isFinite(parsed) ? Math.max(0, parsed) : 0
 }
 
 /**
@@ -65,7 +35,7 @@ export function parseCharaMoveArgs(
   // 4-arg shifted form: `[charaMove D 0 256,50 0.5]`
   if (args.length >= 4 && args[2]?.includes(',')) {
     const pos = parsePositionToken(args[2], fallbackX, fallbackY)
-    const durationSec = parseDurationToken(args[3])
+    const durationSec = parseDurationToken(args[3]) ?? 0
     return { slot, x: pos.x, y: pos.y, durationSec }
   }
 
@@ -73,7 +43,7 @@ export function parseCharaMoveArgs(
     args[1] !== undefined
       ? parsePositionToken(args[1], fallbackX, fallbackY)
       : { x: fallbackX, y: fallbackY }
-  const durationSec = parseDurationToken(args[2])
+  const durationSec = parseDurationToken(args[2]) ?? 0
   const easing = args[3]?.trim() || undefined
 
   return { slot, x: pos.x, y: pos.y, durationSec, easing }

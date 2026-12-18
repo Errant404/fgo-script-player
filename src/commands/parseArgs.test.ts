@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { parseFadeColor, parseHexRgba } from '../core/color.ts'
-import { parseNonNegativeFloat, parseNonNegativeInt } from './parseArgs.ts'
+import {
+  parseCoordPair,
+  parseDurationToken,
+  parseNonNegativeFloat,
+  parseNonNegativeInt,
+  parsePositionToken,
+} from './parseArgs.ts'
 
 describe('shared arg & hex parsers', () => {
   it('parses strictly non-negative integers', () => {
@@ -44,5 +50,20 @@ describe('shared arg & hex parsers', () => {
       alpha: 0x80 / 255,
       valid: true,
     })
+  })
+
+  it('parses coordinate pairs, durations, and character position tokens', () => {
+    expect(parseCoordPair('250,-100')).toEqual({ x: 250, y: -100 })
+    expect(parseCoordPair('bad')).toBeNull()
+    expect(parseCoordPair(undefined)).toBeNull()
+
+    expect(parseDurationToken('0,4')).toBeCloseTo(0.4)
+    expect(parseDurationToken('-2')).toBe(0)
+    expect(parseDurationToken('bad')).toBeNull()
+
+    expect(parsePositionToken('2', 0, 10)).toEqual({ x: 256, y: 0 })
+    expect(parsePositionToken('270', 0, 15)).toEqual({ x: 270, y: 15 })
+    expect(parsePositionToken('270', 0, 15, true)).toEqual({ x: 270, y: 0 })
+    expect(parsePositionToken('-120,40', 0, 0)).toEqual({ x: -120, y: 40 })
   })
 })

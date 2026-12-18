@@ -1,5 +1,7 @@
+import { POSITION_LIST } from '../core/positions.ts'
+
 /**
- * Shared strict numeric argument parsers for script commands.
+ * Shared strict numeric and coordinate argument parsers for script commands.
  */
 
 export const NON_NEGATIVE_INT_RE = /^\d+$/
@@ -38,4 +40,58 @@ export function parseNonNegativeFloat(raw: string | undefined): number | null {
     return null
   }
   return val
+}
+
+/**
+ * Parses a comma-separated `x,y` coordinate pair (e.g. `"250,-100"`).
+ * Returns `null` if missing or either component is non-finite.
+ */
+export function parseCoordPair(
+  token: string | undefined,
+): { x: number; y: number } | null {
+  if (!token || !token.includes(',')) return null
+  const [rawX, rawY] = token.split(',')
+  const x = Number.parseFloat(rawX ?? '')
+  const y = Number.parseFloat(rawY ?? '')
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null
+  return { x, y }
+}
+
+/**
+ * Parses a non-negative duration token (accepting `,` decimal typos) and
+ * clamps negative numbers to `0`. Returns `null` when missing or non-numeric.
+ */
+export function parseDurationToken(token: string | undefined): number | null {
+  if (!token) return null
+  const parsed = Number.parseFloat(token.replace(',', '.'))
+  return Number.isFinite(parsed) ? Math.max(0, parsed) : null
+}
+
+/**
+ * Parses a character position token (`x,y`, slot index `0..6` in `POSITION_LIST`,
+ * or bare X-offset typo) with fallback coordinates.
+ */
+export function parsePositionToken(
+  token: string,
+  fallbackX: number,
+  fallbackY: number,
+  bareXResetsY = false,
+): { x: number; y: number } {
+  if (token.includes(',')) {
+    const [rawX, rawY] = token.split(',')
+    const x = Number.parseFloat(rawX)
+    const y = Number.parseFloat(rawY)
+    return {
+      x: Number.isFinite(x) ? x : fallbackX,
+      y: Number.isFinite(y) ? y : fallbackY,
+    }
+  }
+  const num = Number.parseFloat(token)
+  if (!Number.isFinite(num)) {
+    return { x: fallbackX, y: fallbackY }
+  }
+  if (Number.isInteger(num) && num in POSITION_LIST) {
+    return { x: POSITION_LIST[num], y: 0 }
+  }
+  return { x: num, y: bareXResetsY ? 0 : fallbackY }
 }

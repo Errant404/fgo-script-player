@@ -1,4 +1,5 @@
 import { registerCommand } from '../core/registry.ts'
+import { parseNonNegativeFloat } from './parseArgs.ts'
 
 export interface ParsedSeContinueArgs {
   seId: string
@@ -18,12 +19,6 @@ export interface ParsedSeContinueVolumeArgs {
   durationSec: number
   volume: number
   instanceId?: string
-}
-
-function parseNonNegativeNumber(raw: string | undefined): number | null {
-  if (!raw) return null
-  const val = Number.parseFloat(raw.trim().replace(',', '.'))
-  return Number.isFinite(val) && val >= 0 ? val : null
 }
 
 /**
@@ -56,12 +51,12 @@ export function parseSeContinueArgs(
     return { seId, fadeSec: 0, volume: 1.0, instanceId: args[1].trim() }
   }
   if (args.length === 3) {
-    const volume = parseNonNegativeNumber(args[1])
+    const volume = parseNonNegativeFloat(args[1])
     if (volume === null) return null
     return { seId, fadeSec: 0, volume, instanceId: args[2].trim() }
   }
-  const fadeSec = parseNonNegativeNumber(args[1])
-  const volume = parseNonNegativeNumber(args[2])
+  const fadeSec = parseNonNegativeFloat(args[1])
+  const volume = parseNonNegativeFloat(args[2])
   if (fadeSec === null || volume === null) return null
   return { seId, fadeSec, volume, instanceId: args[3]?.trim() }
 }
@@ -78,7 +73,7 @@ export function parseSeContinueStopArgs(
   if (args.length === 1) {
     return { seId, fadeOutSec: 0 }
   }
-  const fadeOutSec = parseNonNegativeNumber(args[1])
+  const fadeOutSec = parseNonNegativeFloat(args[1])
   if (fadeOutSec === null) return null
   const instanceId = args[2]?.trim() || undefined
   return { seId, fadeOutSec, instanceId }
@@ -92,14 +87,14 @@ export function parseSeContinueVolumeArgs(
 ): ParsedSeContinueVolumeArgs | null {
   if (args.length < 3) return null
   const seId = args[0]?.trim()
-  const durationSec = parseNonNegativeNumber(args[1])
-  const volume = parseNonNegativeNumber(args[2])
+  const durationSec = parseNonNegativeFloat(args[1])
+  const volume = parseNonNegativeFloat(args[2])
   if (!seId || durationSec === null || volume === null) return null
   const instanceId = args[3]?.trim() || undefined
   return { seId, durationSec, volume, instanceId }
 }
 
-function collectMatchingTrackKeys(
+export function collectMatchingTrackKeys(
   activeSeIds: readonly string[],
   seId: string,
   instanceId?: string,

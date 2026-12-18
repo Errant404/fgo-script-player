@@ -7,15 +7,7 @@ export interface ParsedShakeArgs {
   durationSec: number
 }
 
-function parseNonNegativeNumber(raw: string | undefined): number | null {
-  if (!raw) return null
-  const normalized = raw.trim().replace(',', '.')
-  const val = Number.parseFloat(normalized)
-  if (!Number.isFinite(val) || val < 0) {
-    return null
-  }
-  return val
-}
+import { parseNonNegativeFloat } from './parseArgs.ts'
 
 /**
  * Parses `[shake <cycleSec> <xAmp> <yAmp> <durationSec>]` arguments.
@@ -27,10 +19,10 @@ export function parseShakeArgs(args: string[]): ParsedShakeArgs | null {
   if (args.length < 4) {
     return null
   }
-  const cycleSec = parseNonNegativeNumber(args[0])
-  const xAmp = parseNonNegativeNumber(args[1])
-  const yAmp = parseNonNegativeNumber(args[2])
-  const durationSec = parseNonNegativeNumber(args[3])
+  const cycleSec = parseNonNegativeFloat(args[0])
+  const xAmp = parseNonNegativeFloat(args[1])
+  const yAmp = parseNonNegativeFloat(args[2])
+  const durationSec = parseNonNegativeFloat(args[3])
   if (
     cycleSec === null ||
     xAmp === null ||

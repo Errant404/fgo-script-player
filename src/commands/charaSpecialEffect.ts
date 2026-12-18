@@ -1,6 +1,7 @@
 import { POSITION_LIST } from '../core/positions.ts'
 import { registerCommand } from '../core/registry.ts'
 import type { CharacterSpecialEffectMode } from '../core/types.ts'
+import { parseDurationToken } from './parseArgs.ts'
 
 // Default duration when 2-arg/3-arg `[charaSpecialEffect]` omits an explicit duration token.
 const DEFAULT_SPECIAL_EFFECT_DURATION_SEC = 1.0
@@ -33,12 +34,6 @@ export function classifyCharaSpecialEffectMode(
   if (APPEAR_EFFECT_TYPES.has(effectType)) return 'appear'
   if (FLASH_EFFECT_TYPES.has(effectType)) return 'flash'
   return 'erase'
-}
-
-function parseDurationToken(token: string | undefined): number | null {
-  if (!token) return null
-  const parsed = Number.parseFloat(token.replace(',', '.'))
-  return Number.isFinite(parsed) ? Math.max(0, parsed) : null
 }
 
 /**

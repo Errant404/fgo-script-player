@@ -1,6 +1,7 @@
 import { POSITION_LIST } from '../core/positions.ts'
 import { registerCommand } from '../core/registry.ts'
 import type { CharacterSlotState, CommandContext } from '../core/types.ts'
+import { parsePositionToken } from './parseArgs.ts'
 import { loadSlotTexture } from './slotTexture.ts'
 
 export interface ParsedCharaFadeinArgs {
@@ -8,31 +9,6 @@ export interface ParsedCharaFadeinArgs {
   durationSec: number
   x: number
   y: number
-}
-
-function parsePositionToken(
-  token: string,
-  fallbackX: number,
-  fallbackY: number,
-): { x: number; y: number } {
-  if (token.includes(',')) {
-    const [rawX, rawY] = token.split(',')
-    const x = Number.parseFloat(rawX)
-    const y = Number.parseFloat(rawY)
-    return {
-      x: Number.isFinite(x) ? x : fallbackX,
-      y: Number.isFinite(y) ? y : fallbackY,
-    }
-  }
-  const num = Number.parseFloat(token)
-  if (!Number.isFinite(num)) {
-    return { x: fallbackX, y: fallbackY }
-  }
-  if (Number.isInteger(num) && num in POSITION_LIST) {
-    return { x: POSITION_LIST[num], y: 0 }
-  }
-  // Rare bare X-offset typos (e.g. `270`, `-100`, `-40`).
-  return { x: num, y: 0 }
 }
 
 /**
@@ -56,7 +32,7 @@ export function parseCharaFadeinArgs(
   const fallbackY = slotState.y ?? 0
 
   if (args.length === 2 && args[1]?.includes(',')) {
-    const pos = parsePositionToken(args[1], fallbackX, fallbackY)
+    const pos = parsePositionToken(args[1], fallbackX, fallbackY, true)
     return { slot, durationSec: 0, x: pos.x, y: pos.y }
   }
 
@@ -66,7 +42,7 @@ export function parseCharaFadeinArgs(
 
   const pos =
     args[2] !== undefined
-      ? parsePositionToken(args[2], fallbackX, fallbackY)
+      ? parsePositionToken(args[2], fallbackX, fallbackY, true)
       : { x: fallbackX, y: fallbackY }
 
   return { slot, durationSec, x: pos.x, y: pos.y }
