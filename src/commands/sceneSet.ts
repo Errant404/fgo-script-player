@@ -1,5 +1,6 @@
 import { registerCommand } from '../core/registry.ts'
 import type { CharacterSlotState } from '../core/types.ts'
+import { replaceCharacterSlotDefinition } from './charaSet.ts'
 import { type ImageBasePosition, parseImageSetArgs } from './imageSet.ts'
 
 export interface ParsedSceneSetArgs {
@@ -95,7 +96,7 @@ export const sceneSetCommand = registerCommand({
       ...(parsed.y !== undefined ? { y: parsed.y } : {}),
     }
 
-    ctx.setCharacterSlot(parsed.slot, slotState)
+    replaceCharacterSlotDefinition(ctx, slotState)
     ctx.registerWait(
       'sceneSet',
       { promise: Promise.resolve(), settleNow: () => {} },

@@ -245,4 +245,47 @@ describe('[flashin] command', () => {
     runtime.dispose()
     audio.dispose()
   })
+
+  it('clears timed [flashin once] with non-zero endAlpha completely on completion and instant seek', async () => {
+    const { OverlayLayer } = await import('../renderer/layers/Overlay.ts')
+    const overlays = new OverlayLayer()
+
+    overlays.startFlash({
+      mode: 'once',
+      inSec: 0.1,
+      outSec: 1.0,
+      peakColor: 0xffffff,
+      peakAlpha: 0xfa / 255,
+      endColor: 0xffffff,
+      endAlpha: 0x50 / 255,
+      instant: false,
+    })
+    overlays.updateFlashTween(0.5)
+    expect(overlays.getFlashState().alpha).toBeGreaterThan(0.3)
+
+    overlays.updateFlashTween(1.0)
+    expect(overlays.getFlashState()).toEqual({
+      active: false,
+      mode: null,
+      color: 0x000000,
+      alpha: 0,
+      phase: 'idle',
+      progress: 1,
+    })
+
+    // Instant seek also clears timed once flash instead of leaving a white wash.
+    overlays.startFlash({
+      mode: 'once',
+      inSec: 0.1,
+      outSec: 1.0,
+      peakColor: 0xffffff,
+      peakAlpha: 0xfa / 255,
+      endColor: 0xffffff,
+      endAlpha: 0x50 / 255,
+      instant: true,
+    })
+    expect(overlays.getFlashState().alpha).toBe(0)
+    expect(overlays.getFlashState().phase).toBe('idle')
+    overlays.destroy()
+  })
 })

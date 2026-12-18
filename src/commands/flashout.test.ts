@@ -25,11 +25,11 @@ describe('[flashout] command', () => {
 
   it('smoothly fades persistent [flashin] alpha to 0 without initial-frame blink and settles wait handle', async () => {
     const stage = new PixiStage()
-    // Start persistent red flash (settled at alpha = 0xAA/255 ≈ 0.667)
+    // Start zero-duration persistent red flash (settled at alpha = 0xAA/255 ≈ 0.667)
     stage.startFlash({
       mode: 'once',
-      inSec: 0.1,
-      outSec: 0.1,
+      inSec: 0,
+      outSec: 0,
       peakColor: 0xff0000,
       peakAlpha: 0x50 / 255,
       endColor: 0xff0000,

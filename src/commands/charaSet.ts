@@ -1,5 +1,29 @@
 import { registerCommand } from '../core/registry.ts'
-import type { CharacterSlotState } from '../core/types.ts'
+import type { CharacterSlotState, CommandContext } from '../core/types.ts'
+
+/**
+ * Replaces a character/image/scene/equip slot definition in runtime state and
+ * clears any previously displayed PixiJS sprite/filter/scale/shadow on that slot.
+ */
+export function replaceCharacterSlotDefinition(
+  ctx: CommandContext,
+  slotState: CharacterSlotState,
+): void {
+  const prevVisible =
+    (ctx.getState().characters[slotState.slot]?.visible ?? false) ||
+    (ctx.stage?.getCharacterSprites?.()?.[slotState.slot]?.visible ?? false)
+  ctx.setCharacterSlot(slotState.slot, slotState)
+  if (prevVisible) {
+    ctx.stage?.fadeOutCharacter?.({
+      slot: slotState.slot,
+      durationSec: 0,
+      instant: true,
+    })
+  }
+  ctx.stage?.setCharacterFilter?.(slotState.slot, null)
+  ctx.stage?.setCharacterScale?.(slotState.slot, 1)
+  ctx.stage?.setCharacterShadow?.(slotState.slot, false)
+}
 
 export type BasePosition = 0 | 1 | 2
 
@@ -132,8 +156,6 @@ export const charaSetCommand = registerCommand({
         `Unexpected basePosition "${parsed.invalidPosition}", defaulting to 1`,
       )
     }
-    ctx.setCharacterSlot(parsed.slot, createCharacterSlotState(parsed))
-    ctx.stage?.setCharacterFilter?.(parsed.slot, null)
-    ctx.stage?.setCharacterScale?.(parsed.slot, 1)
+    replaceCharacterSlotDefinition(ctx, createCharacterSlotState(parsed))
   },
 })

@@ -176,4 +176,80 @@ describe('[charaSet] command', () => {
     runtime.dispose()
     audio.dispose()
   })
+
+  it('hides an active visible stage sprite when [charaSet] redefines that slot', () => {
+    const fadeOutSpy = vi.fn(() => ({ promise: Promise.resolve(), settleNow: () => {} }))
+    const filterSpy = vi.fn()
+    const scaleSpy = vi.fn()
+    const shadowSpy = vi.fn()
+    const loader = new AssetLoader()
+    const audio = new AudioEngine(loader, 'JP')
+    const runtime = new ScriptRuntime(audio, loader, {
+      logicalWidth: 1024,
+      logicalHeight: 576,
+      setFullScreen: vi.fn(),
+      setBackground: vi.fn(() => ({ promise: Promise.resolve(), settleNow: () => {} })),
+      getBackgroundState: vi.fn(() => ({ bgId: null, fullWidth: false, transitioning: false, progress: 1 })),
+      startFade: vi.fn(() => ({ promise: Promise.resolve(), settleNow: () => {} })),
+      waitFade: vi.fn(() => Promise.resolve()),
+      getFadeState: vi.fn(() => ({ color: 0, alpha: 0, active: false, progress: 1, withFrameFade: false })),
+      setWipeFilter: vi.fn(),
+      clearWipe: vi.fn(),
+      getWipeState: vi.fn(() => ({ active: false, pattern: null, range: 0, softness: 0 })),
+      fadeInCharacter: vi.fn(() => ({ promise: Promise.resolve(), settleNow: () => {} })),
+      fadeOutCharacter: fadeOutSpy,
+      changeCharacter: vi.fn(() => ({ promise: Promise.resolve(), settleNow: () => {} })),
+      moveCharacter: vi.fn(() => ({ promise: Promise.resolve(), settleNow: () => {} })),
+      shakeCharacter: vi.fn(() => ({ promise: Promise.resolve(), settleNow: () => {} })),
+      stopCharacterShake: vi.fn(),
+      setCharacterFace: vi.fn(),
+      setCharacterDepth: vi.fn(),
+      setCharacterScale: scaleSpy,
+      setCharacterShadow: shadowSpy,
+      setCharacterFilter: filterSpy,
+      getCharacterSprites: vi.fn(() => ({
+        D: {
+          slot: 'D',
+          charaGraphId: '1098259900',
+          x: 0,
+          y: 0,
+          depth: 0,
+          zIndex: 0,
+          alpha: 1,
+          visible: true,
+          transitioning: false,
+          progress: 1,
+        },
+      })),
+      setCharaTalk: vi.fn(),
+      startShake: vi.fn(() => ({ promise: Promise.resolve(), settleNow: () => {} })),
+      stopShake: vi.fn(),
+      getShakeState: vi.fn(() => ({
+        active: false,
+        cycleSec: 0,
+        xAmp: 0,
+        yAmp: 0,
+        durationSec: 0,
+        remainingSec: 0,
+        offsetX: 0,
+        offsetY: 0,
+      })),
+      clearSceneAndOverlays: vi.fn(),
+    })
+
+    const raw = '[charaSet D 9015000 1 壱与]\n[k]\n'
+    runtime.loadParsedScript(parseScript(raw, 'JP', '0400075811'))
+    return runtime.nextStep().then(() => {
+      expect(fadeOutSpy).toHaveBeenCalledWith({
+        slot: 'D',
+        durationSec: 0,
+        instant: true,
+      })
+      expect(filterSpy).toHaveBeenCalledWith('D', null)
+      expect(scaleSpy).toHaveBeenCalledWith('D', 1)
+      expect(shadowSpy).toHaveBeenCalledWith('D', false)
+      runtime.dispose()
+      audio.dispose()
+    })
+  })
 })

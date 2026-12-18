@@ -1,6 +1,7 @@
 import { registerCommand } from '../core/registry.ts'
 import type { CharacterSlotState, CommandContext } from '../core/types.ts'
 import { parseCharaChangeArgs } from './charaChange.ts'
+import { replaceCharacterSlotDefinition } from './charaSet.ts'
 import { parseImageSetArgs } from './imageSet.ts'
 import { loadSlotTexture } from './slotTexture.ts'
 
@@ -37,7 +38,7 @@ function registerImageVariantSlot(
     ...(parsed.y !== undefined ? { y: parsed.y } : {}),
   }
 
-  ctx.setCharacterSlot(parsed.slot, slotState)
+  replaceCharacterSlotDefinition(ctx, slotState)
   const settled = { promise: Promise.resolve(), settleNow: () => {} }
   ctx.registerWait(commandName, settled, parsed.slot)
   ctx.registerWait('imageSet', settled, parsed.slot)
@@ -133,7 +134,7 @@ export const equipSetCommand = registerCommand({
       ...(parsed.y !== undefined ? { y: parsed.y } : {}),
     }
 
-    ctx.setCharacterSlot(parsed.slot, slotState)
+    replaceCharacterSlotDefinition(ctx, slotState)
     ctx.registerWait(
       'equipSet',
       { promise: Promise.resolve(), settleNow: () => {} },

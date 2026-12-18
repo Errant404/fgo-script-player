@@ -380,13 +380,16 @@ export class OverlayLayer implements StageLayer {
     this.cancelFlashTween()
 
     if (mode === 'once' && (instant || safeIn + safeOut <= 0)) {
-      this.applyFlashVisual(endColor, clampedEndAlpha)
+      const clearOnFinish = safeIn + safeOut > 0
+      const finalColor = clearOnFinish ? 0x000000 : endColor
+      const finalAlpha = clearOnFinish ? 0 : clampedEndAlpha
+      this.applyFlashVisual(finalColor, finalAlpha)
       this.flashState = {
         active: false,
-        mode: 'once',
-        color: endColor,
-        alpha: clampedEndAlpha,
-        phase: 'settled',
+        mode: clearOnFinish ? null : 'once',
+        color: finalColor,
+        alpha: finalAlpha,
+        phase: clearOnFinish ? 'idle' : 'settled',
         progress: 1,
       }
       return { promise: Promise.resolve(), settleNow: () => {} }
@@ -554,13 +557,17 @@ export class OverlayLayer implements StageLayer {
     if (tween.settled) return
     tween.settled = true
     this.activeFlashTween = null
-    this.applyFlashVisual(tween.endColor, tween.endAlpha)
+    const clearOnFinish =
+      tween.mode === 'once' && tween.inSec + tween.outSec > 0
+    const finalColor = clearOnFinish ? 0x000000 : tween.endColor
+    const finalAlpha = clearOnFinish ? 0 : tween.endAlpha
+    this.applyFlashVisual(finalColor, finalAlpha)
     this.flashState = {
       active: false,
-      mode: tween.mode,
-      color: tween.endColor,
-      alpha: tween.endAlpha,
-      phase: 'settled',
+      mode: clearOnFinish ? null : tween.mode,
+      color: finalColor,
+      alpha: finalAlpha,
+      phase: clearOnFinish ? 'idle' : 'settled',
       progress: 1,
     }
     tween.resolve()
