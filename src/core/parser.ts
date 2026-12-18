@@ -55,6 +55,9 @@ const INLINE_TEXT_ONLY_COMMANDS = new Set([
   'image',
   'i',
   'servantName',
+  'tRoute',
+  'tRaidShortName',
+  'scrollStop',
 ])
 const INLINE_LINE_TYPO_RE = /^line\d+$/
 

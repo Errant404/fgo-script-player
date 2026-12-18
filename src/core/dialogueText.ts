@@ -57,13 +57,15 @@ export type DialogueToken =
 export interface DialogueParseOptions {
   playerName?: string
   gender?: 'male' | 'female'
+  isRouteSelected?: (questId: string, routeId: string) => boolean
 }
 
 const DEFAULT_PLAYER_NAME = '藤丸'
 const STANDALONE_DIALOGUE_DIRECTIVE_LINE_RE =
-  /^(?:\[(?:[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?|-|align(?:\s+(?:left|center|right|-))?|(?:s|speed)(?:\s+[^[\]]+)?|servantName(?:\s+[^[\]]+)?)\]\s*)+$/
+  /^(?:\[(?:[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?|-|align(?:\s+(?:left|center|right|-))?|(?:s|speed)(?:\s+[^[\]]+)?|servantName(?:\s+[^[\]]+)?|tRoute(?:\s+[^[\]]+)?|tRaidShortName(?:\s+[^[\]]+)?|scrollStop)\]\s*)+$/
 const LINE_TYPO_CMD_RE = /^line(\d+)$/
 const SPEAKER_SLOT_PREFIX_RE = /^[A-Za-z0-9?Ā]+：/
+const SPEAKER_SPOT_SUFFIX_RE = /=spot\[[^[\]]+\]$/i
 
 /**
  * Joins raw dialogue lines collected before `[k]`, attaching standalone
@@ -230,6 +232,54 @@ export function parseServantNameDirective(rawBody: string): string {
     return (parts[1] ?? '').trim()
   }
   return body
+}
+
+/**
+ * Parses `[tRoute <questId> <routeId1> <text1>,<routeId2> <text2>,<fallback>]`
+ * route-conditional inline text/speaker macro (32 hits in `JP/9408790260` &
+ * `JP/9408790261`, e.g. `[tRoute 94087902 10 玉藻の前,11 タマモちゃんサマー,玉藻の前]`).
+ */
+export function parseTRouteDirective(
+  rawBody: string,
+  isRouteSelected?: (questId: string, routeId: string) => boolean,
+): string {
+  const body = rawBody.trim()
+  if (!body) return ''
+  const firstSpace = body.search(/\s/)
+  if (firstSpace === -1) return ''
+  const questId = body.slice(0, firstSpace).trim()
+  const branchesRaw = body.slice(firstSpace + 1).trim()
+  if (!questId || !branchesRaw) return ''
+
+  let fallback = ''
+  let firstBranchText = ''
+  for (const rawEntry of branchesRaw.split(',')) {
+    const entry = rawEntry.trim()
+    if (!entry) continue
+    const sp = entry.search(/\s/)
+    if (sp === -1) {
+      fallback = entry
+      continue
+    }
+    const routeId = entry.slice(0, sp).trim()
+    const text = entry.slice(sp + 1).trim()
+    if (!firstBranchText) firstBranchText = text
+    if (isRouteSelected?.(questId, routeId)) {
+      return text
+    }
+  }
+  return fallback || firstBranchText
+}
+
+/**
+ * Parses `[tRaidShortName <questId> <raidIdx>]` raid short-name macro
+ * (3 hits in `JP/0400070630:L51`, `JP/0400070640:L57`, `JP/0400070650:L58`).
+ */
+export function parseTRaidShortNameDirective(rawBody: string): string {
+  const parts = rawBody.trim().split(/\s+/).filter(Boolean)
+  if (parts.length < 2) return ''
+  const idx = parts[1] ?? ''
+  return idx ? `標的${idx}` : ''
 }
 
 /**
@@ -632,6 +682,31 @@ export function parseDialogueTokens(
       continue
     }
 
+    if (cmd === 'tRoute') {
+      const resolved = parseTRouteDirective(
+        inner.trim().slice('tRoute'.length),
+        options?.isRouteSelected,
+      )
+      if (resolved) {
+        pushText(resolved)
+      }
+      continue
+    }
+
+    if (cmd === 'tRaidShortName') {
+      const resolved = parseTRaidShortNameDirective(
+        inner.trim().slice('tRaidShortName'.length),
+      )
+      if (resolved) {
+        pushText(resolved)
+      }
+      continue
+    }
+
+    if (cmd === 'scrollStop') {
+      continue
+    }
+
     if (cmd === 'image' || cmd === 'i') {
       const parsed = parseImageDirective(inner.trim().slice(cmd.length))
       if (parsed) {
@@ -689,7 +764,9 @@ export function parseSpeakerTokens(
 ): DialogueToken[] {
   const trimmed = rawSpeaker.trim()
   if (!trimmed) return []
-  const displaySpeaker = trimmed.replace(SPEAKER_SLOT_PREFIX_RE, '')
+  const displaySpeaker = trimmed
+    .replace(SPEAKER_SLOT_PREFIX_RE, '')
+    .replace(SPEAKER_SPOT_SUFFIX_RE, '')
   return parseDialogueTokens(displaySpeaker, options)
 }
 

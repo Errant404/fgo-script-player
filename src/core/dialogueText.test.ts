@@ -14,6 +14,7 @@ import {
   parseFontSizeDirective,
   parseImageDirective,
   parseLineCount,
+  parseSpeakerTokens,
   parseSpeedDirective,
   tokensToPlainText,
 } from './dialogueText.ts'
@@ -758,5 +759,43 @@ describe('[s] dialogue text speed directive', () => {
     expect(runtime.getState().gaps).toHaveLength(0)
 
     audio.stopAll()
+  })
+
+  it('resolves [tRoute], [tRaidShortName], [scrollStop], and speaker =spot[...] cleanly', () => {
+    expect(
+      tokensToPlainText(
+        parseSpeakerTokens(
+          'B：[tRoute 94087902 10 玉藻の前,11 タマモちゃんサマー,玉藻の前]',
+        ),
+      ),
+    ).toBe('玉藻の前')
+    expect(
+      tokensToPlainText(
+        parseSpeakerTokens(
+          '[tRoute 94087902 10 玉藻の前,11 タマモちゃんサマー,玉藻の前]',
+          {
+            isRouteSelected: (_q, r) => r === '11',
+          },
+        ),
+      ),
+    ).toBe('タマモちゃんサマー')
+    expect(tokensToPlainText(parseSpeakerTokens('J：ラニ＝Ｔ=spot[J]'))).toBe(
+      'ラニ＝Ｔ',
+    )
+
+    expect(
+      tokensToPlainText(
+        parseDialogueTokens('[D9FF69][tRaidShortName 80593 1]が切除されました。[-]'),
+      ),
+    ).toBe('標的1が切除されました。')
+
+    expect(
+      tokensToPlainText(
+        parseDialogueTokens(
+          '[f large]愚かにも眠れないようね[%1]！[scrollStop][r][f x-small][speed 10000][align right]※バグではありません[align]',
+          { playerName: '藤丸' },
+        ),
+      ),
+    ).toBe('愚かにも眠れないようね藤丸！\n※バグではありません')
   })
 })
