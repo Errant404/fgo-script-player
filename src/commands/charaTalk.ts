@@ -73,6 +73,18 @@ export function parseCharaTalkArgs(args: string[]): ParsedCharaTalkArgs | null {
  * - **`[charaTalk on]`**: Re-enables speaker-focus mode (`enabled = true`).
  * - **`[charaTalk depthOff]` / `[charaTalk depthOn]`**: Disables or re-enables automatic z-order
  *   promotion for talking characters while preserving `enabled` and `activeSlots`.
+ * - **Visibility-scoped dimming & `activeSlots` persistence (corpus-verified rules)**:
+ *   - **Active slot off-stage / faded out (24,790 `[k]` steps across all 7 eras: 11,510 solo + 13,280 multi-slot)**:
+ *     Scripts frequently fade out the active `[charaTalk]` slot without calling `[charaTalk off]` or switching
+ *     `[charaTalk]` before remaining or newly entering characters speak (e.g. `JP/0100000011:L150-157`,
+ *     `JP/0100000111:L286-295`, `JP/0300000110:L228-235`, `JP/0300000510:L620-655`). When no slot in
+ *     `activeSlots` is currently visible on stage, speaker dimming must be suppressed so remaining visible
+ *     characters render at full brightness (`0xffffff`).
+ *   - **Preserve `activeSlots` across fadeout / `[charaSet]` / `[scene]` (538 multi-slot re-entries)**:
+ *     Scripts also fade out or `[charaSet]`-redefine an active slot and re-enter it with another character
+ *     without re-issuing `[charaTalk]` (e.g. `JP/0100000011:L142-147`, `JP/0100000110:L97`). Therefore
+ *     `charaTalk.activeSlots` must be preserved in state rather than cleared on `[charaFadeout]`/`[charaSet]`/`[scene]`,
+ *     and dimming is evaluated dynamically from live stage visibility (`CharacterLayer`).
  * - Unknown/unregistered slot keys record a non-fatal gap without crashing.
  * - Deterministic seek and rollback replay `[charaTalk]` in order and reset state on script reset.
  *
