@@ -40,10 +40,12 @@ import type {
   StageCharacterEdgeBlurOptions,
   StageCharacterFadeInOptions,
   StageCharacterFadeOutOptions,
+  StageCharacterFadeTimeLoopOptions,
   StageCharacterMoveOptions,
   StageCharacterMoveScaleOptions,
   StageCharacterRollAxisOptions,
   StageCharacterRollOptions,
+  StageCharacterRelativeLoopMoveOptions,
   StageCharacterShakeOptions,
   StageCharacterSpecialEffectOptions,
   StageCharacterSpriteState,
@@ -378,6 +380,26 @@ export class PixiStage implements StageController {
 
   stopCharacterShake(slot?: string): void {
     this.characters.stopCharacterShake(slot)
+  }
+
+  startCharacterRelativeLoopMove(
+    options: StageCharacterRelativeLoopMoveOptions,
+  ): WaitHandle {
+    return this.characters.startCharacterRelativeLoopMove(options)
+  }
+
+  stopCharacterRelativeLoopMove(slot: string): void {
+    this.characters.stopCharacterRelativeLoopMove(slot)
+  }
+
+  startCharacterFadeTimeLoop(
+    options: StageCharacterFadeTimeLoopOptions,
+  ): WaitHandle {
+    return this.characters.startCharacterFadeTimeLoop(options)
+  }
+
+  stopCharacterFadeTimeLoop(slot: string): void {
+    this.characters.stopCharacterFadeTimeLoop(slot)
   }
 
   startCharacterCutin(options: StageCharacterCutinOptions): WaitHandle {

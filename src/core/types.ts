@@ -722,6 +722,32 @@ export interface StageCharacterRollAxisOptions {
   instant?: boolean
 }
 
+export interface CharacterRelativeLoopKeyframe {
+  dx: number
+  dy: number
+  durationSec: number
+}
+
+export interface StageCharacterRelativeLoopMoveOptions {
+  slot: string
+  keyframes: CharacterRelativeLoopKeyframe[]
+  loopCount: number
+  easing?: string
+  instant?: boolean
+}
+
+export interface CharacterFadeTimeLoopStep {
+  durationSec: number
+  alpha: number
+}
+
+export interface StageCharacterFadeTimeLoopOptions {
+  slot: string
+  steps: CharacterFadeTimeLoopStep[]
+  loopCount: number
+  instant?: boolean
+}
+
 export interface StageCharacterShakeOptions {
   slot: string
   cycleSec: number
@@ -779,6 +805,8 @@ export interface StageCharacterSpriteState {
   rollAxisXDeg?: number
   rollAxisYDeg?: number
   rollLooping?: boolean
+  relativeLoopMoving?: boolean
+  fadeTimeLooping?: boolean
 }
 export interface StageController {
   readonly logicalWidth: number
@@ -817,6 +845,14 @@ export interface StageController {
   rollCharacter?(options: StageCharacterRollOptions): WaitHandle
   rollCharacterAxis?(options: StageCharacterRollAxisOptions): WaitHandle
   stopCharacterRollAxisLoop?(slot: string): void
+  startCharacterRelativeLoopMove?(
+    options: StageCharacterRelativeLoopMoveOptions,
+  ): WaitHandle
+  stopCharacterRelativeLoopMove?(slot: string): void
+  startCharacterFadeTimeLoop?(
+    options: StageCharacterFadeTimeLoopOptions,
+  ): WaitHandle
+  stopCharacterFadeTimeLoop?(slot: string): void
   shakeCharacter?(options: StageCharacterShakeOptions): WaitHandle
   stopCharacterShake?(slot?: string): void
   startCharacterCutin?(options: StageCharacterCutinOptions): WaitHandle

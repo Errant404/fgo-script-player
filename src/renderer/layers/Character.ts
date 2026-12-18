@@ -14,18 +14,22 @@ import {
 } from '../../core/constants.ts'
 import type {
   CharacterChangeTransition,
+  CharacterFadeTimeLoopStep,
   CharacterFilterSpec,
   CharacterRollAxis,
+  CharacterRelativeLoopKeyframe,
   CharacterSpecialEffectMode,
   CharacterTalkState,
   CharacterTalkVisual,
   StageCharacterChangeOptions,
   StageCharacterFadeInOptions,
   StageCharacterFadeOutOptions,
+  StageCharacterFadeTimeLoopOptions,
   StageCharacterMoveOptions,
   StageCharacterMoveScaleOptions,
   StageCharacterRollAxisOptions,
   StageCharacterRollOptions,
+  StageCharacterRelativeLoopMoveOptions,
   StageCharacterShakeOptions,
   StageCharacterSpecialEffectOptions,
   StageCharacterSpriteState,
@@ -126,6 +130,34 @@ interface ActiveCharaRollAxisLoop {
   degPerSec: number
 }
 
+interface ActiveCharaRelativeLoopMove {
+  slot: string
+  anchorX: number
+  anchorY: number
+  keyframes: CharacterRelativeLoopKeyframe[]
+  loopCount: number
+  completedLoops: number
+  segmentIndex: number
+  segmentFromX: number
+  segmentFromY: number
+  segmentElapsedSec: number
+  easing?: string
+  resolve: () => void
+  settled: boolean
+}
+
+interface ActiveCharaFadeTimeLoop {
+  slot: string
+  steps: CharacterFadeTimeLoopStep[]
+  loopCount: number
+  completedLoops: number
+  stepIndex: number
+  stepFromAlpha: number
+  stepElapsedSec: number
+  resolve: () => void
+  settled: boolean
+}
+
 interface CharacterSpriteEntry {
   slot: string
   charaGraphId: string
@@ -160,6 +192,8 @@ interface CharacterSpriteEntry {
   shakeTween: ActiveCharaShakeTween | null
   specialEffectTween: ActiveCharaSpecialEffectTween | null
   changeTween: ActiveCharaChangeTween | null
+  relativeLoopMove: ActiveCharaRelativeLoopMove | null
+  fadeTimeLoop: ActiveCharaFadeTimeLoop | null
 }
 
 /**
@@ -654,6 +688,8 @@ export class CharacterLayer implements StageLayer {
         shakeTween: null,
         specialEffectTween: null,
         changeTween: null,
+        relativeLoopMove: null,
+        fadeTimeLoop: null,
       }
       this.characterSprites.set(slot, entry)
     }
@@ -727,6 +763,8 @@ export class CharacterLayer implements StageLayer {
 
     if (instant || safeDuration <= 0 || startAlpha <= 0) {
       this.stopEntryShake(entry)
+      this.cancelRelativeLoopMove(entry, true)
+      this.cancelFadeTimeLoop(entry)
       entry.sprite.alpha = 0
       entry.sprite.visible = false
       return {
@@ -1396,6 +1434,12 @@ export class CharacterLayer implements StageLayer {
         rollAxisXDeg: entry.rollAxisXDeg,
         rollAxisYDeg: entry.rollAxisYDeg,
         rollLooping: entry.rollAxisLoop !== null,
+        relativeLoopMoving: Boolean(
+          entry.relativeLoopMove && !entry.relativeLoopMove.settled,
+        ),
+        fadeTimeLooping: Boolean(
+          entry.fadeTimeLoop && !entry.fadeTimeLoop.settled,
+        ),
       }
     }
     return out
@@ -1545,6 +1589,293 @@ export class CharacterLayer implements StageLayer {
           changeTween.outgoingSprite.visible = !showNew
         }
       }
+
+      if (entry.relativeLoopMove && !entry.relativeLoopMove.settled) {
+        this.stepRelativeLoopMove(entry, entry.relativeLoopMove, dtSec)
+      }
+      if (entry.fadeTimeLoop && !entry.fadeTimeLoop.settled) {
+        this.stepFadeTimeLoop(entry, entry.fadeTimeLoop, dtSec)
+      }
+    }
+  }
+
+  startCharacterRelativeLoopMove(
+    options: StageCharacterRelativeLoopMoveOptions,
+  ): WaitHandle {
+    const { slot, keyframes, loopCount, easing, instant = false } = options
+    const entry = this.characterSprites.get(slot)
+    if (!entry || keyframes.length === 0) {
+      return resolvedWaitHandle()
+    }
+    this.cancelRelativeLoopMove(entry, true)
+
+    const safeLoopCount = Math.max(0, Math.floor(loopCount))
+    const anchorX = entry.x
+    const anchorY = entry.y
+
+    if (instant) {
+      if (safeLoopCount > 0) {
+        const last = keyframes[keyframes.length - 1]
+        entry.x = anchorX + last.dx
+        entry.y = anchorY + last.dy
+      } else {
+        entry.x = anchorX
+        entry.y = anchorY
+      }
+      this.layoutCharacterSprite(entry)
+      return resolvedWaitHandle()
+    }
+
+    let resolveFn!: () => void
+    const promise = new Promise<void>((resolve) => {
+      resolveFn = resolve
+    })
+    const loopState: ActiveCharaRelativeLoopMove = {
+      slot,
+      anchorX,
+      anchorY,
+      keyframes: keyframes.map((k) => ({ ...k })),
+      loopCount: safeLoopCount,
+      completedLoops: 0,
+      segmentIndex: 0,
+      segmentFromX: anchorX,
+      segmentFromY: anchorY,
+      segmentElapsedSec: 0,
+      easing,
+      resolve: resolveFn,
+      settled: false,
+    }
+    entry.relativeLoopMove = loopState
+
+    if (safeLoopCount === 0) {
+      resolveFn()
+      return {
+        promise: Promise.resolve(),
+        settleNow: () => {},
+      }
+    }
+
+    return {
+      promise,
+      settleNow: () => {
+        const current = this.characterSprites.get(slot)
+        if (current && current.relativeLoopMove === loopState) {
+          this.finishRelativeLoopMove(current, loopState)
+        }
+      },
+    }
+  }
+
+  stopCharacterRelativeLoopMove(slot: string): void {
+    const entry = this.characterSprites.get(slot)
+    if (!entry) return
+    this.cancelRelativeLoopMove(entry, true)
+  }
+
+  private cancelRelativeLoopMove(
+    entry: CharacterSpriteEntry,
+    restoreAnchor: boolean,
+  ): void {
+    const loop = entry.relativeLoopMove
+    if (!loop) return
+    entry.relativeLoopMove = null
+    if (restoreAnchor) {
+      entry.x = loop.anchorX
+      entry.y = loop.anchorY
+      this.layoutCharacterSprite(entry)
+    }
+    if (!loop.settled) {
+      loop.settled = true
+      loop.resolve()
+    }
+  }
+
+  private finishRelativeLoopMove(
+    entry: CharacterSpriteEntry,
+    loop: ActiveCharaRelativeLoopMove,
+  ): void {
+    if (loop.settled) return
+    loop.settled = true
+    entry.relativeLoopMove = null
+    const last = loop.keyframes[loop.keyframes.length - 1]
+    entry.x = loop.anchorX + (last?.dx ?? 0)
+    entry.y = loop.anchorY + (last?.dy ?? 0)
+    this.layoutCharacterSprite(entry)
+    loop.resolve()
+  }
+
+  private stepRelativeLoopMove(
+    entry: CharacterSpriteEntry,
+    loop: ActiveCharaRelativeLoopMove,
+    dtSec: number,
+  ): void {
+    let remaining = Math.max(0, dtSec)
+    while (remaining > 0 && !loop.settled) {
+      const seg = loop.keyframes[loop.segmentIndex]
+      const targetX = loop.anchorX + seg.dx
+      const targetY = loop.anchorY + seg.dy
+      const dur = Math.max(0, seg.durationSec)
+
+      if (dur <= 0 || loop.segmentElapsedSec + remaining >= dur) {
+        const consumed = Math.max(0, dur - loop.segmentElapsedSec)
+        remaining -= consumed
+        entry.x = targetX
+        entry.y = targetY
+        loop.segmentFromX = targetX
+        loop.segmentFromY = targetY
+        loop.segmentElapsedSec = 0
+        loop.segmentIndex += 1
+
+        if (loop.segmentIndex >= loop.keyframes.length) {
+          loop.segmentIndex = 0
+          loop.completedLoops += 1
+          if (loop.loopCount > 0 && loop.completedLoops >= loop.loopCount) {
+            this.finishRelativeLoopMove(entry, loop)
+            return
+          }
+        }
+        if (dur <= 0 && loop.keyframes.every((k) => k.durationSec <= 0)) {
+          this.finishRelativeLoopMove(entry, loop)
+          return
+        }
+      } else {
+        loop.segmentElapsedSec += remaining
+        remaining = 0
+        const t = Math.min(1, loop.segmentElapsedSec / dur)
+        const eased = evaluateEasing(loop.easing, t)
+        entry.x = lerp(loop.segmentFromX, targetX, eased)
+        entry.y = lerp(loop.segmentFromY, targetY, eased)
+      }
+    }
+    this.layoutCharacterSprite(entry)
+  }
+
+  startCharacterFadeTimeLoop(
+    options: StageCharacterFadeTimeLoopOptions,
+  ): WaitHandle {
+    const { slot, steps, loopCount, instant = false } = options
+    const entry = this.characterSprites.get(slot)
+    if (!entry || steps.length === 0) {
+      return resolvedWaitHandle()
+    }
+    this.cancelFadeTimeLoop(entry)
+
+    const safeLoopCount = Math.max(0, Math.floor(loopCount))
+    if (instant) {
+      const last = steps[steps.length - 1]
+      const clamped = Math.max(0, Math.min(1, last.alpha))
+      entry.sprite.alpha = clamped
+      entry.sprite.visible = clamped > 0
+      return resolvedWaitHandle()
+    }
+
+    let resolveFn!: () => void
+    const promise = new Promise<void>((resolve) => {
+      resolveFn = resolve
+    })
+    const loopState: ActiveCharaFadeTimeLoop = {
+      slot,
+      steps: steps.map((s) => ({
+        durationSec: Math.max(0, s.durationSec),
+        alpha: Math.max(0, Math.min(1, s.alpha)),
+      })),
+      loopCount: safeLoopCount,
+      completedLoops: 0,
+      stepIndex: 0,
+      stepFromAlpha: entry.sprite.alpha,
+      stepElapsedSec: 0,
+      resolve: resolveFn,
+      settled: false,
+    }
+    entry.fadeTimeLoop = loopState
+
+    if (safeLoopCount === 0) {
+      resolveFn()
+      return {
+        promise: Promise.resolve(),
+        settleNow: () => {},
+      }
+    }
+
+    return {
+      promise,
+      settleNow: () => {
+        const current = this.characterSprites.get(slot)
+        if (current && current.fadeTimeLoop === loopState) {
+          this.finishFadeTimeLoop(current, loopState)
+        }
+      },
+    }
+  }
+
+  stopCharacterFadeTimeLoop(slot: string): void {
+    const entry = this.characterSprites.get(slot)
+    if (!entry) return
+    this.cancelFadeTimeLoop(entry)
+  }
+
+  private cancelFadeTimeLoop(entry: CharacterSpriteEntry): void {
+    const loop = entry.fadeTimeLoop
+    if (!loop) return
+    entry.fadeTimeLoop = null
+    if (!loop.settled) {
+      loop.settled = true
+      loop.resolve()
+    }
+  }
+
+  private finishFadeTimeLoop(
+    entry: CharacterSpriteEntry,
+    loop: ActiveCharaFadeTimeLoop,
+  ): void {
+    if (loop.settled) return
+    loop.settled = true
+    entry.fadeTimeLoop = null
+    const last = loop.steps[loop.steps.length - 1]
+    const finalAlpha = last ? last.alpha : entry.sprite.alpha
+    entry.sprite.alpha = finalAlpha
+    entry.sprite.visible = finalAlpha > 0
+    loop.resolve()
+  }
+
+  private stepFadeTimeLoop(
+    entry: CharacterSpriteEntry,
+    loop: ActiveCharaFadeTimeLoop,
+    dtSec: number,
+  ): void {
+    let remaining = Math.max(0, dtSec)
+    while (remaining > 0 && !loop.settled) {
+      const step = loop.steps[loop.stepIndex]
+      const dur = step.durationSec
+      if (dur <= 0 || loop.stepElapsedSec + remaining >= dur) {
+        const consumed = Math.max(0, dur - loop.stepElapsedSec)
+        remaining -= consumed
+        entry.sprite.alpha = step.alpha
+        entry.sprite.visible = step.alpha > 0
+        loop.stepFromAlpha = step.alpha
+        loop.stepElapsedSec = 0
+        loop.stepIndex += 1
+
+        if (loop.stepIndex >= loop.steps.length) {
+          loop.stepIndex = 0
+          loop.completedLoops += 1
+          if (loop.loopCount > 0 && loop.completedLoops >= loop.loopCount) {
+            this.finishFadeTimeLoop(entry, loop)
+            return
+          }
+        }
+        if (dur <= 0 && loop.steps.every((s) => s.durationSec <= 0)) {
+          this.finishFadeTimeLoop(entry, loop)
+          return
+        }
+      } else {
+        loop.stepElapsedSec += remaining
+        remaining = 0
+        const t = Math.min(1, loop.stepElapsedSec / dur)
+        const alpha = lerp(loop.stepFromAlpha, step.alpha, t)
+        entry.sprite.alpha = alpha
+        entry.sprite.visible = alpha > 0
+      }
     }
   }
 
@@ -1607,6 +1938,8 @@ export class CharacterLayer implements StageLayer {
       this.stopEntryShake(entry)
       this.cancelSpecialEffectTween(entry)
       this.cancelChangeTween(entry)
+      this.cancelRelativeLoopMove(entry, false)
+      this.cancelFadeTimeLoop(entry)
       if (entry.colorFilter) {
         entry.sprite.filters = null
         entry.colorFilter.destroy()
