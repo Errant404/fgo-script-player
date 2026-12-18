@@ -150,9 +150,16 @@ export class EffectOverlay implements StageLayer {
   private height: number
   private readonly instances: EffectInstance[] = []
 
-  constructor(width: number, height: number) {
+  private readonly getSlotSprites?: () => Record<string, StageCharacterSpriteState>
+
+  constructor(
+    width: number,
+    height: number,
+    getSlotSprites?: () => Record<string, StageCharacterSpriteState>,
+  ) {
     this.width = width
     this.height = height
+    this.getSlotSprites = getSlotSprites
   }
 
   resize(width: number, height: number): void {
@@ -256,6 +263,9 @@ export class EffectOverlay implements StageLayer {
 
   update(dtSec: number): void {
     if (this.instances.length === 0) return
+    if (this.getSlotSprites) {
+      this.syncSlotPositions(this.getSlotSprites())
+    }
     const safeDt = Math.max(0, Math.min(MAX_FRAME_DT_SEC, dtSec))
     for (let i = this.instances.length - 1; i >= 0; i -= 1) {
       const inst = this.instances[i]

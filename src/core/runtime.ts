@@ -1,6 +1,16 @@
-import { joinDialogueLines } from './dialogueText.ts'
+import {
+  DialogueSession,
+  pruneExitedTalkSlot,
+  resolveSpeakerTalkState,
+} from './dialogueSession.ts'
 import { extractInlineCommands } from './parser.ts'
 import { commandRegistry } from './registry.ts'
+import {
+  buildScriptIndex,
+  findLabelTargetPc,
+  hasLaterSeStopFromIndex,
+  type ScriptIndex,
+} from './scriptIndex.ts'
 import type {
   AdvCutsceneState,
   AssetLoaderController,
@@ -10,10 +20,8 @@ import type {
   ChoiceOption,
   ChoicePromptState,
   CommandContext,
-  DialogueState,
   FsmObjectState,
   GapRecord,
-  HistoryEntry,
   ParsedCommand,
   ParsedScript,
   RuntimeState,
@@ -31,20 +39,6 @@ function createDefaultCharaTalk(): CharacterTalkState {
     enabled: true,
     depthEnabled: true,
     activeSlots: [],
-  }
-}
-
-function createEmptyDialogue(): DialogueState {
-  return {
-    visible: false,
-    speaker: '',
-    rawText: '',
-    commitId: 0,
-    instantReveal: false,
-    sourceRange: null,
-    shake: null,
-    turnPageEnabled: true,
-    messageSpeedForcedNormal: false,
   }
 }
 
@@ -85,6 +79,7 @@ export class ScriptRuntime {
   private readonly listeners = new Set<RuntimeListener>()
 
   private script: ParsedScript | null = null
+  private scriptIndex: ScriptIndex | null = null
   private abortController = new AbortController()
 
   private step = 0
@@ -112,25 +107,20 @@ export class ScriptRuntime {
   private grandSvtCount = 1
   private stepJumpCount = 0
   private charaTalk: CharacterTalkState = createDefaultCharaTalk()
-  private dialogue: DialogueState = createEmptyDialogue()
+  private readonly dialogueSession = new DialogueSession()
   private selectionCentered = false
   private activeChoices: ChoicePromptState | null = null
+  private activeChoiceEndPc: number | null = null
   private activeChoiceBlockRange: [number, number] | null = null
   private recordedChoices: Record<number, number> = {}
   private choiceRouteKeys = new Set<string>()
   private backlogOnly = false
   private warBoard: WarBoardState = createEmptyWarBoard()
-  private messageShakeTriggerSeq = 0
-  private history: HistoryEntry[] = []
   private gaps: GapRecord[] = []
   private loading = false
   private error: string | null = null
   private adv: AdvCutsceneState | null = null
 
-  private pendingSpeaker = ''
-  private pendingTextLines: string[] = []
-  private pendingStartLine: number | null = null
-  private pendingEndLine: number | null = null
   private stepPauseRequested: string | null = null
   private stepExplicitCharaTalk = false
   private ended = false
@@ -410,13 +400,7 @@ export class ScriptRuntime {
         ...this.charaTalk,
         activeSlots: [...this.charaTalk.activeSlots],
       },
-      dialogue: {
-        ...this.dialogue,
-        sourceRange: this.dialogue.sourceRange
-          ? [...this.dialogue.sourceRange]
-          : null,
-        shake: this.dialogue.shake ? { ...this.dialogue.shake } : null,
-      },
+      dialogue: this.dialogueSession.getSnapshot(),
       choices: this.activeChoices
         ? {
             ...this.activeChoices,
@@ -441,10 +425,7 @@ export class ScriptRuntime {
           : null,
         eventScriptId: this.warBoard.eventScriptId,
       },
-      history: this.history.map((h) => ({
-        ...h,
-        sourceRange: h.sourceRange ? [...h.sourceRange] : null,
-      })),
+      history: this.dialogueSession.getHistorySnapshot(),
       audio: this.audio.getTelemetry(),
       gaps: [...this.gaps],
       loading: this.loading,
@@ -482,6 +463,7 @@ export class ScriptRuntime {
   loadParsedScript(script: ParsedScript): void {
     this.abortExecution()
     this.script = script
+    this.scriptIndex = buildScriptIndex(script.nodes)
     this.recordedChoices = {}
     this.clearChoiceRouteOverrides()
     this.resetInternalState()
@@ -517,20 +499,16 @@ export class ScriptRuntime {
     this.ifClearMatched = false
     this.stepJumpCount = 0
     this.charaTalk = createDefaultCharaTalk()
-    this.dialogue = createEmptyDialogue()
+    this.dialogueSession.reset()
     this.selectionCentered = false
     this.activeChoices = null
+    this.activeChoiceEndPc = null
     this.activeChoiceBlockRange = null
     this.backlogOnly = false
     this.warBoard = createEmptyWarBoard()
-    this.history = []
     this.gaps = []
     this.error = null
     this.adv = null
-    this.pendingSpeaker = ''
-    this.pendingTextLines = []
-    this.pendingStartLine = null
-    this.pendingEndLine = null
     this.stepPauseRequested = null
     this.stepExplicitCharaTalk = false
     this.stepJumpCount = 0
@@ -644,111 +622,40 @@ export class ScriptRuntime {
       this.routeSelectOverrides[key] = opt.routeId === chosen.routeId
     }
 
-    this.history.push({
-      step: this.step,
-      speaker: '',
-      rawText: chosen.rawText,
-      sourceRange: [chosen.line, chosen.line],
-      isChoice: true,
-    })
+    this.dialogueSession.pushChoiceHistory(this.step, chosen.rawText, chosen.line)
 
-    const choiceEndPc = this.findChoiceBlockEndPc(block)
+    const choiceEndPc =
+      this.activeChoiceEndPc ??
+      block.options[block.options.length - 1]?.endPc ??
+      this.pc
     this.activeChoices = null
+    this.activeChoiceEndPc = null
     this.activeChoiceBlockRange = [chosen.startPc, choiceEndPc]
     this.pc = chosen.startPc
     this.paused = false
     this.pauseReason = null
   }
 
-  private findChoiceBlockEndPc(block: ChoicePromptState): number {
-    if (!this.script) return this.pc
-    const nodes = this.script.nodes
-    const lastOptionEnd = block.options[block.options.length - 1]?.endPc ?? this.pc
-    for (let i = Math.max(0, lastOptionEnd); i < nodes.length; i++) {
-      if (nodes[i]?.kind === 'choiceEnd') {
-        return i + 1
-      }
-    }
-    return lastOptionEnd
-  }
-
   private scanChoiceBlock(firstHeaderPc: number): ChoicePromptState | null {
-    if (!this.script) return null
-    const nodes = this.script.nodes
-    const headers: Array<{
-      pc: number
-      index: number | null
-      rawText: string
-      routeId?: string
-      hideFlag?: string
-      params: string[]
-      isTimeoutFallback: boolean
-      line: number
-    }> = []
-    let endPc = nodes.length
-    let endLine =
-      nodes[firstHeaderPc]?.kind === 'choice' ? nodes[firstHeaderPc].line : 1
-
-    for (let i = firstHeaderPc; i < nodes.length; i++) {
-      const n = nodes[i]
-      if (n.kind === 'choice') {
-        headers.push({
-          pc: i,
-          index: n.index,
-          rawText: n.rawText,
-          routeId: n.routeId,
-          hideFlag: n.hideFlag,
-          params: [...n.params],
-          isTimeoutFallback: n.isTimeoutFallback,
-          line: n.line,
-        })
-        endLine = n.line
-      } else if (n.kind === 'choiceEnd') {
-        endPc = i + 1
-        endLine = n.line
-        break
-      } else if (
-        headers.length > 0 &&
-        n.kind === 'command' &&
-        n.command.name === 'selectionUse'
-      ) {
-        endPc = i
-        break
-      }
-    }
-
-    if (headers.length === 0) return null
+    const indexed = this.scriptIndex?.choiceBlocksByPc.get(firstHeaderPc)
+    if (!indexed) return null
 
     const isFlagTruthy = (value: string | undefined): boolean =>
       value !== undefined && value !== '' && value !== 'false' && value !== '0'
 
-    const builtOptions: ChoiceOption[] = headers.map((hdr, idx) => ({
-      index: hdr.index,
-      rawText: hdr.rawText,
-      ...(hdr.routeId ? { routeId: hdr.routeId } : {}),
-      ...(hdr.hideFlag ? { hideFlag: hdr.hideFlag } : {}),
-      params: hdr.params,
-      isTimeoutFallback: hdr.isTimeoutFallback,
-      line: hdr.line,
-      startPc: hdr.pc + 1,
-      endPc:
-        idx + 1 < headers.length
-          ? headers[idx + 1].pc
-          : Math.max(hdr.pc + 1, endPc - 1),
-    }))
-
-    const visibleOptions = builtOptions.filter(
+    const visibleOptions = indexed.options.filter(
       (o) => !o.isTimeoutFallback && !(o.hideFlag && isFlagTruthy(this.flags[o.hideFlag])),
     )
     const options =
       visibleOptions.length > 0
         ? visibleOptions
-        : builtOptions.filter((o) => !o.isTimeoutFallback)
-    const finalOptions = options.length > 0 ? options : builtOptions
+        : indexed.options.filter((o) => !o.isTimeoutFallback)
+    const finalOptions = options.length > 0 ? options : indexed.options
 
+    this.activeChoiceEndPc = indexed.endPc
     return {
-      blockLine: headers[0].line,
-      endLine,
+      blockLine: indexed.blockLine,
+      endLine: indexed.endLine,
       centered: this.selectionCentered,
       options: finalOptions,
     }
@@ -788,9 +695,7 @@ export class ScriptRuntime {
     this.stepPauseRequested = null
     this.stepExplicitCharaTalk = false
     this.stepJumpCount = 0
-    if (this.dialogue.shake) {
-      this.dialogue = { ...this.dialogue, shake: null }
-    }
+    this.dialogueSession.clearShake()
     const stepStartPc = this.pc
     let stepStartLine: number | null = null
     let stepEndLine: number | null = null
@@ -826,8 +731,8 @@ export class ScriptRuntime {
 
         const block = this.scanChoiceBlock(this.pc - 1)
         if (block && block.options.length > 0) {
-          if (this.pendingTextLines.length > 0 || this.pendingSpeaker !== '') {
-            this.commitDialogueInternal(node.line, instant)
+          if (this.dialogueSession.hasPending()) {
+            this.dialogueSession.commit(node.line, instant, this.step + 1, this.backlogOnly)
           }
           if (stepStartLine === null) stepStartLine = block.blockLine
           stepEndLine = block.endLine
@@ -846,10 +751,7 @@ export class ScriptRuntime {
       this.sourceRange = [stepStartLine, stepEndLine]
 
       if (node.kind === 'speaker') {
-        const speakerRaw = node.raw.replace(/^＠/, '')
-        this.pendingSpeaker = speakerRaw
-        if (this.pendingStartLine === null) this.pendingStartLine = node.line
-        this.pendingEndLine = node.line
+        const speakerRaw = this.dialogueSession.setSpeaker(node.raw, node.line)
         this.syncCharaTalkFromSpeaker(speakerRaw)
         continue
       }
@@ -871,9 +773,7 @@ export class ScriptRuntime {
           if (isStale()) return this.getState()
         }
         if (cleanedText.length > 0 || commands.length === 0) {
-          this.pendingTextLines.push(cleanedText)
-          if (this.pendingStartLine === null) this.pendingStartLine = node.line
-          this.pendingEndLine = node.line
+          this.dialogueSession.appendLine(cleanedText, node.line)
         }
         continue
       }
@@ -898,8 +798,8 @@ export class ScriptRuntime {
         // Before `[k]` is registered, stop after executing a registered command
         // or at `[k]`/`[end]` so every command can be stepped and inspected.
         if (!hasKCommand && (executed || cmd.name === 'k' || cmd.name === 'end')) {
-          if (cmd.name === 'k' && (this.pendingTextLines.length > 0 || this.pendingSpeaker !== '')) {
-            this.commitDialogueInternal(cmd.line, instant)
+          if (cmd.name === 'k' && this.dialogueSession.hasPending()) {
+            this.dialogueSession.commit(cmd.line, instant, this.step + 1, this.backlogOnly)
           }
           this.paused = true
           this.pauseReason = executed ? `cmd:${cmd.name}` : cmd.name
@@ -986,8 +886,8 @@ export class ScriptRuntime {
       if (isAborted()) return this.getState()
 
       // Ensure seek/rollback snaps typewriter reveal cleanly without re-typing.
-      if (this.dialogue.visible) {
-        this.dialogue = { ...this.dialogue, instantReveal: true }
+      if (this.dialogueSession.getSnapshot().visible) {
+        this.dialogueSession.setField('instantReveal', true)
       }
       this.suppressEmit = false
       resumeRender()
@@ -1153,6 +1053,18 @@ export class ScriptRuntime {
   ): CommandContext {
     const script = this.script
     const isStale = () => signal.aborted || runToken !== this.executionToken
+    const emitIfLive = () => {
+      if (!instant) this.emit()
+    }
+    const whenLive =
+      <Args extends unknown[]>(fn: (...args: Args) => void) =>
+      (...args: Args): void => {
+        if (!isStale()) fn(...args)
+      }
+    const guardedBool =
+      <Args extends unknown[]>(fn: (...args: Args) => boolean) =>
+      (...args: Args): boolean =>
+        isStale() ? false : fn(...args)
     const guardedStage = this.createGuardedStage(isStale)
     return {
       region: script?.region ?? 'JP',
@@ -1164,131 +1076,86 @@ export class ScriptRuntime {
       audio: this.audio,
       loader: this.loader,
       getState: () => this.getState(),
-      setCharacterSlot: (slot, state) => {
-        if (isStale()) return
+      setCharacterSlot: whenLive((slot, state) => {
         const wasVisible = this.characters[slot]?.visible ?? false
         this.characters[slot] = { ...state }
         if (wasVisible && !state.visible) {
           this.pruneExitedCharaTalkSlot(slot)
         }
-      },
-      deleteCharacterSlot: (slot) => {
-        if (isStale()) return
+      }),
+      deleteCharacterSlot: whenLive((slot) => {
         const wasVisible = this.characters[slot]?.visible ?? false
         delete this.characters[slot]
         if (wasVisible) {
           this.pruneExitedCharaTalkSlot(slot)
         }
-      },
-      setCharaTalk: (state) => {
-        if (isStale()) return
+      }),
+      setCharaTalk: whenLive((state) => {
         this.stepExplicitCharaTalk = true
         this.charaTalk = {
           enabled: state.enabled,
           depthEnabled: state.depthEnabled,
           activeSlots: [...state.activeSlots],
         }
-      },
-      setFullScreen: (enabled) => {
-        if (isStale()) return
+      }),
+      setFullScreen: whenLive((enabled) => {
         const changed = this.fullScreen !== enabled
         this.fullScreen = enabled
         this.stage?.setFullScreen(enabled)
         if (changed && !instant && !this.suppressEmit) {
           this.emit()
         }
-      },
-      setSkipEnabled: (enabled) => {
-        if (isStale()) return
+      }),
+      setSkipEnabled: whenLive((enabled) => {
         this.skipEnabled = enabled
-      },
-      setMessageSpeedForcedNormal: (enabled) => {
-        if (isStale()) return
-        if ((this.dialogue.messageSpeedForcedNormal ?? false) === enabled) return
-        this.dialogue = {
-          ...this.dialogue,
-          messageSpeedForcedNormal: enabled,
+      }),
+      setMessageSpeedForcedNormal: whenLive((enabled) => {
+        if (this.dialogueSession.setField('messageSpeedForcedNormal', enabled, false)) {
+          emitIfLive()
         }
-        if (!instant) {
-          this.emit()
-        }
-      },
-      setTapSkip: (label, dontResetPress = false) => {
-        if (isStale()) return
-        if (!label) {
-          this.tapSkip = createEmptyTapSkip()
-        } else {
-          this.tapSkip = {
-            active: true,
-            label,
-            dontResetPress,
-          }
-        }
-      },
-      clearTapSkipIfLabel: (label) => {
-        if (isStale()) return
+      }),
+      setTapSkip: whenLive((label, dontResetPress = false) => {
+        this.tapSkip = label
+          ? { active: true, label, dontResetPress }
+          : createEmptyTapSkip()
+      }),
+      clearTapSkipIfLabel: whenLive((label) => {
         if (this.tapSkip.active && this.tapSkip.label === label) {
           this.tapSkip = createEmptyTapSkip()
         }
-      },
-      setAutoAndBackLogEnabled: (enabled) => {
-        if (isStale()) return
+      }),
+      setAutoAndBackLogEnabled: whenLive((enabled) => {
         if (this.autoAndBackLogEnabled === enabled) return
         this.autoAndBackLogEnabled = enabled
-        if (!instant) {
-          this.emit()
+        emitIfLive()
+      }),
+      setDialogueAlign: whenLive((align) => {
+        if (this.dialogueSession.setField('align', align, 'bottom')) {
+          emitIfLive()
         }
-      },
-      setDialogueAlign: (align) => {
-        if (isStale()) return
-        if ((this.dialogue.align ?? 'bottom') === align) return
-        this.dialogue = {
-          ...this.dialogue,
-          align,
+      }),
+      setDialogueWindowMode: whenLive((windowMode) => {
+        if (this.dialogueSession.setField('windowMode', windowMode, 'normal')) {
+          emitIfLive()
         }
-        if (!instant) {
-          this.emit()
+      }),
+      setTalkNameBack: whenLive((talkNameBack) => {
+        if (this.dialogueSession.setField('talkNameBack', talkNameBack, null)) {
+          emitIfLive()
         }
-      },
-      setDialogueWindowMode: (windowMode) => {
-        if (isStale()) return
-        if ((this.dialogue.windowMode ?? 'normal') === windowMode) return
-        this.dialogue = {
-          ...this.dialogue,
-          windowMode,
-        }
-        if (!instant) {
-          this.emit()
-        }
-      },
-      setTalkNameBack: (talkNameBack) => {
-        if (isStale()) return
-        if ((this.dialogue.talkNameBack ?? null) === talkNameBack) return
-        this.dialogue = {
-          ...this.dialogue,
-          talkNameBack,
-        }
-        if (!instant) {
-          this.emit()
-        }
-      },
+      }),
       isQuestCleared: (questId) => this.isQuestCleared(questId),
       isMaterialReplay: () => this.materialReplay,
       isRouteSelected: (questId, routeId) =>
         this.isRouteSelected(questId, routeId),
       isRevivalEvent: () => this.revivalEvent,
-      skipNextSelectionBlock: () => {
-        if (isStale()) return false
-        return this.skipNextSelectionBlockInternal()
-      },
-      setSelectionCentered: (centered) => {
-        if (isStale()) return
+      skipNextSelectionBlock: guardedBool(() => this.skipNextSelectionBlockInternal()),
+      setSelectionCentered: whenLive((centered) => {
         this.selectionCentered = centered
-      },
+      }),
       hasSvtEquip: (svtEquipId) => this.hasSvtEquip(svtEquipId),
       getGrandSvtCount: () => this.grandSvtCount,
-      setAdvState: (state) => {
-        if (isStale()) return
+      setAdvState: whenLive((state) => {
         this.adv = state
           ? {
               ...state,
@@ -1296,120 +1163,59 @@ export class ScriptRuntime {
               animators: { ...state.animators },
             }
           : null
-      },
-      setDialogueVisible: (visible) => {
-        if (isStale()) return
-        const nextShake = visible ? (this.dialogue.shake ?? null) : null
-        if (this.dialogue.visible === visible && this.dialogue.shake === nextShake) {
-          return
+      }),
+      setDialogueVisible: whenLive((visible) => {
+        if (this.dialogueSession.setVisible(visible)) {
+          emitIfLive()
         }
-        this.dialogue = { ...this.dialogue, visible, shake: nextShake }
-        if (!instant) {
-          this.emit()
-        }
-      },
-      setBacklogOnly: (active) => {
-        if (isStale()) return
+      }),
+      setBacklogOnly: whenLive((active) => {
         this.backlogOnly = active
-      },
-      updateWarBoard: (updater) => {
-        if (isStale()) return
+      }),
+      updateWarBoard: whenLive((updater) => {
         this.warBoard = updater(this.warBoard)
-        if (!instant) {
+        emitIfLive()
+      }),
+      startMessageShake: whenLive((options) => {
+        if (this.dialogueSession.startShake(options, instant)) {
           this.emit()
         }
-      },
-      startMessageShake: (options) => {
-        if (isStale()) return
-        if (instant) {
-          if (this.dialogue.shake) {
-            this.dialogue = { ...this.dialogue, shake: null }
-          }
-          return
-        }
-        this.messageShakeTriggerSeq += 1
-        this.dialogue = {
-          ...this.dialogue,
-          shake: {
-            active: true,
-            triggerId: this.messageShakeTriggerSeq,
-            cycleSec: options.cycleSec,
-            xAmp: options.xAmp,
-            yAmp: options.yAmp,
-            durationSec: options.durationSec,
-          },
-        }
-        if (this.dialogue.visible) {
+      }),
+      stopMessageShake: whenLive(() => {
+        if (this.dialogueSession.stopShake() && !instant) {
           this.emit()
         }
-      },
-      stopMessageShake: () => {
-        if (isStale()) return
-        if (!this.dialogue.shake) return
-        this.dialogue = { ...this.dialogue, shake: null }
-        if (!instant && this.dialogue.visible) {
-          this.emit()
-        }
-      },
+      }),
       hasLaterSeStop: (seId, fromLine) => this.hasLaterSeStopInternal(seId, fromLine),
-      appendDialogueLine: (raw, line) => {
-        if (isStale()) return
-        this.pendingTextLines.push(raw)
-        if (this.pendingStartLine === null) this.pendingStartLine = line
-        this.pendingEndLine = line
-      },
-      setSpeaker: (raw, line) => {
-        if (isStale()) return
-        this.pendingSpeaker = raw.replace(/^＠/, '')
-        if (this.pendingStartLine === null) this.pendingStartLine = line
-        this.pendingEndLine = line
-      },
-      commitDialogue: (line) => {
-        if (isStale()) return
-        this.commitDialogueInternal(line, instant, inline)
-      },
-      clearPendingDialogue: () => {
-        if (isStale()) return
-        this.pendingSpeaker = ''
-        this.pendingTextLines = []
-        this.pendingStartLine = null
-        this.pendingEndLine = null
-      },
-      clearDialogueText: () => {
-        if (isStale()) return
-        this.pendingSpeaker = ''
-        this.pendingTextLines = []
-        this.pendingStartLine = null
-        this.pendingEndLine = null
-        if (
-          this.dialogue.speaker !== '' ||
-          this.dialogue.rawText !== '' ||
-          this.dialogue.shake !== null
-        ) {
-          this.dialogue = {
-            ...this.dialogue,
-            speaker: '',
-            rawText: '',
-            shake: null,
-          }
-          if (!instant) {
-            this.emit()
-          }
+      appendDialogueLine: whenLive((raw, line) => {
+        this.dialogueSession.appendLine(raw, line)
+      }),
+      setSpeaker: whenLive((raw, line) => {
+        this.dialogueSession.setSpeaker(raw, line)
+      }),
+      commitDialogue: whenLive((line) => {
+        this.dialogueSession.commit(
+          line,
+          instant,
+          this.step + 1,
+          this.backlogOnly,
+          inline,
+        )
+      }),
+      clearPendingDialogue: whenLive(() => {
+        this.dialogueSession.clearPending()
+      }),
+      clearDialogueText: whenLive(() => {
+        if (this.dialogueSession.clearText()) {
+          emitIfLive()
         }
-      },
-      setTurnPageEnabled: (enabled) => {
-        if (isStale()) return
-        if ((this.dialogue.turnPageEnabled ?? true) === enabled) return
-        this.dialogue = {
-          ...this.dialogue,
-          turnPageEnabled: enabled,
+      }),
+      setTurnPageEnabled: whenLive((enabled) => {
+        if (this.dialogueSession.setField('turnPageEnabled', enabled, true)) {
+          emitIfLive()
         }
-        if (!instant) {
-          this.emit()
-        }
-      },
-      requestPause: (reason) => {
-        if (isStale()) return
+      }),
+      requestPause: whenLive((reason) => {
         if (this.backlogOnly && reason === 'k') {
           return
         }
@@ -1417,24 +1223,21 @@ export class ScriptRuntime {
         if (reason === 'end') {
           this.ended = true
         }
-      },
-      jumpToNextLabel: (labelName) => {
-        if (isStale()) return false
-        return this.jumpToNextLabelInternal(labelName)
-      },
-      setFlag: (key, value) => {
-        if (isStale()) return
+      }),
+      jumpToNextLabel: guardedBool((labelName) =>
+        this.jumpToNextLabelInternal(labelName),
+      ),
+      setFlag: whenLive((key, value) => {
         this.flags[key] = value
-      },
+      }),
       getFlag: (key) => this.flags[key],
-      setFsmObject: (slot, state) => {
-        if (isStale()) return
+      setFsmObject: whenLive((slot, state) => {
         this.fsmObjects[slot] = {
           ...state,
           floats: { ...state.floats },
           strings: { ...state.strings },
         }
-      },
+      }),
       getFsmObject: (slot) => {
         const current = this.fsmObjects[slot]
         if (!current) return undefined
@@ -1444,31 +1247,24 @@ export class ScriptRuntime {
           strings: { ...current.strings },
         }
       },
-      deleteFsmObject: (slot) => {
-        if (isStale()) return
+      deleteFsmObject: whenLive((slot) => {
         delete this.fsmObjects[slot]
-      },
-      enterIfClear: (questId) => {
-        if (isStale()) return false
-        return this.enterIfClearInternal(questId)
-      },
-      enterElse: () => {
-        if (isStale()) return false
-        return this.enterElseInternal()
-      },
-      exitIfClear: () => {
-        if (isStale()) return
+      }),
+      enterIfClear: guardedBool((questId) => this.enterIfClearInternal(questId)),
+      enterElse: guardedBool(() => this.enterElseInternal()),
+      exitIfClear: whenLive(() => {
         this.exitIfClearInternal()
-      },
-      registerWait: (
-        channel: string,
-        handle: WaitHandle | Promise<void>,
-        target?: string,
-        subTarget?: string,
-      ) => {
-        if (isStale()) return
-        this.waits.register(channel, handle, target, subTarget)
-      },
+      }),
+      registerWait: whenLive(
+        (
+          channel: string,
+          handle: WaitHandle | Promise<void>,
+          target?: string,
+          subTarget?: string,
+        ) => {
+          this.waits.register(channel, handle, target, subTarget)
+        },
+      ),
       awaitWait: (
         channel: string,
         target?: string,
@@ -1482,10 +1278,9 @@ export class ScriptRuntime {
           waitSignal ?? signal,
           instant,
         ),
-      settleAllWaits: () => {
-        if (isStale()) return
+      settleAllWaits: whenLive(() => {
         this.waits.settleAll()
-      },
+      }),
       waitSeconds: (sec, waitSignal) =>
         this.waits.waitSeconds(sec, instant, waitSignal ?? signal),
       waitTouch: async (waitSignal) => {
@@ -1505,88 +1300,23 @@ export class ScriptRuntime {
           }
         }
       },
-      recordGap: (line, command, raw, reason) => {
-        if (isStale()) return
+      recordGap: whenLive((line, command, raw, reason) => {
         this.recordGapInternal(line, command, raw, reason)
-      },
+      }),
     }
-  }
-
-  private commitDialogueInternal(
-    line: number,
-    instant: boolean,
-    preserveSpeaker = false,
-  ): void {
-    const rawText = joinDialogueLines(this.pendingTextLines)
-    const startLine = this.pendingStartLine ?? line
-    const endLine = Math.max(this.pendingEndLine ?? line, line)
-    const range: [number, number] = [startLine, endLine]
-
-    if (!this.backlogOnly) {
-      this.dialogue = {
-        visible: true,
-        speaker: this.pendingSpeaker,
-        rawText,
-        commitId: this.dialogue.commitId + 1,
-        instantReveal: instant,
-        sourceRange: range,
-        shake: this.dialogue.shake ? { ...this.dialogue.shake } : null,
-        turnPageEnabled: this.dialogue.turnPageEnabled ?? true,
-        messageSpeedForcedNormal: this.dialogue.messageSpeedForcedNormal ?? false,
-        align: this.dialogue.align ?? 'bottom',
-        windowMode: this.dialogue.windowMode ?? 'normal',
-        talkNameBack: this.dialogue.talkNameBack ?? null,
-      }
-    }
-
-    this.history.push({
-      step: this.step + 1,
-      speaker: this.pendingSpeaker,
-      rawText,
-      sourceRange: range,
-    })
-
-    if (!preserveSpeaker) {
-      this.pendingSpeaker = ''
-    }
-    this.pendingTextLines = []
-    this.pendingStartLine = null
-    this.pendingEndLine = null
   }
 
   private jumpToNextLabelInternal(labelName: string): boolean {
-    if (!this.script || !labelName) return false
+    if (!this.script || !this.scriptIndex || !labelName) return false
     // Guard against malformed unconditional backward jump cycles within a single step.
     const MAX_JUMPS_PER_STEP = 64
     if (this.stepJumpCount >= MAX_JUMPS_PER_STEP) return false
 
-    const nodes = this.script.nodes
-    for (let i = this.pc; i < nodes.length; i++) {
-      const node = nodes[i]
-      if (
-        node.kind === 'command' &&
-        node.command.name === 'label' &&
-        node.command.args[0] === labelName
-      ) {
-        this.stepJumpCount += 1
-        this.pc = i + 1
-        return true
-      }
-    }
-    // Fall back to backward label lookup for shared/loop anchors (e.g. JP/0300120210:L155).
-    for (let i = 0; i < this.pc; i++) {
-      const node = nodes[i]
-      if (
-        node.kind === 'command' &&
-        node.command.name === 'label' &&
-        node.command.args[0] === labelName
-      ) {
-        this.stepJumpCount += 1
-        this.pc = i + 1
-        return true
-      }
-    }
-    return false
+    const targetPc = findLabelTargetPc(this.scriptIndex, labelName, this.pc)
+    if (targetPc === null) return false
+    this.stepJumpCount += 1
+    this.pc = targetPc
+    return true
   }
 
   private enterIfClearInternal(questId: string): boolean {
@@ -1596,20 +1326,8 @@ export class ScriptRuntime {
       return true
     }
     if (!this.script) return false
-    const nodes = this.script.nodes
-    for (let i = this.pc; i < nodes.length; i++) {
-      const node = nodes[i]
-      if (
-        node.kind === 'command' &&
-        (node.command.name === 'ifClear' ||
-          node.command.name === 'else' ||
-          node.command.name === 'endIf')
-      ) {
-        this.pc = i
-        return false
-      }
-    }
-    this.pc = nodes.length
+    this.pc =
+      this.scriptIndex?.ifClearSkipByPc.get(this.pc) ?? this.script.nodes.length
     return false
   }
 
@@ -1618,15 +1336,8 @@ export class ScriptRuntime {
       return true
     }
     if (!this.script) return false
-    const nodes = this.script.nodes
-    for (let i = this.pc; i < nodes.length; i++) {
-      const node = nodes[i]
-      if (node.kind === 'command' && node.command.name === 'endIf') {
-        this.pc = i
-        return false
-      }
-    }
-    this.pc = nodes.length
+    this.pc =
+      this.scriptIndex?.elseSkipByPc.get(this.pc) ?? this.script.nodes.length
     return false
   }
 
@@ -1649,131 +1360,33 @@ export class ScriptRuntime {
   }
 
   private skipNextSelectionBlockInternal(): boolean {
-    if (!this.script) return false
-    const nodes = this.script.nodes
-    let seenChoiceStart = false
-    for (let i = this.pc; i < nodes.length; i++) {
-      const node = nodes[i]
-      if (node.kind === 'choiceEnd') {
-        this.pc = i + 1
-        return true
-      }
-      if (node.kind === 'choice') {
-        seenChoiceStart = true
-      } else if (
-        seenChoiceStart &&
-        node.kind === 'command' &&
-        node.command.name === 'selectionUse'
-      ) {
-        this.pc = i
-        return true
-      }
-    }
-    return false
+    const targetPc = this.scriptIndex?.selectionSkipByPc.get(this.pc)
+    if (targetPc === undefined) return false
+    this.pc = targetPc
+    return true
   }
 
   private hasLaterSeStopInternal(seId: string, fromLine: number): boolean {
-    if (!this.script) return false
-    for (let i = this.pc; i < this.script.nodes.length; i++) {
-      const node = this.script.nodes[i]
-      if (node.kind === 'command') {
-        const { name, args, line } = node.command
-        if (line < fromLine) continue
-        if (name === 'soundStopAll' || name === 'end') return false
-        if (name === 'wait' && args[0] === 'se' && (args.length === 1 || args[1] === seId)) {
-          return false
-        }
-        if (
-          name === 'seStop' ||
-          name === 'cueSeStop' ||
-          name === 'seContinueStop' ||
-          name === 'cueSeContinueStop'
-        ) {
-          if (args.length === 0 || args[0] === seId || args[1] === seId) {
-            return true
-          }
-        }
-      } else if (
-        node.kind === 'text' &&
-        node.line >= fromLine &&
-        (node.raw.includes('[seStop') ||
-          node.raw.includes('[cueSeStop') ||
-          node.raw.includes('[seContinueStop') ||
-          node.raw.includes('[cueSeContinueStop'))
-      ) {
-        if (
-          node.raw.includes(`[seStop ${seId}`) ||
-          node.raw.includes('[seStop]') ||
-          node.raw.includes(`[cueSeStop ${seId}`) ||
-          node.raw.includes(`[seContinueStop ${seId}`) ||
-          node.raw.includes(`[cueSeContinueStop ${seId}`)
-        ) {
-          return true
-        }
-      }
-    }
-    return false
+    if (!this.scriptIndex) return false
+    return hasLaterSeStopFromIndex(this.scriptIndex, this.pc, seId, fromLine)
   }
 
   private pruneExitedCharaTalkSlot(slot: string): void {
-    if (!this.charaTalk.enabled || !this.charaTalk.activeSlots.includes(slot)) {
-      return
-    }
-    const nextSlots = this.charaTalk.activeSlots.filter((s) => s !== slot)
-    this.charaTalk = {
-      ...this.charaTalk,
-      activeSlots: nextSlots,
-    }
+    const nextTalk = pruneExitedTalkSlot(this.charaTalk, slot)
+    if (!nextTalk) return
+    this.charaTalk = nextTalk
     this.stage?.setCharaTalk?.(this.charaTalk)
   }
 
-  /**
-   * Synchronizes active speaker highlighting from `＠<speaker>` when `[charaTalk]`
-   * dimming is enabled, resolving explicit `<slot>：` prefixes (`＠A：？？？`) or
-   * unique visible slot `baseName` matches so speakers highlight even when scripts
-   * omit redundant `[charaTalk <slot>]` commands between turns.
-   */
   private syncCharaTalkFromSpeaker(speakerRaw: string): void {
-    if (!this.charaTalk.enabled) return
-    const cleaned = speakerRaw.replace(/=spot\[[^[\]]+\]$/i, '').trim()
-    if (!cleaned) return
-
-    let targetSlot: string | null = null
-    const prefixMatch = /^([A-Za-z0-9?Ā]+)：(.*)$/.exec(cleaned)
-    if (prefixMatch) {
-      const candidate = prefixMatch[1]
-      if (this.characters[candidate]?.visible) {
-        targetSlot = candidate
-      }
-    } else {
-      const visibleMatches = Object.values(this.characters).filter(
-        (c) => c.visible && c.baseName === cleaned,
-      )
-      if (visibleMatches.length === 1) {
-        targetSlot = visibleMatches[0].slot
-      }
-    }
-
-    if (!targetSlot) return
-    if (
-      this.stepExplicitCharaTalk &&
-      this.charaTalk.activeSlots.length > 1 &&
-      this.charaTalk.activeSlots.includes(targetSlot)
-    ) {
-      return
-    }
-    if (
-      this.charaTalk.activeSlots.length === 1 &&
-      this.charaTalk.activeSlots[0] === targetSlot
-    ) {
-      return
-    }
-
-    this.charaTalk = {
-      enabled: true,
-      depthEnabled: this.charaTalk.depthEnabled,
-      activeSlots: [targetSlot],
-    }
+    const nextTalk = resolveSpeakerTalkState(
+      speakerRaw,
+      this.characters,
+      this.charaTalk,
+      this.stepExplicitCharaTalk,
+    )
+    if (!nextTalk) return
+    this.charaTalk = nextTalk
     this.stage?.setCharaTalk?.(this.charaTalk)
   }
 

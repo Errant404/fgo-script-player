@@ -137,13 +137,14 @@ export class PixiStage implements StageController {
   private readonly communication: CommunicationLayer
   private readonly insertionAnimation: InsertionAnimationLayer
   private readonly spriteMask: SpriteMaskLayer
-  private effectOverlay: EffectOverlay | null = null
+  private readonly effectOverlay: EffectOverlay
   private readonly captureLayer: CaptureLayer
   private readonly movie: MovieLayer
   private readonly wipe = new WipeLayer()
   private readonly overlays = new OverlayLayer()
   private readonly subCamera: SubCameraLayer
   private readonly camera: CameraController
+  private readonly managedLayers: StageLayer[]
 
   readonly backgroundLayer: Container
   readonly characterLayer: Container
@@ -152,20 +153,17 @@ export class PixiStage implements StageController {
   readonly fadeLayer = new Container({ label: 'fadeLayer' })
 
   constructor() {
+    const getRenderer = () => (this.initialized ? this.app.renderer : null)
+    const getSlotSprite = (slot: string) => this.characters.getSlotSprite(slot)
+
     this.background = new BackgroundLayer(this._logicalWidth, this._logicalHeight)
-    this.characters = new CharacterLayer(this._logicalWidth, () =>
-      this.initialized ? this.app.renderer : null,
-    )
+    this.characters = new CharacterLayer(this._logicalWidth, getRenderer)
     this.cutin = new CutinLayer(
-      (slot) => this.characters.getSlotSprite(slot),
+      getSlotSprite,
       (slot) => this.characters.hideSlotImmediate(slot),
     )
-    this.edgeBlur = new EdgeBlurLayer((slot) =>
-      this.characters.getSlotSprite(slot),
-    )
-    this.communication = new CommunicationLayer(this._logicalWidth, () =>
-      this.initialized ? this.app.renderer : null,
-    )
+    this.edgeBlur = new EdgeBlurLayer(getSlotSprite)
+    this.communication = new CommunicationLayer(this._logicalWidth, getRenderer)
     this.insertionAnimation = new InsertionAnimationLayer(
       this._logicalWidth,
       this._logicalHeight,
@@ -173,13 +171,18 @@ export class PixiStage implements StageController {
     this.spriteMask = new SpriteMaskLayer(
       this._logicalWidth,
       this._logicalHeight,
-      (slot) => this.characters.getSlotSprite(slot),
+      getSlotSprite,
+    )
+    this.effectOverlay = new EffectOverlay(
+      this._logicalWidth,
+      this._logicalHeight,
+      () => this.characters.getCharacterSprites(),
     )
     this.movie = new MovieLayer(this._logicalWidth, this._logicalHeight)
     this.captureLayer = new CaptureLayer(
       this._logicalWidth,
       this._logicalHeight,
-      () => (this.initialized ? this.app.renderer : null),
+      getRenderer,
       () => (this.initialized ? this.app.stage : null),
     )
     this.subCamera = new SubCameraLayer(
@@ -194,14 +197,15 @@ export class PixiStage implements StageController {
     this.characterLayer = this.characters.container
     this.characterOverlayLayer = this.characters.overlayContainer
     this.camera = new CameraController(
-      [this.backgroundLayer, this.characterLayer],
+      [
+        this.backgroundLayer,
+        this.characterLayer,
+        this.effectOverlay.backgroundContainer,
+      ],
       this._logicalWidth,
       this._logicalHeight,
     )
-  }
-
-  private getManagedLayers(): StageLayer[] {
-    const layers: StageLayer[] = [
+    this.managedLayers = [
       this.background,
       this.characters,
       this.cutin,
@@ -215,20 +219,14 @@ export class PixiStage implements StageController {
       this.captureLayer,
       this.insertionAnimation,
       this.movie,
+      this.effectOverlay,
     ]
-    if (this.effectOverlay) {
-      layers.push(this.effectOverlay)
-    }
-    return layers
   }
 
   private readonly onTick = (ticker: Ticker): void => {
     const dtSec = ticker.deltaMS / 1000
-    for (const layer of this.getManagedLayers()) {
+    for (const layer of this.managedLayers) {
       layer.update?.(dtSec)
-    }
-    if (this.effectOverlay) {
-      this.effectOverlay.syncSlotPositions(this.characters.getCharacterSprites())
     }
   }
 
@@ -274,17 +272,10 @@ export class PixiStage implements StageController {
       return
     }
 
-    const effectOverlay = new EffectOverlay(
-      this._logicalWidth,
-      this._logicalHeight,
-    )
-    this.effectOverlay = effectOverlay
-    this.camera.addTarget(effectOverlay.backgroundContainer)
-
     this.characterLayer.sortableChildren = true
     this.app.stage.addChild(
       this.backgroundLayer,
-      effectOverlay.backgroundContainer,
+      this.effectOverlay.backgroundContainer,
       this.characterLayer,
       this.subCamera.container,
       this.effectLayer,
@@ -293,14 +284,14 @@ export class PixiStage implements StageController {
       this.fadeLayer,
     )
 
-    this.effectLayer.addChild(effectOverlay.container)
+    this.effectLayer.addChild(this.effectOverlay.container)
     this.effectLayer.addChild(this.communication.container)
     this.effectLayer.addChild(this.characterOverlayLayer)
     this.effectLayer.addChild(this.insertionAnimation.container)
     this.effectLayer.addChild(this.spriteMask.container)
 
     this.wipe.mount(this.effectLayer, this._logicalWidth, this._logicalHeight)
-    this.effectLayer.addChild(effectOverlay.foregroundContainer)
+    this.effectLayer.addChild(this.effectOverlay.foregroundContainer)
     this.overlays.mount(
       this.effectLayer,
       this.fadeLayer,
@@ -326,7 +317,7 @@ export class PixiStage implements StageController {
     if (this.initialized && !this.renderPaused) {
       this.app.renderer.resize(this._logicalWidth, this._logicalHeight)
     }
-    for (const layer of this.getManagedLayers()) {
+    for (const layer of this.managedLayers) {
       layer.resize?.(this._logicalWidth, this._logicalHeight)
     }
   }
@@ -395,7 +386,7 @@ export class PixiStage implements StageController {
       options.durationSec <= 0 ||
       !this.characters.getSlotSprite(options.slot)
     ) {
-      this.effectOverlay?.moveSlot(options.slot, options.toX, options.toY)
+      this.effectOverlay.moveSlot(options.slot, options.toX, options.toY)
     }
     return handle
   }
@@ -606,9 +597,6 @@ export class PixiStage implements StageController {
   // --- Effects ---
 
   playEffect(options: StageEffectOptions): WaitHandle {
-    if (!this.effectOverlay) {
-      return { promise: Promise.resolve(), settleNow: () => {} }
-    }
     return this.effectOverlay.play(options)
   }
 
@@ -618,7 +606,7 @@ export class PixiStage implements StageController {
     slot?: string,
     background?: boolean,
   ): void {
-    this.effectOverlay?.stop(name, foreground, slot, background)
+    this.effectOverlay.stop(name, foreground, slot, background)
   }
 
   destroyEffect(
@@ -627,7 +615,7 @@ export class PixiStage implements StageController {
     slot?: string,
     background?: boolean,
   ): void {
-    this.effectOverlay?.destroyEffect(name, foreground, slot, background)
+    this.effectOverlay.destroyEffect(name, foreground, slot, background)
   }
 
   pauseEffect(
@@ -636,7 +624,7 @@ export class PixiStage implements StageController {
     slot?: string,
     background?: boolean,
   ): void {
-    this.effectOverlay?.pauseEffect(name, foreground, slot, background)
+    this.effectOverlay.pauseEffect(name, foreground, slot, background)
   }
 
   resumeEffect(
@@ -646,9 +634,6 @@ export class PixiStage implements StageController {
     background?: boolean,
     instant?: boolean,
   ): WaitHandle {
-    if (!this.effectOverlay) {
-      return { promise: Promise.resolve(), settleNow: () => {} }
-    }
     return this.effectOverlay.resumeEffect(
       name,
       foreground,
@@ -659,7 +644,7 @@ export class PixiStage implements StageController {
   }
 
   getEffectsState(): ActiveEffectState[] {
-    return this.effectOverlay ? this.effectOverlay.getActiveEffects() : []
+    return this.effectOverlay.getActiveEffects()
   }
 
   // --- Communication Chara (Hologram) ---
@@ -925,7 +910,7 @@ export class PixiStage implements StageController {
   // --- Lifecycle ---
 
   clearSceneAndOverlays(): void {
-    for (const layer of this.getManagedLayers()) {
+    for (const layer of this.managedLayers) {
       layer.clear()
     }
     if (this.initialized) {
@@ -936,10 +921,9 @@ export class PixiStage implements StageController {
   destroy(): void {
     if (this.destroyed) return
     this.destroyed = true
-    for (const layer of this.getManagedLayers()) {
+    for (const layer of this.managedLayers) {
       layer.destroy()
     }
-    this.effectOverlay = null
     if (this.initialized) {
       this.app.ticker.remove(this.onTick)
       this.app.destroy(true, { children: true })
