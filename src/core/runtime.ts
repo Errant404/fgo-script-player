@@ -1166,11 +1166,19 @@ export class ScriptRuntime {
       getState: () => this.getState(),
       setCharacterSlot: (slot, state) => {
         if (isStale()) return
+        const wasVisible = this.characters[slot]?.visible ?? false
         this.characters[slot] = { ...state }
+        if (wasVisible && !state.visible) {
+          this.pruneExitedCharaTalkSlot(slot)
+        }
       },
       deleteCharacterSlot: (slot) => {
         if (isStale()) return
+        const wasVisible = this.characters[slot]?.visible ?? false
         delete this.characters[slot]
+        if (wasVisible) {
+          this.pruneExitedCharaTalkSlot(slot)
+        }
       },
       setCharaTalk: (state) => {
         if (isStale()) return
@@ -1705,6 +1713,18 @@ export class ScriptRuntime {
       }
     }
     return false
+  }
+
+  private pruneExitedCharaTalkSlot(slot: string): void {
+    if (!this.charaTalk.enabled || !this.charaTalk.activeSlots.includes(slot)) {
+      return
+    }
+    const nextSlots = this.charaTalk.activeSlots.filter((s) => s !== slot)
+    this.charaTalk = {
+      ...this.charaTalk,
+      activeSlots: nextSlots,
+    }
+    this.stage?.setCharaTalk?.(this.charaTalk)
   }
 
   /**

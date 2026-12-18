@@ -273,4 +273,52 @@ describe('[charaTalk] command', () => {
     stage.destroy()
     audio.dispose()
   })
+
+  it('prunes exited activeSlots on [charaFadeout] while keeping explicit off-stage [charaTalk] dimming', async () => {
+    const loader = new AssetLoader()
+    vi.spyOn(loader, 'loadTexture').mockResolvedValue(Texture.WHITE)
+    vi.spyOn(loader, 'loadSvtScript').mockResolvedValue(null)
+    const audio = new AudioEngine(loader, 'JP')
+    const stage = new PixiStage()
+    const runtime = new ScriptRuntime(audio, loader, stage)
+
+    const sample = [
+      '[charaSet A 8001000 2 マシュ]',
+      '[charaSet E 98005000 0 ガウェイン]',
+      '[charaSet F 98005000 0 ？？？]',
+      '[charaTalk F]',
+      '[charaFadein F 0 1]',
+      '＠？？？',
+      'ステップ1',
+      '[k]',
+      '[charaFadein E 0 1]',
+      '[charaFadeout F 0]',
+      '＠？？？',
+      'ステップ2',
+      '[k]',
+      '[charaTalk A]',
+      '＠マシュ',
+      'ステップ3',
+      '[k]',
+    ].join('\n')
+
+    runtime.loadParsedScript(parseScript(sample, 'JP', '0100060720'))
+
+    const s1 = await runtime.nextStep()
+    expect(s1.charaTalk.activeSlots).toEqual(['F'])
+
+    // [charaFadeout F] prunes F -> E renders at full brightness despite unmatched ＠？？？
+    const s2 = await runtime.nextStep()
+    expect(s2.charaTalk.activeSlots).toEqual([])
+    expect(stage.computeCharaTalkVisual('E', 0).highlighted).toBe(true)
+
+    // Explicit off-stage [charaTalk A] keeps activeSlots=['A'] -> on-stage E dims cleanly
+    const s3 = await runtime.nextStep()
+    expect(s3.charaTalk.activeSlots).toEqual(['A'])
+    expect(stage.computeCharaTalkVisual('E', 0).highlighted).toBe(false)
+
+    runtime.dispose()
+    stage.destroy()
+    audio.dispose()
+  })
 })

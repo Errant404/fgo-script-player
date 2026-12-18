@@ -389,7 +389,7 @@ describe('CharaFigure body+face compositing integration', () => {
     audio.dispose()
   })
 
-  it('restores full brightness to remaining characters when the active [charaTalk] slot fades out (0100000011)', () => {
+  it('applies charaTalk dimming uniformly including explicit off-stage speaker cues (0100030520)', () => {
     const layer = new CharacterLayer(1024, () => null)
     const texSource = new TextureSource({ width: 1024, height: 1408 })
     const tex = new Texture({
@@ -410,55 +410,13 @@ describe('CharaFigure body+face compositing integration', () => {
       face: 0,
       svtScript: null,
     })
-    layer.fadeInCharacter({
-      slot: 'C',
-      charaGraphId: '98002000',
-      texture: tex,
-      x: -256,
-      y: 0,
-      depth: 0,
-      scale: 1,
-      durationSec: 0,
-      face: 0,
-      svtScript: null,
-    })
 
-    // While active speaker C is visible, A is dimmed.
-    expect(layer.getCharacterSprites().C.tint).toBe(0xffffff)
+    // Explicit off-stage activeSlot (`C`) dims on-stage listener (`A`).
     expect(layer.getCharacterSprites().A.tint).toBe(0x808080)
 
-    // Once C fades out, no active speaker remains visible -> A becomes full brightness.
-    layer.fadeOutCharacter({ slot: 'C', durationSec: 0.1 })
-    layer.fadeInCharacter({
-      slot: 'A',
-      charaGraphId: '98001000',
-      texture: tex,
-      x: 0,
-      y: 0,
-      depth: 0,
-      scale: 1,
-      durationSec: 0,
-      face: 0,
-      svtScript: null,
-    })
+    // Clearing activeSlots restores full brightness (`0xffffff`) immediately.
+    layer.setCharaTalk({ enabled: true, depthEnabled: true, activeSlots: [] })
     expect(layer.getCharacterSprites().A.tint).toBe(0xffffff)
-
-    // If a newly active slot D fades in alongside A later, A dims again cleanly.
-    layer.setCharaTalk({ enabled: true, depthEnabled: true, activeSlots: ['D'] })
-    layer.fadeInCharacter({
-      slot: 'D',
-      charaGraphId: '98004000',
-      texture: tex,
-      x: -256,
-      y: 0,
-      depth: 0,
-      scale: 1,
-      durationSec: 0,
-      face: 0,
-      svtScript: null,
-    })
-    expect(layer.getCharacterSprites().D.tint).toBe(0xffffff)
-    expect(layer.getCharacterSprites().A.tint).toBe(0x808080)
 
     layer.clear()
     tex.destroy(true)
