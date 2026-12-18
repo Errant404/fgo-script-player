@@ -277,4 +277,29 @@ describe('DialogueBox / HistoryDrawer / DebugInspector UI & Gaps', () => {
     )
     expect(dlHtml).toBe('<span><s>0</s>.</span>')
   })
+
+  it('virtualizes large DebugInspector Source line lists cleanly to avoid multi-thousand DOM reconciliations', () => {
+    const loader = new AssetLoader()
+    const audio = new AudioEngine(loader, 'JP')
+    const runtime = new ScriptRuntime(audio, loader)
+    const manyLines = Array.from({ length: 800 }, (_, i) => `[wt 0.${i % 9}]`).join('\n')
+    const script = parseScript(manyLines, 'JP', '0400075811')
+    runtime.loadParsedScript(script)
+    const html = renderToStaticMarkup(
+      <DebugInspector
+        script={script}
+        state={runtime.getState()}
+        getAudioTelemetry={() => audio.getTelemetry()}
+        rendererType="webgl"
+        onSeekToLine={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    )
+
+    const lineRowCount = (html.match(/class="inspector-line/g) ?? []).length
+    expect(lineRowCount).toBe(180)
+
+    runtime.dispose()
+    audio.dispose()
+  })
 })

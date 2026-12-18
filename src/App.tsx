@@ -144,9 +144,11 @@ export function App() {
   const [state, setState] = useState<RuntimeState>(() =>
     services.runtime.getState(),
   )
-  const [liveAudio, setLiveAudio] = useState<AudioTelemetry>(() =>
-    services.audio.getTelemetry(),
+  const getAudioTelemetry = useCallback(
+    () => services.audio.getTelemetry(),
+    [services.audio],
   )
+  const handleCloseDebug = useCallback(() => setShowDebug(false), [])
 
   const activeRegion: Region = selection?.region ?? settings.region
   const t = getMessages(activeRegion)
@@ -188,7 +190,6 @@ export function App() {
 
     const unsubscribe = services.runtime.subscribe((next) => {
       setState(next)
-      setLiveAudio(next.audio)
     })
 
     const onUserGesture = () => {
@@ -212,15 +213,6 @@ export function App() {
       delete window.__FGO_PLAYER__
     }
   }, [services])
-
-  // Poll live AnalyserNode audio telemetry while debug panel is open.
-  useEffect(() => {
-    if (!showDebug) return
-    const timer = window.setInterval(() => {
-      setLiveAudio(services.audio.getTelemetry())
-    }, 200)
-    return () => window.clearInterval(timer)
-  }, [showDebug, services.audio])
 
   // Compute responsive stage scale & toolbar scale from stage outer container.
   const logicalWidth = state.fullScreen
@@ -828,10 +820,10 @@ export function App() {
           <DebugInspector
             script={parsedScript}
             state={state}
-            liveAudio={liveAudio}
+            getAudioTelemetry={getAudioTelemetry}
             rendererType={rendererType}
             onSeekToLine={handleSeekToLine}
-            onClose={() => setShowDebug(false)}
+            onClose={handleCloseDebug}
           />
         )}
       </div>

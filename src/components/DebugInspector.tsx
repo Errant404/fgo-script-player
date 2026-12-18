@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { extractInlineCommands } from '../core/parser.ts'
 import { commandRegistry } from '../core/registry.ts'
 import type { AudioTelemetry, ParsedScript, RuntimeState } from '../core/types.ts'
@@ -6,11 +6,17 @@ import type { AudioTelemetry, ParsedScript, RuntimeState } from '../core/types.t
 interface DebugInspectorProps {
   script: ParsedScript | null
   state: RuntimeState
-  liveAudio: AudioTelemetry
+  liveAudio?: AudioTelemetry
+  getAudioTelemetry?: () => AudioTelemetry
   rendererType: string
   onSeekToLine: (lineNumber: number) => void
   onClose: () => void
 }
+
+const VIRTUALIZE_LINE_THRESHOLD = 150
+const ESTIMATED_LINE_HEIGHT = 19
+const WINDOW_OVERSCAN = 60
+const WINDOW_SIZE = 180
 
 type InspectorTab = 'source' | 'state' | 'gaps'
 type GapLevel = 'unparsed' | 'unimplemented' | 'degraded'
@@ -38,10 +44,87 @@ function formatHexColor(color: number): string {
   return `#${(color & 0xffffff).toString(16).padStart(6, '0')}`
 }
 
-export function DebugInspector({
+interface SourceLineRowProps {
+  lineNumber: number
+  text: string
+  isActive: boolean
+  gap?: LineGap
+  rowRef?: RefObject<HTMLDivElement | null>
+  onLineClick: (lineNumber: number) => void
+}
+
+const SourceLineRow = memo(function SourceLineRow({
+  lineNumber,
+  text,
+  isActive,
+  gap,
+  rowRef,
+  onLineClick,
+}: SourceLineRowProps) {
+  const gapClass = gap ? `is-gap-${gap.level}` : ''
+  return (
+    <div
+      ref={rowRef}
+      className={`inspector-line ${isActive ? 'is-active' : ''} ${gapClass}`}
+      onClick={() => onLineClick(lineNumber)}
+      title={
+        gap
+          ? `[${LEVEL_BADGE[gap.level]}] ${gap.reason} — Click to jump`
+          : 'Click to jump to this line'
+      }
+    >
+      <span className="inspector-ln">{lineNumber}</span>
+      <span className="inspector-text">{text || ' '}</span>
+    </div>
+  )
+})
+
+/** Polls live audio telemetry strictly while the State tab is visible so Source/playback never re-render at 5Hz. */
+function InspectorAudioTelemetryRows({
+  fallbackAudio,
+  getAudioTelemetry,
+}: {
+  fallbackAudio: AudioTelemetry
+  getAudioTelemetry?: () => AudioTelemetry
+}) {
+  const [polled, setPolled] = useState<AudioTelemetry>(() =>
+    getAudioTelemetry ? getAudioTelemetry() : fallbackAudio,
+  )
+
+  useEffect(() => {
+    if (!getAudioTelemetry) return
+    const timer = window.setInterval(() => {
+      setPolled(getAudioTelemetry())
+    }, 200)
+    return () => window.clearInterval(timer)
+  }, [getAudioTelemetry])
+
+  const audio = getAudioTelemetry ? polled : fallbackAudio
+  return (
+    <>
+      <div>
+        <span>BGM</span>
+        <code>
+          {audio.bgm
+            ? `${audio.bgm.name} (gain:${audio.bgm.currentGain.toFixed(2)} rms:${audio.bgm.rms.toFixed(3)})`
+            : 'none'}
+        </code>
+      </div>
+      <div>
+        <span>Audio</span>
+        <code data-testid="audio-telemetry">
+          ctx:{audio.audioContextState} muted:{String(audio.muted)} se:{audio.seCount}
+        </code>
+      </div>
+    </>
+  )
+}
+
+export const DebugInspector = memo(function DebugInspector({
   script,
   state,
   liveAudio,
+  getAudioTelemetry,
   rendererType,
   onSeekToLine,
   onClose,
@@ -50,9 +133,52 @@ export function DebugInspector({
   const [onlyGaps, setOnlyGaps] = useState(false)
   const [gapFilter, setGapFilter] = useState<GapFilter>('all')
   const [copied, setCopied] = useState(false)
+  const [scrollAnchor, setScrollAnchor] = useState<{
+    script: ParsedScript | null
+    start: number
+  }>(() => ({ script, start: 0 }))
   const activeLineRef = useRef<HTMLDivElement | null>(null)
   const codeListRef = useRef<HTMLDivElement | null>(null)
   const pendingClickedLineRef = useRef<number | null>(null)
+
+  const staticGaps = useMemo(() => {
+    const entries: Array<{
+      level: GapLevel
+      name: string
+      reason: string
+      line: number
+    }> = []
+    if (!script) return entries
+    for (const node of script.nodes) {
+      if (node.kind === 'command') {
+        if (!commandRegistry.has(node.command.name)) {
+          entries.push({
+            level: 'unimplemented',
+            name: node.command.name,
+            reason: 'Unimplemented command',
+            line: node.command.line,
+          })
+        }
+      } else if (node.kind === 'text') {
+        const { commands } = extractInlineCommands(
+          node.raw,
+          node.line,
+          (name) => commandRegistry.has(name),
+        )
+        for (const cmd of commands) {
+          if (!commandRegistry.has(cmd.name)) {
+            entries.push({
+              level: 'unimplemented',
+              name: cmd.name,
+              reason: 'Unimplemented command',
+              line: cmd.line,
+            })
+          }
+        }
+      }
+    }
+    return entries
+  }, [script])
 
   const { gapLines, gapGroups, gapCounts } = useMemo(() => {
     const gapsByLine = new Map<number, LineGap>()
@@ -106,28 +232,8 @@ export function DebugInspector({
       groups.set(key, g)
     }
 
-    for (const node of script.nodes) {
-      if (node.kind === 'command') {
-        if (!commandRegistry.has(node.command.name)) {
-          recordGap(
-            'unimplemented',
-            node.command.name,
-            'Unimplemented command',
-            node.command.line,
-          )
-        }
-      } else if (node.kind === 'text') {
-        const { commands } = extractInlineCommands(
-          node.raw,
-          node.line,
-          (name) => commandRegistry.has(name),
-        )
-        for (const cmd of commands) {
-          if (!commandRegistry.has(cmd.name)) {
-            recordGap('unimplemented', cmd.name, 'Unimplemented command', cmd.line)
-          }
-        }
-      }
+    for (const g of staticGaps) {
+      recordGap(g.level, g.name, g.reason, g.line)
     }
 
     for (const g of state.gaps) {
@@ -147,7 +253,7 @@ export function DebugInspector({
       gapGroups: sortedGroups,
       gapCounts: counts,
     }
-  }, [script, state.gaps])
+  }, [script, staticGaps, state.gaps])
 
   const { activeLines, focusActiveLine } = useMemo(() => {
     const active = new Set<number>()
@@ -161,10 +267,46 @@ export function DebugInspector({
     return { activeLines: active, focusActiveLine: focus }
   }, [state.sourceRange])
 
+  const totalLines = script?.lines.length ?? 0
+  const isVirtualized = !onlyGaps && totalLines > VIRTUALIZE_LINE_THRESHOLD
+  const currentStart = scrollAnchor.script === script ? scrollAnchor.start : 0
+  const clampedWindowStart = isVirtualized
+    ? Math.max(0, Math.min(currentStart, Math.max(0, totalLines - WINDOW_SIZE)))
+    : 0
+  const clampedWindowEnd = isVirtualized
+    ? Math.min(totalLines, clampedWindowStart + WINDOW_SIZE)
+    : totalLines
+
+  const handleCodeListScroll = useCallback(() => {
+    const container = codeListRef.current
+    if (!container || !isVirtualized) return
+    const firstVisible = Math.floor(container.scrollTop / ESTIMATED_LINE_HEIGHT)
+    const desiredStart = Math.max(
+      0,
+      Math.min(
+        firstVisible - WINDOW_OVERSCAN,
+        Math.max(0, totalLines - WINDOW_SIZE),
+      ),
+    )
+    if (
+      firstVisible < clampedWindowStart + 15 ||
+      firstVisible + 30 > clampedWindowEnd - 15
+    ) {
+      setScrollAnchor({ script, start: desiredStart })
+    }
+  }, [clampedWindowEnd, clampedWindowStart, isVirtualized, script, totalLines])
+
+  const handleLineClick = useCallback(
+    (lineNumber: number) => {
+      pendingClickedLineRef.current = lineNumber
+      onSeekToLine(lineNumber)
+    },
+    [onSeekToLine],
+  )
+
   useEffect(() => {
     const container = codeListRef.current
-    const el = activeLineRef.current
-    if (tab !== 'source' || !container || !el) return
+    if (tab !== 'source' || !container || focusActiveLine <= 0) return
     const clickedLine = pendingClickedLineRef.current
     if (
       clickedLine !== null &&
@@ -175,6 +317,19 @@ export function DebugInspector({
       pendingClickedLineRef.current = null
       return
     }
+    const focusIdx = focusActiveLine - 1
+    if (
+      isVirtualized &&
+      (focusIdx < clampedWindowStart + 10 || focusIdx >= clampedWindowEnd - 10)
+    ) {
+      container.scrollTop = Math.max(
+        0,
+        focusIdx * ESTIMATED_LINE_HEIGHT - container.clientHeight / 2,
+      )
+      return
+    }
+    const el = activeLineRef.current
+    if (!el) return
     const cRect = container.getBoundingClientRect()
     const eRect = el.getBoundingClientRect()
     const targetTop = Math.max(
@@ -185,11 +340,19 @@ export function DebugInspector({
         eRect.height / 2,
     )
     const delta = Math.abs(container.scrollTop - targetTop)
+    if (delta < 4) return
     container.scrollTo({
       top: targetTop,
       behavior: delta > container.clientHeight * 1.5 ? 'instant' : 'smooth',
     })
-  }, [tab, focusActiveLine, state.pc, state.sourceRange])
+  }, [
+    tab,
+    focusActiveLine,
+    state.sourceRange,
+    isVirtualized,
+    clampedWindowStart,
+    clampedWindowEnd,
+  ])
 
   const handleCopyReproUrl = () => {
     if (!script) return
@@ -287,34 +450,64 @@ export function DebugInspector({
               Only gaps ({gapLines.size})
             </label>
           </div>
-          <div ref={codeListRef} className="inspector-code-list">
-            {script.lines.map((line, idx) => {
-              const lineNumber = idx + 1
-              const gap = gapLines.get(lineNumber)
-              if (onlyGaps && !gap) return null
-              const isActive = activeLines.has(lineNumber)
-              const isFocus = lineNumber === focusActiveLine
-              const gapClass = gap ? `is-gap-${gap.level}` : ''
-              return (
-                <div
-                  key={lineNumber}
-                  ref={isFocus ? activeLineRef : undefined}
-                  className={`inspector-line ${isActive ? 'is-active' : ''} ${gapClass}`}
-                  onClick={() => {
-                    pendingClickedLineRef.current = lineNumber
-                    onSeekToLine(lineNumber)
-                  }}
-                  title={
-                    gap
-                      ? `[${LEVEL_BADGE[gap.level]}] ${gap.reason} — Click to jump`
-                      : 'Click to jump to this line'
-                  }
-                >
-                  <span className="inspector-ln">{lineNumber}</span>
-                  <span className="inspector-text">{line || ' '}</span>
-                </div>
-              )
-            })}
+          <div
+            ref={codeListRef}
+            className="inspector-code-list"
+            onScroll={handleCodeListScroll}
+          >
+            {onlyGaps ? (
+              script.lines.map((line, idx) => {
+                const lineNumber = idx + 1
+                const gap = gapLines.get(lineNumber)
+                if (!gap) return null
+                return (
+                  <SourceLineRow
+                    key={lineNumber}
+                    lineNumber={lineNumber}
+                    text={line}
+                    isActive={activeLines.has(lineNumber)}
+                    gap={gap}
+                    rowRef={lineNumber === focusActiveLine ? activeLineRef : undefined}
+                    onLineClick={handleLineClick}
+                  />
+                )
+              })
+            ) : (
+              <>
+                {clampedWindowStart > 0 && (
+                  <div
+                    style={{ height: clampedWindowStart * ESTIMATED_LINE_HEIGHT }}
+                    aria-hidden="true"
+                  />
+                )}
+                {script.lines
+                  .slice(clampedWindowStart, clampedWindowEnd)
+                  .map((line, sliceIdx) => {
+                    const lineNumber = clampedWindowStart + sliceIdx + 1
+                    return (
+                      <SourceLineRow
+                        key={lineNumber}
+                        lineNumber={lineNumber}
+                        text={line}
+                        isActive={activeLines.has(lineNumber)}
+                        gap={gapLines.get(lineNumber)}
+                        rowRef={
+                          lineNumber === focusActiveLine ? activeLineRef : undefined
+                        }
+                        onLineClick={handleLineClick}
+                      />
+                    )
+                  })}
+                {clampedWindowEnd < totalLines && (
+                  <div
+                    style={{
+                      height: (totalLines - clampedWindowEnd) * ESTIMATED_LINE_HEIGHT,
+                    }}
+                    aria-hidden="true"
+                  />
+                )}
+              </>
+            )}
           </div>
         </div>
       ) : tab === 'state' ? (
@@ -346,20 +539,10 @@ export function DebugInspector({
               <span>Pause</span>
               <code>{state.pauseReason ?? 'running'}</code>
             </div>
-            <div>
-              <span>BGM</span>
-              <code>
-                {liveAudio.bgm
-                  ? `${liveAudio.bgm.name} (gain:${liveAudio.bgm.currentGain.toFixed(2)} rms:${liveAudio.bgm.rms.toFixed(3)})`
-                  : 'none'}
-              </code>
-            </div>
-            <div>
-              <span>Audio</span>
-              <code data-testid="audio-telemetry">
-                ctx:{liveAudio.audioContextState} muted:{String(liveAudio.muted)} se:{liveAudio.seCount}
-              </code>
-            </div>
+            <InspectorAudioTelemetryRows
+              fallbackAudio={liveAudio ?? state.audio}
+              getAudioTelemetry={getAudioTelemetry}
+            />
             <div>
               <span>Fade</span>
               <code>
@@ -476,4 +659,4 @@ export function DebugInspector({
       )}
     </aside>
   )
-}
+})
