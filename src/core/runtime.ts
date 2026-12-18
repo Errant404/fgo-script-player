@@ -466,6 +466,7 @@ export class ScriptRuntime {
     this.abortExecution()
     this.script = script
     this.resetInternalState()
+    this.stage?.setRenderPaused?.(false)
     this.suppressEmit = false
     this.emit()
   }
@@ -711,6 +712,14 @@ export class ScriptRuntime {
     const isAborted = () => signal.aborted || runToken !== this.executionToken
     const prevSuppress = this.suppressEmit
 
+    let renderUnpaused = false
+    const resumeRender = () => {
+      if (!renderUnpaused) {
+        renderUnpaused = true
+        this.stage?.setRenderPaused?.(false)
+      }
+    }
+    this.stage?.setRenderPaused?.(true)
     try {
       while (
         this.step < clampedTarget &&
@@ -723,6 +732,7 @@ export class ScriptRuntime {
         this.suppressEmit = silent || !isFinalTargetStep
         if (isFinalTargetStep && !silent && !instantTarget) {
           this.suppressEmit = false
+          resumeRender()
           this.emit()
         }
         await this.nextStep({ instant: useInstant })
@@ -740,9 +750,13 @@ export class ScriptRuntime {
       }
 
       this.suppressEmit = false
+      resumeRender()
       this.emit()
       return this.getState()
     } finally {
+      if (runToken === this.executionToken) {
+        resumeRender()
+      }
       this.suppressEmit = prevSuppress
     }
   }
@@ -753,8 +767,23 @@ export class ScriptRuntime {
    */
   async seekToLine(targetLine: number): Promise<RuntimeState> {
     if (!this.script) return this.getState()
+
+    // If settled at an earlier step boundary and seeking forward, step forward directly
+    // instead of wiping and replaying from node 0 (avoids multi-step visual flicker).
+    const canStepForward =
+      !this.loading &&
+      !this.ended &&
+      this.paused &&
+      this.pauseReason !== 'wait:touch' &&
+      this.sourceRange !== null &&
+      targetLine > this.sourceRange[1]
+
     this.abortExecution()
-    this.resetInternalState()
+    if (!canStepForward) {
+      this.resetInternalState()
+    } else {
+      this.error = null
+    }
     this.loading = false
 
     const runToken = this.executionToken
@@ -762,6 +791,14 @@ export class ScriptRuntime {
     const isAborted = () => signal.aborted || runToken !== this.executionToken
     const prevSuppress = this.suppressEmit
 
+    let renderUnpaused = false
+    const resumeRender = () => {
+      if (!renderUnpaused) {
+        renderUnpaused = true
+        this.stage?.setRenderPaused?.(false)
+      }
+    }
+    this.stage?.setRenderPaused?.(true)
     try {
       this.suppressEmit = true
       while (!this.ended && this.pc < this.script.nodes.length) {
@@ -779,9 +816,13 @@ export class ScriptRuntime {
         this.dialogue = { ...this.dialogue, instantReveal: true }
       }
       this.suppressEmit = false
+      resumeRender()
       this.emit()
       return this.getState()
     } finally {
+      if (runToken === this.executionToken) {
+        resumeRender()
+      }
       this.suppressEmit = prevSuppress
     }
   }
@@ -1428,6 +1469,7 @@ export class ScriptRuntime {
 
   dispose(): void {
     this.abortExecution()
+    this.stage?.setRenderPaused?.(false)
     this.listeners.clear()
   }
 }

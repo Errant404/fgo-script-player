@@ -1042,6 +1042,7 @@ export interface StageController {
   setCharaMask?(slot: string, mode: SpriteMaskMode): void
   clearSpriteMask?(): void
   getSpriteMaskState?(): SpriteMaskState
+  setRenderPaused?(paused: boolean): void
   clearSceneAndOverlays(): void
 }
 

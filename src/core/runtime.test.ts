@@ -13,11 +13,13 @@ function createSpyStage() {
     settleNow: () => {},
   }))
   const setFullScreen = vi.fn()
+  const setRenderPaused = vi.fn()
   const clearSceneAndOverlays = vi.fn()
   const stage: StageController = {
     logicalWidth: 1024,
     logicalHeight: 576,
     setFullScreen,
+    setRenderPaused,
     setBackground,
     getBackgroundState: () => ({
       bgId: null,
@@ -36,7 +38,7 @@ function createSpyStage() {
     }),
     clearSceneAndOverlays,
   }
-  return { stage, setBackground, setFullScreen, clearSceneAndOverlays }
+  return { stage, setBackground, setFullScreen, setRenderPaused, clearSceneAndOverlays }
 }
 
 describe('ScriptRuntime seek, cancellation & live inspector tracking', () => {
@@ -214,6 +216,51 @@ describe('ScriptRuntime seek, cancellation & live inspector tracking', () => {
     expect(ranges.some((r) => r?.[1] === 4)).toBe(true)
 
     unsub()
+    runtime.dispose()
+    audio.dispose()
+  })
+
+  it('continues forward cleanly without resetting stage on forward seekToLine, and brackets backward seek with setRenderPaused', async () => {
+    const loader = new AssetLoader()
+    vi.spyOn(loader, 'loadTexture').mockResolvedValue(Texture.WHITE)
+    const audio = new AudioEngine(loader, 'JP')
+    const { stage, clearSceneAndOverlays, setRenderPaused } = createSpyStage()
+    const runtime = new ScriptRuntime(audio, loader, stage)
+
+    const script = [
+      '[scene 75802]',
+      '＠カルナ',
+      '台詞1',
+      '[k]',
+      '＠カルナ',
+      '台詞2',
+      '[k]',
+      '＠カルナ',
+      '台詞3',
+      '[k]',
+    ].join('\n')
+    runtime.loadParsedScript(parseScript(script, 'JP', '0300042040'))
+
+    const s1 = await runtime.nextStep()
+    expect(s1.step).toBe(1)
+    clearSceneAndOverlays.mockClear()
+    setRenderPaused.mockClear()
+
+    // Forward click from step 1 -> step 2 (line 7) must advance directly without clearing stage
+    const s2 = await runtime.seekToLine(7)
+    expect(s2.step).toBe(2)
+    expect(s2.dialogue.rawText).toBe('台詞2')
+    expect(clearSceneAndOverlays).not.toHaveBeenCalled()
+    expect(setRenderPaused.mock.calls.map((c) => c[0])).toEqual([true, false])
+
+    // Backward click from step 2 -> step 1 (line 4) resets stage but freezes canvas redraws during replay
+    setRenderPaused.mockClear()
+    const back1 = await runtime.seekToLine(4)
+    expect(back1.step).toBe(1)
+    expect(back1.dialogue.rawText).toBe('台詞1')
+    expect(clearSceneAndOverlays).toHaveBeenCalledTimes(1)
+    expect(setRenderPaused.mock.calls.map((c) => c[0])).toEqual([true, false])
+
     runtime.dispose()
     audio.dispose()
   })
