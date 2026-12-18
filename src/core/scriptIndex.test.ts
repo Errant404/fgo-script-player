@@ -38,7 +38,7 @@ describe('scriptIndex', () => {
     expect(choiceBlock?.endPc).toBe(8)
   })
 
-  it('indexes looping SE stop lookahead across standalone and inline stops', () => {
+  it('indexes looping SE stop lookahead and ignores stops after re-trigger or soundStopAllFade', () => {
     const script = parseScript(
       [
         '[se ad59]',
@@ -46,6 +46,12 @@ describe('scriptIndex', () => {
         '[se ad1]',
         '[soundStopAll]',
         '[seStop ad1 0.1]',
+        '[cueSe SE_25 25_ade1287]',
+        '[cueSe SE_25 25_ade1287]',
+        '[cueSeStop 25_ade1287 1.0]',
+        '[se ad2]',
+        '[soundStopAllFade 1.0]',
+        '[seStop ad2 0.2]',
       ].join('\n'),
       'JP',
       'test',
@@ -54,5 +60,10 @@ describe('scriptIndex', () => {
 
     expect(hasLaterSeStopFromIndex(index, 1, 'ad59', 1)).toBe(true)
     expect(hasLaterSeStopFromIndex(index, 3, 'ad1', 3)).toBe(false)
+    // Early cueSe at line 6 must not pair with stop after line 7 re-trigger
+    expect(hasLaterSeStopFromIndex(index, 6, '25_ade1287', 6)).toBe(false)
+    // Re-triggered cueSe at line 7 still pairs with line 8 stop
+    expect(hasLaterSeStopFromIndex(index, 7, '25_ade1287', 7)).toBe(true)
+    expect(hasLaterSeStopFromIndex(index, 9, 'ad2', 9)).toBe(false)
   })
 })

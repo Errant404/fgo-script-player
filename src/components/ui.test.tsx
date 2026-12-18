@@ -8,8 +8,13 @@ import type { DialogueState } from '../core/types.ts'
 import { DebugInspector } from './DebugInspector.tsx'
 import { DialogueBox } from './DialogueBox.tsx'
 import { HistoryDrawer } from './HistoryDrawer.tsx'
-import { ChapterSelector } from './ChapterSelector.tsx'
-import { clearAtlasApiCache, fetchWarList } from '../services/atlasApi.ts'
+import { ChapterSelector, QuestTitleText } from './ChapterSelector.tsx'
+import {
+  clearAtlasApiCache,
+  extractWarQuestGroups,
+  fetchWarList,
+  getQuestSectionLabel,
+} from '../services/atlasApi.ts'
 
 function makeBaseDialogue(): DialogueState {
   return {
@@ -189,5 +194,87 @@ describe('DialogueBox / HistoryDrawer / DebugInspector UI & Gaps', () => {
 
     fetchSpy.mockRestore()
     clearAtlasApiCache()
+  })
+
+  it('orders quests by priority descending and formats sentinel sections & [dl:] quest titles', () => {
+    const groups = extractWarQuestGroups({
+      id: 407,
+      age: '',
+      name: '終章',
+      longName: '終章',
+      flags: ['mainScenario'],
+      eventId: 0,
+      eventName: '',
+      spots: [
+        {
+          id: 40701,
+          name: 'Spot A',
+          quests: [
+            {
+              id: 4000751,
+              name: 'オロチ 決断戦',
+              type: 'main',
+              spotId: 40701,
+              warId: 407,
+              chapterSubId: 51,
+              chapterSubStr: '',
+              priority: 4000877,
+              phaseScripts: [{ phase: 1, scripts: [{ scriptId: '0400075111', script: '' }] }],
+            },
+            {
+              id: 4000691,
+              name: 'オルガマリークエスト ダイジェスト',
+              type: 'main',
+              spotId: 40701,
+              warId: 407,
+              chapterSubId: 91,
+              chapterSubStr: '',
+              priority: 4000899,
+              phaseScripts: [{ phase: 1, scripts: [{ scriptId: '0400069110', script: '' }] }],
+            },
+            {
+              id: 4000741,
+              name: 'オロチ・フロストレルム',
+              type: 'main',
+              spotId: 40701,
+              warId: 407,
+              chapterSubId: 41,
+              chapterSubStr: ' ',
+              priority: 4000878,
+              phaseScripts: [{ phase: 1, scripts: [{ scriptId: '0400074110', script: '' }] }],
+            },
+            {
+              id: 4000705,
+              name: '[dl:y=-1:w=0.75:g=22:h=0.05:e=1]0[/dl].',
+              type: 'main',
+              spotId: 40701,
+              warId: 407,
+              chapterSubId: 5,
+              chapterSubStr: '',
+              priority: 4000893,
+              phaseScripts: [{ phase: 1, scripts: [{ scriptId: '0400070510', script: '' }] }],
+            },
+          ],
+        },
+      ],
+    })
+
+    expect(groups[0].items.map((x) => x.quest.id)).toEqual([
+      4000691,
+      4000705,
+      4000741,
+      4000751,
+    ])
+    expect(getQuestSectionLabel(groups[0].items[0].quest, true)).toBe('')
+    expect(getQuestSectionLabel(groups[0].items[1].quest, true)).toBe('5')
+    expect(getQuestSectionLabel(groups[0].items[2].quest, true)).toBe('')
+    expect(getQuestSectionLabel(groups[0].items[3].quest, true)).toBe('51')
+
+    const dlHtml = renderToStaticMarkup(
+      <span>
+        <QuestTitleText name="[dl:y=-1:w=0.75:g=22:h=0.05:e=1]0[/dl]." />
+      </span>,
+    )
+    expect(dlHtml).toBe('<span><s>0</s>.</span>')
   })
 })

@@ -138,6 +138,33 @@ export interface WarQuestGroup {
   items: WarQuestItem[]
 }
 
+// FGO assigns sentinel chapterSubIds (>= 85, e.g. 91/92 digests, 98/99 fragments) to non-sequential sections.
+const SENTINEL_CHAPTER_SUB_ID = 85
+
+/** Strips FGO quest-title `[dl:...]`/`[/dl]` inline strikethrough tags for plain text labels. */
+export function stripQuestTitleMarkup(name: string): string {
+  return name.replace(/\[dl:[^\]]*\]|\[\/dl\]/g, '')
+}
+
+/** Resolves the display section label for a main quest, suppressing whitespace-only overrides and sentinel IDs. */
+export function getQuestSectionLabel(
+  quest: QuestNice,
+  showSection: boolean,
+): string {
+  if (!showSection) return ''
+  if (quest.chapterSubStr !== undefined && quest.chapterSubStr !== '') {
+    return quest.chapterSubStr.trim().replace(/:$/, '')
+  }
+  if (
+    quest.chapterSubId &&
+    quest.chapterSubId > 0 &&
+    quest.chapterSubId < SENTINEL_CHAPTER_SUB_ID
+  ) {
+    return String(quest.chapterSubId)
+  }
+  return ''
+}
+
 export function extractWarQuestGroups(war: WarNice): WarQuestGroup[] {
   const byType = new Map<string, WarQuestItem[]>()
   const seenQuestIds = new Set<number>()
@@ -162,7 +189,14 @@ export function extractWarQuestGroups(war: WarNice): WarQuestGroup[] {
   }
 
   for (const arr of byType.values()) {
-    arr.sort((a, b) => a.quest.id - b.quest.id)
+    arr.sort((a, b) => {
+      const pa = a.quest.priority
+      const pb = b.quest.priority
+      if (typeof pa === 'number' && typeof pb === 'number' && pa !== pb) {
+        return pb - pa
+      }
+      return a.quest.id - b.quest.id
+    })
   }
 
   const orderedTypes = Array.from(byType.keys()).sort((a, b) => {
@@ -241,7 +275,7 @@ export function buildWarPlaylist(
           scriptId: sc.scriptId,
           scriptUrl: sc.script,
           questId: item.quest.id,
-          questName: item.quest.name,
+          questName: stripQuestTitleMarkup(item.quest.name),
           questType: item.quest.type,
           spotId: item.spotId,
         })

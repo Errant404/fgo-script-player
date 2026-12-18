@@ -37,6 +37,7 @@ export interface QuestNice {
   chapterId?: number
   chapterSubId?: number
   chapterSubStr?: string
+  priority?: number
   phaseScripts?: PhaseScripts[]
 }
 

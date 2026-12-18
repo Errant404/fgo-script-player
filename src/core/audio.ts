@@ -543,6 +543,10 @@ export class AudioEngine implements AudioController {
       } catch {
         // Autoplay policy may block resume until user interaction.
       }
+      if (!this.activeSe.has(track)) {
+        this.teardownSeTrack(track)
+        return { promise: Promise.resolve(), settleNow: () => {} }
+      }
     }
 
     if (ctx && gainNode && !instant && fadeSec > 0) {
@@ -554,6 +558,10 @@ export class AudioEngine implements AudioController {
 
     try {
       await element.play()
+      if (!this.activeSe.has(track)) {
+        this.teardownSeTrack(track)
+        return { promise: Promise.resolve(), settleNow: () => {} }
+      }
     } catch {
       // If playback fails (e.g. decode error or blocked), settle wait handle so [wait se] never deadlocks.
       this.teardownSeTrack(track)

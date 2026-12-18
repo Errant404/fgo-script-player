@@ -39,6 +39,7 @@ import {
   clearAtlasApiCache,
   fetchScriptMeta,
   fetchWarDetail,
+  stripQuestTitleMarkup,
 } from './services/atlasApi.ts'
 import {
   loadLastProgress,
@@ -316,7 +317,8 @@ export function App() {
                         warId: prev.warId ?? q.warId,
                         warName: prev.warName ?? q.warLongName,
                         questId: prev.questId ?? q.id,
-                        questName: prev.questName ?? q.name,
+                        questName:
+                          prev.questName ?? stripQuestTitleMarkup(q.name),
                         spotId: prev.spotId ?? q.spotId,
                         playlist: prev.playlist ?? playlist,
                       }
@@ -677,7 +679,9 @@ export function App() {
                 data-testid="status-script"
                 title={selection.scriptId}
               >
-                {selection.questName ? `${selection.questName} · ` : ''}
+                {selection.questName
+                  ? `${stripQuestTitleMarkup(selection.questName)} · `
+                  : ''}
                 {selection.scriptId}
               </span>
             )}

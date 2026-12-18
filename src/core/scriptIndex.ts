@@ -9,6 +9,7 @@ export interface IndexedChoiceBlock {
 
 export type IndexedSeEvent =
   | { pc: number; line: number; kind: 'reset' }
+  | { pc: number; line: number; kind: 'startSe'; seId: string }
   | { pc: number; line: number; kind: 'waitSe'; seId: string | null }
   | { pc: number; line: number; kind: 'stopSe'; seId: string | null }
 
@@ -21,8 +22,8 @@ export interface ScriptIndex {
   readonly seEvents: readonly IndexedSeEvent[]
 }
 
-const INLINE_SE_STOP_RE =
-  /\[(seStop|cueSeStop|seContinueStop|cueSeContinueStop)(?:\s+([^\s\]]+))?(?:\s+[^\]]*)?\]/g
+const INLINE_SE_EVENT_RE =
+  /\[(cueSeContinueStop|seContinueStop|cueSeStop|seStop|cueSeContinue|seContinue|cueSe|se)(?=\s|\])(?:\s+([^\s\]]+))?(?:\s+([^\s\]]+))?[^\]]*\]/g
 
 function scanSelectionSkipTarget(
   nodes: readonly ScriptNode[],
@@ -168,20 +169,39 @@ export function buildScriptIndex(nodes: readonly ScriptNode[]): ScriptIndex {
 
     if (node.kind === 'text') {
       if (
-        node.raw.includes('[seStop') ||
-        node.raw.includes('[cueSeStop') ||
-        node.raw.includes('[seContinueStop') ||
-        node.raw.includes('[cueSeContinueStop')
+        node.raw.includes('[se') ||
+        node.raw.includes('[cueSe')
       ) {
-        INLINE_SE_STOP_RE.lastIndex = 0
+        INLINE_SE_EVENT_RE.lastIndex = 0
         let m: RegExpExecArray | null
-        while ((m = INLINE_SE_STOP_RE.exec(node.raw)) !== null) {
-          seEvents.push({
-            pc: i,
-            line: node.line,
-            kind: 'stopSe',
-            seId: m[2] ?? null,
-          })
+        while ((m = INLINE_SE_EVENT_RE.exec(node.raw)) !== null) {
+          const cmdName = m[1]
+          if (cmdName === 'se') {
+            if (m[2]) {
+              seEvents.push({
+                pc: i,
+                line: node.line,
+                kind: 'startSe',
+                seId: m[2],
+              })
+            }
+          } else if (cmdName === 'cueSe') {
+            if (m[3]) {
+              seEvents.push({
+                pc: i,
+                line: node.line,
+                kind: 'startSe',
+                seId: m[3],
+              })
+            }
+          } else if (cmdName !== 'seContinue' && cmdName !== 'cueSeContinue') {
+            seEvents.push({
+              pc: i,
+              line: node.line,
+              kind: 'stopSe',
+              seId: m[2] ?? null,
+            })
+          }
         }
       }
       continue
@@ -199,8 +219,17 @@ export function buildScriptIndex(nodes: readonly ScriptNode[]): ScriptIndex {
       if (target !== null) {
         selectionSkipByPc.set(i + 1, target)
       }
-    } else if (name === 'soundStopAll' || name === 'end') {
+    } else if (
+      name === 'soundStopAll' ||
+      name === 'soundStopAllEnd' ||
+      name === 'soundStopAllFade' ||
+      name === 'end'
+    ) {
       seEvents.push({ pc: i, line, kind: 'reset' })
+    } else if (name === 'se' && args[0]) {
+      seEvents.push({ pc: i, line, kind: 'startSe', seId: args[0] })
+    } else if (name === 'cueSe' && args[1]) {
+      seEvents.push({ pc: i, line, kind: 'startSe', seId: args[1] })
     } else if (name === 'wait' && args[0] === 'se') {
       seEvents.push({ pc: i, line, kind: 'waitSe', seId: args[1] ?? null })
     } else if (
@@ -260,6 +289,7 @@ export function hasLaterSeStopFromIndex(
   for (const ev of index.seEvents) {
     if (ev.pc < fromPc || ev.line < fromLine) continue
     if (ev.kind === 'reset') return false
+    if (ev.kind === 'startSe' && ev.seId === seId) return false
     if (ev.kind === 'waitSe' && (ev.seId === null || ev.seId === seId)) {
       return false
     }

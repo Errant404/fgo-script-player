@@ -1,30 +1,54 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react'
 import { getMessages, REGION_LABELS } from '../i18n/index.ts'
 import {
   buildWarPlaylist,
   extractWarQuestGroups,
   fetchWarDetail,
   fetchWarList,
+  getQuestSectionLabel,
+  stripQuestTitleMarkup,
   type PlaylistItem,
 } from '../services/atlasApi.ts'
 import type { SavedProgress } from '../services/storage.ts'
 import {
   REGIONS,
-  type QuestNice,
   type Region,
   type WarBasic,
   type WarNice,
 } from '../types/atlas.ts'
 
-function getQuestSectionLabel(quest: QuestNice, showSection: boolean): string {
-  if (!showSection) return ''
-  if (quest.chapterSubStr?.trim()) {
-    return quest.chapterSubStr.trim().replace(/:$/, '')
+const QUEST_STRIKETHROUGH_RE = /\[dl:[^\]]*\]([\s\S]*?)\[\/dl\]/g
+
+function renderQuestTitle(name: string): ReactNode {
+  if (!name.includes('[dl:')) {
+    return name
   }
-  if (quest.chapterSubId && quest.chapterSubId !== 0) {
-    return String(quest.chapterSubId)
+  const parts: ReactNode[] = []
+  let lastIndex = 0
+  let match: RegExpExecArray | null
+  QUEST_STRIKETHROUGH_RE.lastIndex = 0
+  while ((match = QUEST_STRIKETHROUGH_RE.exec(name)) !== null) {
+    if (match.index > lastIndex) {
+      parts.push(name.slice(lastIndex, match.index))
+    }
+    parts.push(<s key={`dl-${match.index}`}>{match[1]}</s>)
+    lastIndex = match.index + match[0].length
   }
-  return ''
+  if (lastIndex < name.length) {
+    parts.push(name.slice(lastIndex))
+  }
+  return parts.length > 0 ? parts : name
+}
+
+export function QuestTitleText({ name }: { name: string }) {
+  return <>{renderQuestTitle(name)}</>
 }
 
 export interface ScriptSelection {
@@ -305,7 +329,7 @@ export function ChapterSelector({
             <div className="resume-info">
               <strong>{t.resumeLast}:</strong> [{lastProgress.region}]{' '}
               {lastProgress.warName ? `${lastProgress.warName} / ` : ''}
-              {lastProgress.questName ? `${lastProgress.questName} ` : ''}
+              {lastProgress.questName ? `${stripQuestTitleMarkup(lastProgress.questName)} ` : ''}
               ({lastProgress.scriptId} · {t.step} {lastProgress.stepIndex})
             </div>
             <button
@@ -319,7 +343,9 @@ export function ChapterSelector({
                   warName: lastProgress.warName,
                   spotId: lastProgress.spotId,
                   questId: lastProgress.questId,
-                  questName: lastProgress.questName,
+                  questName: lastProgress.questName
+                    ? stripQuestTitleMarkup(lastProgress.questName)
+                    : undefined,
                   resumeStep: Math.max(1, lastProgress.stepIndex),
                 })
               }
@@ -501,7 +527,7 @@ export function ChapterSelector({
                           <div className="quest-header">
                             <span className="quest-title">
                               {section ? `[${section}] ` : ''}
-                              {quest.name}
+                              {renderQuestTitle(quest.name)}
                             </span>
                             <span className="war-meta">{spotName}</span>
                           </div>
@@ -529,7 +555,7 @@ export function ChapterSelector({
                                       warName: warDetail.name,
                                       spotId,
                                       questId: quest.id,
-                                      questName: quest.name,
+                                      questName: stripQuestTitleMarkup(quest.name),
                                       playlist:
                                         activeGroup.questType === 'friendship'
                                           ? buildWarPlaylist(
