@@ -131,6 +131,66 @@ describe('[pictureFrame] command', () => {
     audio.dispose()
   })
 
+  it('fetches cut063_cinema_fs on 1344px fullscreen stage and preserves symmetric bleed offset & scale', async () => {
+    const loader = new AssetLoader()
+    const loadSpy = vi.spyOn(loader, 'loadTexture').mockResolvedValue(Texture.WHITE)
+    const audio = new AudioEngine(loader, 'JP')
+    const effectLayer = new Container()
+    const fadeLayer = new Container()
+    const overlays = new OverlayLayer()
+    overlays.mount(effectLayer, fadeLayer, 1344, 576)
+
+    const stage: StageController = {
+      logicalWidth: 1344,
+      logicalHeight: 576,
+      setFullScreen: vi.fn(),
+      setBackground: vi.fn(() => ({ promise: Promise.resolve(), settleNow: () => {} })),
+      getBackgroundState: () => ({
+        bgId: null,
+        fullWidth: false,
+        transitioning: false,
+        progress: 1,
+      }),
+      startFade: (opts) => overlays.startFade(opts),
+      waitFade: () => overlays.waitFade(),
+      getFadeState: () => overlays.getFadeState(),
+      setPictureFrame: (opts) => overlays.setPictureFrame(opts),
+      getPictureFrameState: () => overlays.getPictureFrameState(),
+      clearSceneAndOverlays: () => overlays.clear(),
+    }
+    const runtime = new ScriptRuntime(audio, loader, stage)
+
+    runtime.loadParsedScript(
+      parseScript(
+        '[pictureFrame cut063_cinema]\n＠テペウ\nシネマ。\n[k]\n[pictureFrame cut297_frame17 forceFullScreenSize]\n＠マシュ\n全画面。\n[k]\n',
+        'JP',
+        '0300130270',
+      ),
+    )
+
+    await runtime.nextStep()
+    expect(loadSpy).toHaveBeenCalledWith(
+      'https://static.atlasacademy.io/JP/Image/cut063_cinema_fs/cut063_cinema_fs.png',
+      expect.any(AbortSignal),
+    )
+    const sprite = effectLayer.children.find((c) => c.label === 'pictureFrameOverlay')
+    expect(sprite?.position.y).toBe(-25)
+    expect(sprite?.scale.x).toBe(1344 / Texture.WHITE.width)
+    expect(sprite?.scale.y).toBe(1344 / Texture.WHITE.width)
+
+    await runtime.nextStep()
+    expect(loadSpy).toHaveBeenCalledWith(
+      'https://static.atlasacademy.io/JP/Image/cut297_frame17/cut297_frame17.png',
+      expect.any(AbortSignal),
+    )
+    expect(sprite?.position.y).toBe(-25)
+    expect(sprite?.scale.x).toBe(1344 / Texture.WHITE.width)
+    expect(sprite?.scale.y).toBe(1344 / Texture.WHITE.width)
+
+    runtime.dispose()
+    audio.dispose()
+  })
+
   it('records a non-fatal gap when texture loading fails', async () => {
     const loader = new AssetLoader()
     vi.spyOn(loader, 'loadTexture').mockRejectedValue(new Error('HTTP 404'))

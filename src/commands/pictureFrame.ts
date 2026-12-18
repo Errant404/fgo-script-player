@@ -1,3 +1,4 @@
+import { STAGE_WIDTH_STANDARD } from '../core/constants.ts'
 import { getImageUrl } from '../core/loader.ts'
 import { registerCommand } from '../core/registry.ts'
 import type { CommandContext } from '../core/types.ts'
@@ -24,9 +25,16 @@ export async function executePictureFrame(
     return
   }
 
+  const isFullScreen =
+    (ctx.stage?.logicalWidth ?? STAGE_WIDTH_STANDARD) > STAGE_WIDTH_STANDARD
+  const fetchImageName =
+    parsed.imageName === 'cut063_cinema' && isFullScreen
+      ? 'cut063_cinema_fs'
+      : parsed.imageName
+
   const url = ctx.loader.getImageUrl
-    ? ctx.loader.getImageUrl(ctx.region, parsed.imageName)
-    : getImageUrl(ctx.region, parsed.imageName)
+    ? ctx.loader.getImageUrl(ctx.region, fetchImageName)
+    : getImageUrl(ctx.region, fetchImageName)
 
   try {
     const texture = await ctx.loader.loadTexture(url, ctx.signal)

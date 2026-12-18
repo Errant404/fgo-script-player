@@ -5,6 +5,8 @@ export const STAGE_HEIGHT = 576
 
 // Standard FGO `Back/` texture height (25px vertical bleed over STAGE_HEIGHT = 576).
 export const SCENE_TEXTURE_HEIGHT = 626
+export const SCENE_VERTICAL_BLEED_OFFSET =
+  (STAGE_HEIGHT - SCENE_TEXTURE_HEIGHT) / 2 // -25px
 // FGO `[sceneSet]` sprite local Y offset inside its slot container (scaled by slot.scale).
 export const SCENE_SET_CENTER_Y = -200
 

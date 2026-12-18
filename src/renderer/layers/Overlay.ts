@@ -1,5 +1,9 @@
 import { Sprite, Texture, type Container } from 'pixi.js'
-import { STAGE_HEIGHT, STAGE_WIDTH_STANDARD } from '../../core/constants.ts'
+import {
+  SCENE_VERTICAL_BLEED_OFFSET,
+  STAGE_HEIGHT,
+  STAGE_WIDTH_STANDARD,
+} from '../../core/constants.ts'
 import type {
   FadeState,
   FlashState,
@@ -646,7 +650,9 @@ export class OverlayLayer implements StageLayer {
   private layoutPictureFrame(): void {
     const sprite = this.pictureFrameSprite
     if (!sprite || !this.pictureFrameState.active) return
-    sprite.position.set(this.stageWidth / 2, 0)
+    // Picture-frame atlases share the 626px (`STAGE_HEIGHT + 50px` vertical bleed) framing,
+    // so mounting at `SCENE_VERTICAL_BLEED_OFFSET` (-25px) aligns top/bottom bars symmetrically.
+    sprite.position.set(this.stageWidth / 2, SCENE_VERTICAL_BLEED_OFFSET)
     const texW = sprite.texture.width
     const texH = sprite.texture.height
     if (texW <= 0 || texH <= 0) {
@@ -654,8 +660,6 @@ export class OverlayLayer implements StageLayer {
       sprite.height = this.stageHeight
       return
     }
-    // Scale uniformly by width so top-packed 1024x1024 (or 2048x2048) frame atlases
-    // align their top 16:9 artwork cleanly onto the logical 1024x576 stage.
     const scale = this.stageWidth / texW
     sprite.scale.set(scale, scale)
   }
