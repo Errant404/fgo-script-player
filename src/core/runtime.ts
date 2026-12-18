@@ -132,6 +132,7 @@ export class ScriptRuntime {
   private pendingStartLine: number | null = null
   private pendingEndLine: number | null = null
   private stepPauseRequested: string | null = null
+  private stepExplicitCharaTalk = false
   private ended = false
   private inFlightStep: Promise<RuntimeState> | null = null
   private executionToken = 0
@@ -531,6 +532,7 @@ export class ScriptRuntime {
     this.pendingStartLine = null
     this.pendingEndLine = null
     this.stepPauseRequested = null
+    this.stepExplicitCharaTalk = false
     this.stepJumpCount = 0
     this.ended = false
   }
@@ -784,6 +786,7 @@ export class ScriptRuntime {
     this.paused = false
     this.pauseReason = null
     this.stepPauseRequested = null
+    this.stepExplicitCharaTalk = false
     this.stepJumpCount = 0
     if (this.dialogue.shake) {
       this.dialogue = { ...this.dialogue, shake: null }
@@ -843,9 +846,11 @@ export class ScriptRuntime {
       this.sourceRange = [stepStartLine, stepEndLine]
 
       if (node.kind === 'speaker') {
-        this.pendingSpeaker = node.raw.replace(/^＠/, '')
+        const speakerRaw = node.raw.replace(/^＠/, '')
+        this.pendingSpeaker = speakerRaw
         if (this.pendingStartLine === null) this.pendingStartLine = node.line
         this.pendingEndLine = node.line
+        this.syncCharaTalkFromSpeaker(speakerRaw)
         continue
       }
 
@@ -1169,6 +1174,7 @@ export class ScriptRuntime {
       },
       setCharaTalk: (state) => {
         if (isStale()) return
+        this.stepExplicitCharaTalk = true
         this.charaTalk = {
           enabled: state.enabled,
           depthEnabled: state.depthEnabled,
@@ -1699,6 +1705,56 @@ export class ScriptRuntime {
       }
     }
     return false
+  }
+
+  /**
+   * Synchronizes active speaker highlighting from `＠<speaker>` when `[charaTalk]`
+   * dimming is enabled, resolving explicit `<slot>：` prefixes (`＠A：？？？`) or
+   * unique visible slot `baseName` matches so speakers highlight even when scripts
+   * omit redundant `[charaTalk <slot>]` commands between turns.
+   */
+  private syncCharaTalkFromSpeaker(speakerRaw: string): void {
+    if (!this.charaTalk.enabled) return
+    const cleaned = speakerRaw.replace(/=spot\[[^[\]]+\]$/i, '').trim()
+    if (!cleaned) return
+
+    let targetSlot: string | null = null
+    const prefixMatch = /^([A-Za-z0-9?Ā]+)：(.*)$/.exec(cleaned)
+    if (prefixMatch) {
+      const candidate = prefixMatch[1]
+      if (this.characters[candidate]?.visible) {
+        targetSlot = candidate
+      }
+    } else {
+      const visibleMatches = Object.values(this.characters).filter(
+        (c) => c.visible && c.baseName === cleaned,
+      )
+      if (visibleMatches.length === 1) {
+        targetSlot = visibleMatches[0].slot
+      }
+    }
+
+    if (!targetSlot) return
+    if (
+      this.stepExplicitCharaTalk &&
+      this.charaTalk.activeSlots.length > 1 &&
+      this.charaTalk.activeSlots.includes(targetSlot)
+    ) {
+      return
+    }
+    if (
+      this.charaTalk.activeSlots.length === 1 &&
+      this.charaTalk.activeSlots[0] === targetSlot
+    ) {
+      return
+    }
+
+    this.charaTalk = {
+      enabled: true,
+      depthEnabled: this.charaTalk.depthEnabled,
+      activeSlots: [targetSlot],
+    }
+    this.stage?.setCharaTalk?.(this.charaTalk)
   }
 
   dispose(): void {

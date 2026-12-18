@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { Texture } from 'pixi.js'
+import { describe, expect, it, vi } from 'vitest'
 import './index.ts'
 import { AudioEngine } from '../core/audio.ts'
 import { AssetLoader } from '../core/loader.ts'
@@ -195,6 +196,81 @@ describe('[charaTalk] command', () => {
     expect(s1.gaps.some((g) => g.command === 'charaTalk')).toBe(true)
 
     runtime.dispose()
+    audio.dispose()
+  })
+
+  it('auto-highlights the speaking visible slot from ＠speaker name or slot prefix while preserving [charaTalk off] and multi-slot [charaTalk]', async () => {
+    const loader = new AssetLoader()
+    vi.spyOn(loader, 'loadTexture').mockResolvedValue(Texture.WHITE)
+    vi.spyOn(loader, 'loadSvtScript').mockResolvedValue(null)
+    const audio = new AudioEngine(loader, 'JP')
+    const stage = new PixiStage()
+    const runtime = new ScriptRuntime(audio, loader, stage)
+
+    const sample = [
+      '[charaSet A 8001000 2 マシュ]',
+      '[charaSet E 98005000 0 オルガマリー]',
+      '[charaTalk A]',
+      '[charaFadein A 0 2]',
+      '＠マシュ',
+      'ステップ1',
+      '[k]',
+      '[charaFadein E 0 0]',
+      '＠オルガマリー',
+      'ステップ2',
+      '[k]',
+      '＠マシュ',
+      'ステップ3',
+      '[k]',
+      '[charaSet F 98002000 0 ？？？]',
+      '[charaSet G 98003000 2 ？？？]',
+      '[charaFadeout A 0]',
+      '[charaFadeout E 0]',
+      '[charaFadein F 0 0]',
+      '[charaFadein G 0 2]',
+      '＠F：？？？',
+      'ステップ4',
+      '[k]',
+      '[charaTalk F,G]',
+      '＠G：？？？=spot[F,G]',
+      'ステップ5',
+      '[k]',
+      '[charaTalk off]',
+      '＠F：？？？',
+      'ステップ6',
+      '[k]',
+    ].join('\n')
+
+    runtime.loadParsedScript(parseScript(sample, 'JP', '0100000850'))
+
+    const s1 = await runtime.nextStep()
+    expect(s1.charaTalk.activeSlots).toEqual(['A'])
+
+    // Step 2: E fades in and speaks without [charaTalk E] -> E highlights & A dims
+    const s2 = await runtime.nextStep()
+    expect(s2.charaTalk.activeSlots).toEqual(['E'])
+    expect(stage.computeCharaTalkVisual('E', 0).highlighted).toBe(true)
+    expect(stage.computeCharaTalkVisual('A', 0).highlighted).toBe(false)
+
+    // Step 3: A speaks without [charaTalk A] -> A highlights back & E dims
+    const s3 = await runtime.nextStep()
+    expect(s3.charaTalk.activeSlots).toEqual(['A'])
+
+    // Step 4: explicit slot prefix ＠F：？？？ highlights F
+    const s4 = await runtime.nextStep()
+    expect(s4.charaTalk.activeSlots).toEqual(['F'])
+
+    // Step 5: multi-slot [charaTalk F,G] + ＠G：？？？=spot[F,G] keeps both F & G highlighted
+    const s5 = await runtime.nextStep()
+    expect(s5.charaTalk.activeSlots).toEqual(['F', 'G'])
+
+    // Step 6: [charaTalk off] keeps dimming disabled despite ＠F：？？？
+    const s6 = await runtime.nextStep()
+    expect(s6.charaTalk.enabled).toBe(false)
+    expect(s6.charaTalk.activeSlots).toEqual([])
+
+    runtime.dispose()
+    stage.destroy()
     audio.dispose()
   })
 })
