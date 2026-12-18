@@ -28,10 +28,10 @@ export function parseCharaTalkArgs(args: string[]): ParsedCharaTalkArgs | null {
   if (lower === 'off') {
     return { kind: 'mode', enabled: false }
   }
-  if (lower === 'depthon') {
+  if (lower === 'depthon' || lower === 'dpthon' || lower === 'deothon' || lower === 'depthn') {
     return { kind: 'depth', depthEnabled: true }
   }
-  if (lower === 'depthoff') {
+  if (lower === 'depthoff' || lower === 'deothoff' || lower === 'dephtoff') {
     return { kind: 'depth', depthEnabled: false }
   }
 

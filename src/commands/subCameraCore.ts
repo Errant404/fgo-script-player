@@ -138,8 +138,17 @@ export function parseSubRenderFadeInArgs(
     channel = args[0].toUpperCase()
     idx = 1
   }
-  const durationSec = parseNonNegativeFloat(args[idx])
-  const coords = parseCoordPair(args[idx + 1])
+  let durationSec = parseNonNegativeFloat(args[idx])
+  let coords = parseCoordPair(args[idx + 1])
+  if (durationSec === null || !coords) {
+    // Swapped `<x,y> <durationSec>` order observed in JP/9408690310:L588 (`[subRenderFadein #C 0,0 0]`).
+    const swappedCoords = parseCoordPair(args[idx])
+    const swappedDur = parseNonNegativeFloat(args[idx + 1])
+    if (swappedCoords && swappedDur !== null) {
+      coords = swappedCoords
+      durationSec = swappedDur
+    }
+  }
   if (durationSec === null || !coords) return null
   return {
     channel,

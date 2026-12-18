@@ -37,12 +37,22 @@ export function parseSubRenderMoveArgs(
     channel = args[0].toUpperCase()
     idx = 1
   }
-  const coords = parseCoordPair(args[idx])
-  const durationSec = parseNonNegativeFloat(args[idx + 1])
+  let coords = parseCoordPair(args[idx])
+  let durIdx = idx + 1
+  if (!coords && args.length >= idx + 3) {
+    // Space-separated `<x> <y> <durationSec>` observed in JP/9415920210:L759,L778.
+    const x = Number.parseFloat(args[idx] ?? '')
+    const y = Number.parseFloat(args[idx + 1] ?? '')
+    if (Number.isFinite(x) && Number.isFinite(y)) {
+      coords = { x, y }
+      durIdx = idx + 2
+    }
+  }
+  const durationSec = parseNonNegativeFloat(args[durIdx])
   if (!coords || durationSec === null) return null
   const easing = hasEasing
-    ? normalizeSubRenderEasing(args[idx + 2])
-    : normalizeSubRenderEasing(args[idx + 2])
+    ? normalizeSubRenderEasing(args[durIdx + 1])
+    : normalizeSubRenderEasing(args[durIdx + 1])
   return {
     channel,
     x: coords.x,

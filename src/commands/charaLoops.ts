@@ -70,28 +70,56 @@ export function parseCharaRelativeLoopMoveArgs(
   const count = parseNonNegativeInt(args[1])
   if (!slot || count === null || count < 1) return null
 
-  const minArgs = 2 + count * 2 + 1 + (requireEasing ? 1 : 0)
-  if (args.length < minArgs) return null
+  const minKeyframesEnd = 2 + count
+  if (args.length < minKeyframesEnd + 1 + (requireEasing ? 1 : 0)) return null
 
-  const keyframes: CharacterRelativeLoopKeyframe[] = []
+  const offsets: Array<{ dx: number; dy: number }> = []
   for (let i = 0; i < count; i++) {
     const offset = parseOffsetPair(args[2 + i])
-    const durationSec = parseNonNegativeFloat(args[2 + count + i])
-    if (!offset || durationSec === null) return null
-    keyframes.push({ dx: offset.dx, dy: offset.dy, durationSec })
+    if (!offset) return null
+    offsets.push(offset)
   }
 
-  const loopCount = parseNonNegativeInt(args[2 + count * 2])
-  if (loopCount === null) return null
+  const fullMinArgs = 2 + count * 2 + 1 + (requireEasing ? 1 : 0)
+  if (args.length >= fullMinArgs) {
+    const keyframes: CharacterRelativeLoopKeyframe[] = []
+    for (let i = 0; i < count; i++) {
+      const durationSec = parseNonNegativeFloat(args[2 + count + i])
+      if (durationSec === null) return null
+      keyframes.push({ dx: offsets[i].dx, dy: offsets[i].dy, durationSec })
+    }
 
-  const easing = requireEasing
-    ? args[2 + count * 2 + 1]?.trim() || undefined
-    : undefined
-  if (requireEasing && !easing) return null
+    const loopCount = parseNonNegativeInt(args[2 + count * 2])
+    if (loopCount === null) return null
 
-  return easing
-    ? { slot, keyframes, loopCount, easing }
-    : { slot, keyframes, loopCount }
+    const easing = requireEasing
+      ? args[2 + count * 2 + 1]?.trim() || undefined
+      : undefined
+    if (requireEasing && !easing) return null
+
+    return easing
+      ? { slot, keyframes, loopCount, easing }
+      : { slot, keyframes, loopCount }
+  }
+
+  // Fallback for truncated trailing durations/loopCount in JP/9415910111:L468,L471
+  // (e.g. `[charaRelativeLoopMove A 3 0,-2 0,2 0,0 0.2 0.8]`): repeat last duration
+  // for remaining keyframes and default loopCount to 0 (continuous loop).
+  if (requireEasing) return null
+  const durations: number[] = []
+  for (let i = minKeyframesEnd; i < args.length; i++) {
+    const d = parseNonNegativeFloat(args[i])
+    if (d === null) return null
+    durations.push(d)
+  }
+  if (durations.length === 0) return null
+  const lastDuration = durations[durations.length - 1]
+  const keyframes = offsets.map((offset, i) => ({
+    dx: offset.dx,
+    dy: offset.dy,
+    durationSec: durations[i] ?? lastDuration,
+  }))
+  return { slot, keyframes, loopCount: 0 }
 }
 
 /**

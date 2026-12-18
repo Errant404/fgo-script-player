@@ -652,6 +652,12 @@ export function parseDialogueTokens(
       continue
     }
 
+    // Dynamic count placeholder observed in JP/0300132330:L964 (`[%5]騎による総力戦。`).
+    if (inner === '%5') {
+      pushText('？')
+      continue
+    }
+
     const parts = inner.trim().split(/\s+/)
     const cmd = parts[0]
 

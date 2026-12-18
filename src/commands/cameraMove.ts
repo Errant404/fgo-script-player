@@ -25,11 +25,19 @@ export function parseCameraMoveArgs(args: string[]): ParsedCameraMoveArgs | null
   const durationSec = Math.max(0, parsedDur)
 
   const coordParts = (args[1] ?? '').split(',')
-  if (coordParts.length < 2) {
+  let x: number
+  let y: number
+  if (coordParts.length >= 2) {
+    x = Number.parseFloat(coordParts[0])
+    y = Number.parseFloat(coordParts[1])
+  } else if (args.length >= 3) {
+    // 16 JP corpus hits omit `,0` in arg1 (e.g. `JP/9110530110:L53` `[cameraMove 0 0 1.01]`,
+    // `JP/9403660520:L408` `[cameraMove 0.5 1 1.2]`).
+    x = Number.parseFloat(coordParts[0])
+    y = 0
+  } else {
     return null
   }
-  const x = Number.parseFloat(coordParts[0])
-  const y = Number.parseFloat(coordParts[1])
   if (!Number.isFinite(x) || !Number.isFinite(y)) {
     return null
   }

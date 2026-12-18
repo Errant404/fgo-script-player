@@ -1,4 +1,4 @@
-import { parseFadeColor } from '../core/color.ts'
+import { parseFadeColor, parseHexRgba } from '../core/color.ts'
 import { registerCommand } from '../core/registry.ts'
 import type { CharacterFilterSpec } from '../core/types.ts'
 
@@ -37,13 +37,15 @@ export function parseCharaFilterArgs(
     let color = 0x000000
     if (args[2] !== undefined) {
       const parsedColor = parseFadeColor(args[2])
-      if (!parsedColor.valid) {
+      // Also accept 7-digit hex typos observed in 5 JP scripts (e.g. `0000080`, `00000FF`).
+      const hexFallback = parsedColor.valid ? null : parseHexRgba(args[2], true)
+      if (!parsedColor.valid && !hexFallback) {
         return {
           ok: false,
           reason: `Invalid charaFilter silhouette color: ${args[2]}`,
         }
       }
-      color = parsedColor.rgb
+      color = parsedColor.valid ? parsedColor.rgb : hexFallback!.rgb
     }
     return {
       ok: true,

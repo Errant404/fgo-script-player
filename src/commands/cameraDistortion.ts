@@ -28,14 +28,15 @@ export function parseDistortionStartArgs(
   const durationSec = parseNonNegativeFloat(args[0])
   const centerX = Number.parseFloat((args[1] ?? '').replace(',', '.'))
   const centerY = Number.parseFloat((args[2] ?? '').replace(',', '.'))
-  const strength = parseNonNegativeFloat(args[3])
+  // Signed float strength supports negative/concave swirl (e.g. JP/9408691110:L816 `-3.0`).
+  const strength = Number.parseFloat((args[3] ?? '').replace(',', '.'))
   const scale = parseNonNegativeFloat(args[4])
   const angleDeg = Number.parseFloat((args[5] ?? '').replace(',', '.'))
   if (
     durationSec === null ||
     !Number.isFinite(centerX) ||
     !Number.isFinite(centerY) ||
-    strength === null ||
+    !Number.isFinite(strength) ||
     scale === null ||
     !Number.isFinite(angleDeg)
   ) {

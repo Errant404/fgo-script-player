@@ -64,38 +64,67 @@ export function parseWtDuration(args: string[]): ParsedWtResult {
  * - `JP/9400040110:L116` & `JP/9400040111:L21` (Event — `[wt 1]`, `[wt 0.6]`)
  * - `JP/0100070620:L246` (Part 1 Babylonia — multiple inline `[wt 0.4]` in one dialogue line)
  */
+async function executeTimedWait(
+  commandName: 'wt' | 'twt',
+  ctx: Parameters<Parameters<typeof registerCommand>[0]['execute']>[0],
+  args: string[],
+  raw: string,
+  line: number,
+): Promise<void> {
+  const parsed = parseWtDuration(args)
+  if (!parsed.ok) {
+    ctx.recordGap(line, commandName, raw, parsed.reason)
+    return
+  }
+
+  if (ctx.instant || parsed.durationSec <= 0 || ctx.signal.aborted) {
+    return
+  }
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let settled = false
+  let resolveWait!: () => void
+
+  const promise = new Promise<void>((resolve) => {
+    resolveWait = () => {
+      if (settled) return
+      settled = true
+      if (timer !== undefined) {
+        clearTimeout(timer)
+        timer = undefined
+      }
+      resolve()
+    }
+    timer = setTimeout(resolveWait, parsed.durationSec * 1000)
+  })
+
+  ctx.registerWait(commandName, { promise, settleNow: resolveWait })
+  await ctx.awaitWait(commandName, undefined, undefined, ctx.signal)
+}
+
 export const wtCommand = registerCommand({
   name: 'wt',
   description: 'Pauses script execution for the specified wall-clock duration in seconds.',
-  async execute(ctx, args, raw, line) {
-    const parsed = parseWtDuration(args)
-    if (!parsed.ok) {
-      ctx.recordGap(line, 'wt', raw, parsed.reason)
-      return
-    }
+  execute(ctx, args, raw, line) {
+    return executeTimedWait('wt', ctx, args, raw, line)
+  },
+})
 
-    if (ctx.instant || parsed.durationSec <= 0 || ctx.signal.aborted) {
-      return
-    }
-
-    let timer: ReturnType<typeof setTimeout> | undefined
-    let settled = false
-    let resolveWait!: () => void
-
-    const promise = new Promise<void>((resolve) => {
-      resolveWait = () => {
-        if (settled) return
-        settled = true
-        if (timer !== undefined) {
-          clearTimeout(timer)
-          timer = undefined
-        }
-        resolve()
-      }
-      timer = setTimeout(resolveWait, parsed.durationSec * 1000)
-    })
-
-    ctx.registerWait('wt', { promise, settleNow: resolveWait })
-    await ctx.awaitWait('wt', undefined, undefined, ctx.signal)
+/**
+ * Command: `[twt <seconds>]` (Text Wait)
+ *
+ * ## JP Corpus Specification (8,897 JP scripts scanned)
+ * - **Coverage**: 198 inline occurrences across `03*`, `04*`, `05*`, `94*`
+ *   (e.g. `JP/0300040341:L374` `……[twt 0.5]……[twt 0.5]……[twt 0.5]……[twt 0.5][charaFace A 3]は？`,
+ *   `JP/9415450410:L56` `[twt 4.0]` / `[twt 4.5]`).
+ * - **Arity**: 100% 1-argument float (`0.1` to `7.2`).
+ * - **Semantics**: Timed pause before continuing inline dialogue/commands;
+ *   resolved synchronously in `0ms` during seek/instant mode.
+ */
+export const twtCommand = registerCommand({
+  name: 'twt',
+  description: 'Pauses inline text/script execution for the specified duration in seconds.',
+  execute(ctx, args, raw, line) {
+    return executeTimedWait('twt', ctx, args, raw, line)
   },
 })
