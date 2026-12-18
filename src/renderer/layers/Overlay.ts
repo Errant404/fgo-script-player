@@ -76,6 +76,7 @@ export class OverlayLayer implements StageLayer {
     imageName: null,
     forceFullScreenSize: false,
   }
+  private pictureFrameFullScreenAsset = false
 
   private fadeState: FadeState = {
     color: 0x000000,
@@ -588,6 +589,7 @@ export class OverlayLayer implements StageLayer {
         imageName: null,
         forceFullScreenSize: false,
       }
+      this.pictureFrameFullScreenAsset = false
       if (this.pictureFrameSprite) {
         this.pictureFrameSprite.texture = Texture.EMPTY
         this.pictureFrameSprite.visible = false
@@ -596,6 +598,7 @@ export class OverlayLayer implements StageLayer {
     }
 
     const top = Boolean(options.top)
+    this.pictureFrameFullScreenAsset = Boolean(options.isFullScreenAsset)
     this.pictureFrameState = {
       active: true,
       imageName: options.imageName,
@@ -660,8 +663,14 @@ export class OverlayLayer implements StageLayer {
       sprite.height = this.stageHeight
       return
     }
-    const scale = this.stageWidth / texW
-    sprite.scale.set(scale, scale)
+    const scaleX = this.stageWidth / texW
+    // Pre-compressed `_fs` textures (`cut063_cinema_fs`) match 21:9 at uniform scale;
+    // standard 626px-tall frame atlases shown on a 21:9 stage retain `STAGE_WIDTH_STANDARD / texW`
+    // vertical scale so top and bottom bars/borders remain symmetric inside [-25..601].
+    const scaleY = this.pictureFrameFullScreenAsset
+      ? scaleX
+      : Math.min(scaleX, STAGE_WIDTH_STANDARD / texW)
+    sprite.scale.set(scaleX, scaleY)
   }
 
   clear(): void {

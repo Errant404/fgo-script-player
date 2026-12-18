@@ -185,7 +185,7 @@ describe('[pictureFrame] command', () => {
     )
     expect(sprite?.position.y).toBe(-25)
     expect(sprite?.scale.x).toBe(1344 / Texture.WHITE.width)
-    expect(sprite?.scale.y).toBe(1344 / Texture.WHITE.width)
+    expect(sprite?.scale.y).toBe(1024 / Texture.WHITE.width)
 
     runtime.dispose()
     audio.dispose()

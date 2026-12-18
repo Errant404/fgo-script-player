@@ -127,6 +127,8 @@ export class ScriptRuntime {
   private stepPauseRequested: string | null = null
   private ended = false
   private inFlightStep: Promise<RuntimeState> | null = null
+  private executionToken = 0
+  private suppressEmit = false
 
   constructor(
     audio: AudioController,
@@ -441,6 +443,7 @@ export class ScriptRuntime {
   }
 
   private emit(): void {
+    if (this.suppressEmit) return
     const snapshot = this.getState()
     for (const listener of this.listeners) {
       listener(snapshot)
@@ -450,20 +453,29 @@ export class ScriptRuntime {
   setLoading(loading: boolean, error: string | null = null): void {
     this.loading = loading
     this.error = error
-    this.emit()
+    const prevSuppress = this.suppressEmit
+    this.suppressEmit = false
+    try {
+      this.emit()
+    } finally {
+      this.suppressEmit = prevSuppress
+    }
   }
 
   loadParsedScript(script: ParsedScript): void {
     this.abortExecution()
     this.script = script
     this.resetInternalState()
+    this.suppressEmit = false
     this.emit()
   }
 
   private abortExecution(): void {
+    this.executionToken += 1
     this.abortController.abort()
     this.waits.settleAll()
     this.abortController = new AbortController()
+    this.inFlightStep = null
   }
 
   private resetInternalState(): void {
@@ -564,7 +576,9 @@ export class ScriptRuntime {
       return this.getState()
     }
 
+    const runToken = this.executionToken
     const signal = this.abortController.signal
+    const isStale = () => signal.aborted || runToken !== this.executionToken
     this.paused = false
     this.pauseReason = null
     this.stepPauseRequested = null
@@ -578,7 +592,7 @@ export class ScriptRuntime {
     const hasKCommand = commandRegistry.has('k')
 
     while (!this.ended && this.pc < this.script.nodes.length) {
-      if (signal.aborted) break
+      if (isStale()) return this.getState()
 
       const node = this.script.nodes[this.pc]
       this.pc += 1
@@ -590,6 +604,7 @@ export class ScriptRuntime {
       const nodeLine = node.kind === 'command' ? node.command.line : node.line
       if (stepStartLine === null) stepStartLine = nodeLine
       stepEndLine = nodeLine
+      this.sourceRange = [stepStartLine, stepEndLine]
 
       if (node.kind === 'speaker') {
         this.pendingSpeaker = node.raw.replace(/^＠/, '')
@@ -605,8 +620,14 @@ export class ScriptRuntime {
           (name) => commandRegistry.has(name),
         )
         for (const inlineCmd of commands) {
-          await this.executeCommand(inlineCmd, instant, signal)
-          if (signal.aborted) break
+          await this.runCommandWithLiveEmit(
+            inlineCmd,
+            instant,
+            signal,
+            runToken,
+            true,
+          )
+          if (isStale()) return this.getState()
         }
         if (cleanedText.length > 0 || commands.length === 0) {
           this.pendingTextLines.push(cleanedText)
@@ -618,8 +639,14 @@ export class ScriptRuntime {
 
       if (node.kind === 'command') {
         const cmd = node.command
-        const executed = await this.executeCommand(cmd, instant, signal)
-        if (signal.aborted) break
+        const executed = await this.runCommandWithLiveEmit(
+          cmd,
+          instant,
+          signal,
+          runToken,
+          cmd.inline ?? false,
+        )
+        if (isStale()) return this.getState()
 
         if (this.stepPauseRequested !== null) {
           this.paused = true
@@ -640,6 +667,8 @@ export class ScriptRuntime {
       }
     }
 
+    if (isStale()) return this.getState()
+
     if (this.pc > stepStartPc) {
       this.step += 1
       if (stepStartLine !== null && stepEndLine !== null) {
@@ -657,38 +686,65 @@ export class ScriptRuntime {
     return this.getState()
   }
 
-  async prevStep(): Promise<RuntimeState> {
+  async prevStep(opts?: {
+    instantTarget?: boolean
+    silent?: boolean
+  }): Promise<RuntimeState> {
     if (!this.script) return this.getState()
     const target = Math.max(1, this.step - 1)
-    return this.seekToStep(target)
+    return this.seekToStep(target, opts)
   }
 
-  async seekToStep(targetStep: number): Promise<RuntimeState> {
+  async seekToStep(
+    targetStep: number,
+    opts?: { instantTarget?: boolean; silent?: boolean },
+  ): Promise<RuntimeState> {
     if (!this.script) return this.getState()
     const clampedTarget = Math.max(1, Math.floor(targetStep))
+    const instantTarget = opts?.instantTarget ?? false
+    const silent = opts?.silent ?? false
     this.abortExecution()
     this.resetInternalState()
 
-    while (
-      this.step < clampedTarget &&
-      !this.ended &&
-      this.pc < this.script.nodes.length
-    ) {
-      const isFinalTargetStep = this.step + 1 === clampedTarget
-      await this.nextStep({ instant: !isFinalTargetStep })
-      if (this.abortController.signal.aborted) break
-    }
+    const runToken = this.executionToken
+    const signal = this.abortController.signal
+    const isAborted = () => signal.aborted || runToken !== this.executionToken
+    const prevSuppress = this.suppressEmit
 
-    // Ensure seek/rollback snaps typewriter reveal cleanly without re-typing.
-    if (this.dialogue.visible) {
-      this.dialogue = {
-        ...this.dialogue,
-        instantReveal: true,
+    try {
+      while (
+        this.step < clampedTarget &&
+        !this.ended &&
+        this.pc < this.script.nodes.length
+      ) {
+        if (isAborted()) return this.getState()
+        const isFinalTargetStep = this.step + 1 === clampedTarget
+        const useInstant = !isFinalTargetStep || instantTarget
+        this.suppressEmit = silent || !isFinalTargetStep
+        if (isFinalTargetStep && !silent && !instantTarget) {
+          this.suppressEmit = false
+          this.emit()
+        }
+        await this.nextStep({ instant: useInstant })
+        if (isAborted()) return this.getState()
       }
-    }
 
-    this.emit()
-    return this.getState()
+      if (isAborted()) return this.getState()
+
+      // Ensure seek/rollback snaps typewriter reveal cleanly without re-typing.
+      if (this.dialogue.visible) {
+        this.dialogue = {
+          ...this.dialogue,
+          instantReveal: true,
+        }
+      }
+
+      this.suppressEmit = false
+      this.emit()
+      return this.getState()
+    } finally {
+      this.suppressEmit = prevSuppress
+    }
   }
 
   /**
@@ -699,27 +755,82 @@ export class ScriptRuntime {
     if (!this.script) return this.getState()
     this.abortExecution()
     this.resetInternalState()
+    this.loading = false
 
-    while (!this.ended && this.pc < this.script.nodes.length) {
-      await this.nextStep({ instant: true })
-      if (this.abortController.signal.aborted) break
-      if (this.sourceRange && this.sourceRange[1] >= targetLine) {
-        break
+    const runToken = this.executionToken
+    const signal = this.abortController.signal
+    const isAborted = () => signal.aborted || runToken !== this.executionToken
+    const prevSuppress = this.suppressEmit
+
+    try {
+      this.suppressEmit = true
+      while (!this.ended && this.pc < this.script.nodes.length) {
+        if (isAborted()) return this.getState()
+        await this.nextStep({ instant: true })
+        if (isAborted()) return this.getState()
+        if (this.sourceRange && this.sourceRange[1] >= targetLine) {
+          break
+        }
       }
-    }
 
-    if (this.dialogue.visible) {
-      this.dialogue = { ...this.dialogue, instantReveal: true }
+      if (isAborted()) return this.getState()
+
+      if (this.dialogue.visible) {
+        this.dialogue = { ...this.dialogue, instantReveal: true }
+      }
+      this.suppressEmit = false
+      this.emit()
+      return this.getState()
+    } finally {
+      this.suppressEmit = prevSuppress
     }
-    this.emit()
-    return this.getState()
+  }
+
+  private runCommandWithLiveEmit(
+    cmd: ParsedCommand,
+    instant: boolean,
+    signal: AbortSignal,
+    runToken: number,
+    inline = false,
+  ): Promise<boolean> {
+    const isStale = () => signal.aborted || runToken !== this.executionToken
+    if (isStale()) return Promise.resolve(false)
+    const execPromise = this.executeCommand(
+      cmd,
+      instant,
+      signal,
+      runToken,
+      inline,
+    )
+    if (instant || this.suppressEmit) {
+      return execPromise
+    }
+    let done = false
+    void execPromise.then(
+      () => {
+        done = true
+      },
+      () => {
+        done = true
+      },
+    )
+    // Emit only if this command outlives the synchronous microtask batch (yielding on wait/fetch).
+    queueMicrotask(() => {
+      if (!done && !isStale() && !this.suppressEmit) {
+        this.emit()
+      }
+    })
+    return execPromise
   }
 
   async executeCommand(
     cmd: ParsedCommand,
     instant: boolean,
     signal: AbortSignal,
+    runToken = this.executionToken,
+    inline = false,
   ): Promise<boolean> {
+    if (signal.aborted || runToken !== this.executionToken) return false
     const handler = commandRegistry.get(cmd.name)
     if (!handler) {
       this.recordGapInternal(
@@ -731,34 +842,60 @@ export class ScriptRuntime {
       return false
     }
 
-    const ctx = this.createCommandContext(instant, signal, cmd.inline ?? false)
+    const ctx = this.createCommandContext(instant, signal, runToken, inline)
     await handler.execute(ctx, cmd.args, cmd.raw, cmd.line)
     return true
+  }
+
+  private createGuardedStage(isStale: () => boolean): StageController | null {
+    const stage = this.stage
+    if (!stage) return null
+    const noopWait: WaitHandle = { promise: Promise.resolve(), settleNow: () => {} }
+    return new Proxy(stage, {
+      get(target, prop, receiver) {
+        const value = Reflect.get(target, prop, receiver)
+        if (typeof value !== 'function') return value
+        const name = String(prop)
+        if (name.startsWith('get') || name.startsWith('compute')) {
+          return value.bind(target)
+        }
+        return (...args: unknown[]) => {
+          if (isStale()) return noopWait
+          return Reflect.apply(value, target, args)
+        }
+      },
+    })
   }
 
   private createCommandContext(
     instant: boolean,
     signal: AbortSignal,
+    runToken: number,
     inline = false,
   ): CommandContext {
     const script = this.script
+    const isStale = () => signal.aborted || runToken !== this.executionToken
+    const guardedStage = this.createGuardedStage(isStale)
     return {
       region: script?.region ?? 'JP',
       scriptId: script?.scriptId ?? '',
       masterGender: this.masterGender,
       instant,
       signal,
-      stage: this.stage,
+      stage: guardedStage,
       audio: this.audio,
       loader: this.loader,
       getState: () => this.getState(),
       setCharacterSlot: (slot, state) => {
+        if (isStale()) return
         this.characters[slot] = { ...state }
       },
       deleteCharacterSlot: (slot) => {
+        if (isStale()) return
         delete this.characters[slot]
       },
       setCharaTalk: (state) => {
+        if (isStale()) return
         this.charaTalk = {
           enabled: state.enabled,
           depthEnabled: state.depthEnabled,
@@ -766,13 +903,20 @@ export class ScriptRuntime {
         }
       },
       setFullScreen: (enabled) => {
+        if (isStale()) return
+        const changed = this.fullScreen !== enabled
         this.fullScreen = enabled
         this.stage?.setFullScreen(enabled)
+        if (changed && !instant && !this.suppressEmit) {
+          this.emit()
+        }
       },
       setSkipEnabled: (enabled) => {
+        if (isStale()) return
         this.skipEnabled = enabled
       },
       setMessageSpeedForcedNormal: (enabled) => {
+        if (isStale()) return
         if ((this.dialogue.messageSpeedForcedNormal ?? false) === enabled) return
         this.dialogue = {
           ...this.dialogue,
@@ -783,6 +927,7 @@ export class ScriptRuntime {
         }
       },
       setTapSkip: (label, dontResetPress = false) => {
+        if (isStale()) return
         if (!label) {
           this.tapSkip = createEmptyTapSkip()
         } else {
@@ -794,11 +939,13 @@ export class ScriptRuntime {
         }
       },
       clearTapSkipIfLabel: (label) => {
+        if (isStale()) return
         if (this.tapSkip.active && this.tapSkip.label === label) {
           this.tapSkip = createEmptyTapSkip()
         }
       },
       setAutoAndBackLogEnabled: (enabled) => {
+        if (isStale()) return
         if (this.autoAndBackLogEnabled === enabled) return
         this.autoAndBackLogEnabled = enabled
         if (!instant) {
@@ -806,6 +953,7 @@ export class ScriptRuntime {
         }
       },
       setDialogueAlign: (align) => {
+        if (isStale()) return
         if ((this.dialogue.align ?? 'bottom') === align) return
         this.dialogue = {
           ...this.dialogue,
@@ -816,6 +964,7 @@ export class ScriptRuntime {
         }
       },
       setDialogueWindowMode: (windowMode) => {
+        if (isStale()) return
         if ((this.dialogue.windowMode ?? 'normal') === windowMode) return
         this.dialogue = {
           ...this.dialogue,
@@ -826,6 +975,7 @@ export class ScriptRuntime {
         }
       },
       setTalkNameBack: (talkNameBack) => {
+        if (isStale()) return
         if ((this.dialogue.talkNameBack ?? null) === talkNameBack) return
         this.dialogue = {
           ...this.dialogue,
@@ -840,10 +990,14 @@ export class ScriptRuntime {
       isRouteSelected: (questId, routeId) =>
         this.isRouteSelected(questId, routeId),
       isRevivalEvent: () => this.revivalEvent,
-      skipNextSelectionBlock: () => this.skipNextSelectionBlockInternal(),
+      skipNextSelectionBlock: () => {
+        if (isStale()) return false
+        return this.skipNextSelectionBlockInternal()
+      },
       hasSvtEquip: (svtEquipId) => this.hasSvtEquip(svtEquipId),
       getGrandSvtCount: () => this.grandSvtCount,
       setAdvState: (state) => {
+        if (isStale()) return
         this.adv = state
           ? {
               ...state,
@@ -853,6 +1007,7 @@ export class ScriptRuntime {
           : null
       },
       setDialogueVisible: (visible) => {
+        if (isStale()) return
         const nextShake = visible ? (this.dialogue.shake ?? null) : null
         if (this.dialogue.visible === visible && this.dialogue.shake === nextShake) {
           return
@@ -863,15 +1018,18 @@ export class ScriptRuntime {
         }
       },
       setBacklogOnly: (active) => {
+        if (isStale()) return
         this.backlogOnly = active
       },
       updateWarBoard: (updater) => {
+        if (isStale()) return
         this.warBoard = updater(this.warBoard)
         if (!instant) {
           this.emit()
         }
       },
       startMessageShake: (options) => {
+        if (isStale()) return
         if (instant) {
           if (this.dialogue.shake) {
             this.dialogue = { ...this.dialogue, shake: null }
@@ -895,6 +1053,7 @@ export class ScriptRuntime {
         }
       },
       stopMessageShake: () => {
+        if (isStale()) return
         if (!this.dialogue.shake) return
         this.dialogue = { ...this.dialogue, shake: null }
         if (!instant && this.dialogue.visible) {
@@ -903,25 +1062,30 @@ export class ScriptRuntime {
       },
       hasLaterSeStop: (seId, fromLine) => this.hasLaterSeStopInternal(seId, fromLine),
       appendDialogueLine: (raw, line) => {
+        if (isStale()) return
         this.pendingTextLines.push(raw)
         if (this.pendingStartLine === null) this.pendingStartLine = line
         this.pendingEndLine = line
       },
       setSpeaker: (raw, line) => {
+        if (isStale()) return
         this.pendingSpeaker = raw.replace(/^＠/, '')
         if (this.pendingStartLine === null) this.pendingStartLine = line
         this.pendingEndLine = line
       },
       commitDialogue: (line) => {
+        if (isStale()) return
         this.commitDialogueInternal(line, instant, inline)
       },
       clearPendingDialogue: () => {
+        if (isStale()) return
         this.pendingSpeaker = ''
         this.pendingTextLines = []
         this.pendingStartLine = null
         this.pendingEndLine = null
       },
       clearDialogueText: () => {
+        if (isStale()) return
         this.pendingSpeaker = ''
         this.pendingTextLines = []
         this.pendingStartLine = null
@@ -943,6 +1107,7 @@ export class ScriptRuntime {
         }
       },
       setTurnPageEnabled: (enabled) => {
+        if (isStale()) return
         if ((this.dialogue.turnPageEnabled ?? true) === enabled) return
         this.dialogue = {
           ...this.dialogue,
@@ -953,6 +1118,7 @@ export class ScriptRuntime {
         }
       },
       requestPause: (reason) => {
+        if (isStale()) return
         if (this.backlogOnly && reason === 'k') {
           return
         }
@@ -961,12 +1127,17 @@ export class ScriptRuntime {
           this.ended = true
         }
       },
-      jumpToNextLabel: (labelName) => this.jumpToNextLabelInternal(labelName),
+      jumpToNextLabel: (labelName) => {
+        if (isStale()) return false
+        return this.jumpToNextLabelInternal(labelName)
+      },
       setFlag: (key, value) => {
+        if (isStale()) return
         this.flags[key] = value
       },
       getFlag: (key) => this.flags[key],
       setFsmObject: (slot, state) => {
+        if (isStale()) return
         this.fsmObjects[slot] = {
           ...state,
           floats: { ...state.floats },
@@ -983,17 +1154,28 @@ export class ScriptRuntime {
         }
       },
       deleteFsmObject: (slot) => {
+        if (isStale()) return
         delete this.fsmObjects[slot]
       },
-      enterIfClear: (questId) => this.enterIfClearInternal(questId),
-      enterElse: () => this.enterElseInternal(),
-      exitIfClear: () => this.exitIfClearInternal(),
+      enterIfClear: (questId) => {
+        if (isStale()) return false
+        return this.enterIfClearInternal(questId)
+      },
+      enterElse: () => {
+        if (isStale()) return false
+        return this.enterElseInternal()
+      },
+      exitIfClear: () => {
+        if (isStale()) return
+        this.exitIfClearInternal()
+      },
       registerWait: (
         channel: string,
         handle: WaitHandle | Promise<void>,
         target?: string,
         subTarget?: string,
       ) => {
+        if (isStale()) return
         this.waits.register(channel, handle, target, subTarget)
       },
       awaitWait: (
@@ -1010,26 +1192,30 @@ export class ScriptRuntime {
           instant,
         ),
       settleAllWaits: () => {
+        if (isStale()) return
         this.waits.settleAll()
       },
       waitSeconds: (sec, waitSignal) =>
         this.waits.waitSeconds(sec, instant, waitSignal ?? signal),
       waitTouch: async (waitSignal) => {
         const effectiveSignal = waitSignal ?? signal
-        if (instant || effectiveSignal.aborted) return
+        if (instant || effectiveSignal.aborted || runToken !== this.executionToken) {
+          return
+        }
         this.paused = true
         this.pauseReason = 'wait:touch'
         this.emit()
         try {
           await this.waits.waitTouch(instant, effectiveSignal)
         } finally {
-          if (this.pauseReason === 'wait:touch') {
+          if (!isStale() && this.pauseReason === 'wait:touch') {
             this.paused = false
             this.pauseReason = null
           }
         }
       },
       recordGap: (line, command, raw, reason) => {
+        if (isStale()) return
         this.recordGapInternal(line, command, raw, reason)
       },
     }

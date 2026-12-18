@@ -52,6 +52,7 @@ export function DebugInspector({
   const [copied, setCopied] = useState(false)
   const activeLineRef = useRef<HTMLDivElement | null>(null)
   const codeListRef = useRef<HTMLDivElement | null>(null)
+  const pendingClickedLineRef = useRef<number | null>(null)
 
   const { gapLines, gapGroups, gapCounts } = useMemo(() => {
     const gapsByLine = new Map<number, LineGap>()
@@ -161,6 +162,16 @@ export function DebugInspector({
     const container = codeListRef.current
     const el = activeLineRef.current
     if (tab !== 'source' || !container || !el) return
+    const clickedLine = pendingClickedLineRef.current
+    if (
+      clickedLine !== null &&
+      state.sourceRange &&
+      clickedLine >= state.sourceRange[0] &&
+      clickedLine <= state.sourceRange[1]
+    ) {
+      pendingClickedLineRef.current = null
+      return
+    }
     const cRect = container.getBoundingClientRect()
     const eRect = el.getBoundingClientRect()
     const targetTop = Math.max(
@@ -175,7 +186,7 @@ export function DebugInspector({
       top: targetTop,
       behavior: delta > container.clientHeight * 1.5 ? 'instant' : 'smooth',
     })
-  }, [tab, focusActiveLine, state.pc])
+  }, [tab, focusActiveLine, state.pc, state.sourceRange])
 
   const handleCopyReproUrl = () => {
     if (!script) return
@@ -286,7 +297,10 @@ export function DebugInspector({
                   key={lineNumber}
                   ref={isFocus ? activeLineRef : undefined}
                   className={`inspector-line ${isActive ? 'is-active' : ''} ${gapClass}`}
-                  onClick={() => onSeekToLine(lineNumber)}
+                  onClick={() => {
+                    pendingClickedLineRef.current = lineNumber
+                    onSeekToLine(lineNumber)
+                  }}
                   title={
                     gap
                       ? `[${LEVEL_BADGE[gap.level]}] ${gap.reason} — Click to jump`

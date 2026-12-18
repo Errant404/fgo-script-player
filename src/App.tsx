@@ -270,8 +270,19 @@ export function App() {
           const parsed = parseScript(rawText, sel.region, sel.scriptId)
           setParsedScript(parsed)
           services.runtime.loadParsedScript(parsed)
-          services.runtime.setLoading(false, null)
-          await services.runtime.seekToStep(targetStep)
+          if (targetStep > 1) {
+            await services.runtime.seekToStep(targetStep, {
+              instantTarget: true,
+              silent: true,
+            })
+            if (controller.signal.aborted) return
+            if (services.runtime.getState().loading) {
+              services.runtime.setLoading(false, null)
+            }
+          } else {
+            services.runtime.setLoading(false, null)
+            await services.runtime.seekToStep(1)
+          }
 
           // Enrich quest name / war playlist in the background when loaded via URL or direct ID.
           if (!sel.playlist && !sel.questName) {
@@ -432,7 +443,7 @@ export function App() {
   const handlePrevStep = useCallback(() => {
     if (!parsedScript || state.loading || state.step <= 1) return
     void services.audio.resumeOnUserGesture()
-    void services.runtime.prevStep()
+    void services.runtime.prevStep({ instantTarget: true, silent: true })
   }, [parsedScript, services, state.loading, state.step])
 
   const handleNextStep = useCallback(() => {
@@ -451,17 +462,21 @@ export function App() {
     (step: number) => {
       setShowHistory(false)
       void services.audio.resumeOnUserGesture()
-      void services.runtime.seekToStep(step)
+      void services.runtime.seekToStep(step, {
+        instantTarget: true,
+        silent: true,
+      })
     },
     [services],
   )
 
   const handleSeekToLine = useCallback(
     (lineNumber: number) => {
+      if (!parsedScript) return
       void services.audio.resumeOnUserGesture()
       void services.runtime.seekToLine(lineNumber)
     },
-    [services],
+    [parsedScript, services],
   )
 
   // Playlist navigation (used on End of Script card when loaded from a War).

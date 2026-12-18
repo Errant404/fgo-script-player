@@ -142,6 +142,7 @@ export interface StagePictureFrameOptions {
   imageName: string
   texture: import('pixi.js').Texture
   forceFullScreenSize?: boolean
+  isFullScreenAsset?: boolean
   top?: boolean
 }
 

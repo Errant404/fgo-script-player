@@ -27,10 +27,10 @@ export async function executePictureFrame(
 
   const isFullScreen =
     (ctx.stage?.logicalWidth ?? STAGE_WIDTH_STANDARD) > STAGE_WIDTH_STANDARD
-  const fetchImageName =
-    parsed.imageName === 'cut063_cinema' && isFullScreen
-      ? 'cut063_cinema_fs'
-      : parsed.imageName
+  // Only `cut063_cinema` ships a dedicated 21:9 `_fs` variant on Atlas Academy CDN,
+  // pre-compressed vertically (478px valid art) so uniform 1344/1024 scaling lands at y=626.
+  const isFullScreenAsset = parsed.imageName === 'cut063_cinema' && isFullScreen
+  const fetchImageName = isFullScreenAsset ? 'cut063_cinema_fs' : parsed.imageName
 
   const url = ctx.loader.getImageUrl
     ? ctx.loader.getImageUrl(ctx.region, fetchImageName)
@@ -43,6 +43,7 @@ export async function executePictureFrame(
       imageName: parsed.imageName,
       texture,
       forceFullScreenSize: parsed.forceFullScreenSize,
+      ...(isFullScreenAsset ? { isFullScreenAsset: true } : {}),
       ...(options.top ? { top: true } : {}),
     })
   } catch (err) {

@@ -102,6 +102,9 @@
 
 .stage-pixi-host canvas {
   display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 
 /* Dialogue & Choices — scaled proportionally with the stage */
