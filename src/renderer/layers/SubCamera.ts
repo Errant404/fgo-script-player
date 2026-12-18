@@ -1,9 +1,15 @@
-import { Container, Filter, GlProgram, Texture } from 'pixi.js'
+import { BlurFilter, Container, Filter, GlProgram, Texture } from 'pixi.js'
 import { STAGE_HEIGHT, STAGE_WIDTH_STANDARD } from '../../core/constants.ts'
 import type {
+  BlurType,
+  StageSubBlurOptions,
   StageSubCameraFilterOptions,
+  StageSubCameraMoveOptions,
+  StageSubCameraRollMoveOptions,
+  StageSubCameraRollOptions,
   StageSubRenderFadeInOptions,
   StageSubRenderFadeOutOptions,
+  StageSubStretchoutOptions,
   SubCameraChannelState,
   SubCameraState,
   WaitHandle,
@@ -15,6 +21,10 @@ export const DEFAULT_SUB_CAMERA_CHANNEL = '#A'
 export const SUB_CAMERA_CHANNELS = ['#A', '#B', '#C', '#D'] as const
 const MASK_CHANNEL = '#MASK'
 const NODISP_CHANNEL = '#NODISP'
+// Maps FGO `[subBlur]`/`[subBlur2]` strength (0..4) to PixiJS v8 BlurFilter pixel radius.
+const SUB_BLUR_STRENGTH_TO_PX = 2
+// PixiJS v8 BlurFilter pass count (4 passes for smooth Gaussian falloff).
+const SUB_BLUR_FILTER_QUALITY = 4
 
 // PixiJS v8 GLSL ES 3.00 sub-camera luminance-mask, maskEdge border, and color-grade shader.
 const SUBCAMERA_VERTEX = `
@@ -153,6 +163,7 @@ function usesEdgeFilter(filterType: string): boolean {
 interface SubCameraChannelRuntime {
   channel: string
   container: Container
+  contentContainer: Container
   x: number
   y: number
   alpha: number
@@ -166,6 +177,21 @@ interface SubCameraChannelRuntime {
   edgeType: number
   fadeTween: Tween | null
   filter: Filter | null
+  // SubCamera Transform & Effects state (Move / Roll / Blur / Stretch)
+  camX: number
+  camY: number
+  camScale: number
+  camRollDeg: number
+  camRollPivotX: number
+  camRollPivotY: number
+  camMoveTween: Tween | null
+  camRollTween: Tween | null
+  blurType: BlurType | null
+  blurStrength: number
+  blurTween: Tween | null
+  blurFilter: BlurFilter | null
+  stretchScale: number
+  stretchTween: Tween | null
 }
 
 /**
@@ -190,6 +216,7 @@ export class SubCameraLayer implements StageLayer {
 
   private enabled = false
   private count = 0
+  private subStretchEnabled = false
 
   constructor(
     width: number = STAGE_WIDTH_STANDARD,
@@ -224,11 +251,15 @@ export class SubCameraLayer implements StageLayer {
     container.visible = false
     container.alpha = 0
     container.zIndex = 1
+    const contentContainer = new Container({ label: `subCameraContent:${normalized}` })
+    contentContainer.sortableChildren = true
+    container.addChild(contentContainer)
     this.container.addChild(container)
 
     const runtime: SubCameraChannelRuntime = {
       channel: normalized,
       container,
+      contentContainer,
       x: 0,
       y: 0,
       alpha: 0,
@@ -242,7 +273,22 @@ export class SubCameraLayer implements StageLayer {
       edgeType: 0,
       fadeTween: null,
       filter: null,
+      camX: 0,
+      camY: 0,
+      camScale: 1,
+      camRollDeg: 0,
+      camRollPivotX: 0,
+      camRollPivotY: 0,
+      camMoveTween: null,
+      camRollTween: null,
+      blurType: null,
+      blurStrength: 0,
+      blurTween: null,
+      blurFilter: null,
+      stretchScale: 1,
+      stretchTween: null,
     }
+    this.applySubCameraTransform(runtime)
     this.channels.set(normalized, runtime)
     return runtime
   }
@@ -260,6 +306,7 @@ export class SubCameraLayer implements StageLayer {
   setSubCameraOff(): void {
     this.enabled = false
     this.count = 0
+    this.subStretchEnabled = false
     this.container.visible = false
     const slots = [...this.slotAssignments.keys()]
     this.slotAssignments.clear()
@@ -271,6 +318,7 @@ export class SubCameraLayer implements StageLayer {
         ch.fadeTween.cancel()
         ch.fadeTween = null
       }
+      this.resetSubCameraEffects(ch)
       this.destroyChannelFilter(ch)
       ch.visible = false
       ch.alpha = 0
@@ -316,7 +364,7 @@ export class SubCameraLayer implements StageLayer {
     if (channel === MASK_CHANNEL || channel === NODISP_CHANNEL) {
       return this.getOrCreateHiddenContainer(channel)
     }
-    return this.getOrCreateChannel(channel).container
+    return this.getOrCreateChannel(channel).contentContainer
   }
 
   setSubCameraFilter(options: StageSubCameraFilterOptions): void {
@@ -431,7 +479,12 @@ export class SubCameraLayer implements StageLayer {
       for (const [slot, assigned] of this.slotAssignments.entries()) {
         if (assigned === key) slots.push(slot)
       }
-      const transitioning = ch.fadeTween !== null && ch.fadeTween.isActive
+      const transitioning =
+        (ch.fadeTween !== null && ch.fadeTween.isActive) ||
+        (ch.camMoveTween !== null && ch.camMoveTween.isActive) ||
+        (ch.camRollTween !== null && ch.camRollTween.isActive) ||
+        (ch.blurTween !== null && ch.blurTween.isActive) ||
+        (ch.stretchTween !== null && ch.stretchTween.isActive)
       channels[key] = {
         channel: ch.channel,
         visible: ch.visible,
@@ -446,11 +499,19 @@ export class SubCameraLayer implements StageLayer {
         slots: slots.sort(),
         transitioning,
         progress: ch.fadeTween ? ch.fadeTween.progress : ch.visible ? 1 : 0,
+        camX: ch.camX,
+        camY: ch.camY,
+        camScale: ch.camScale,
+        camRollDeg: ch.camRollDeg,
+        blurType: ch.blurType,
+        blurStrength: ch.blurStrength,
+        stretchScale: ch.stretchScale,
       }
     }
     return {
       enabled: this.enabled,
       count: this.count,
+      subStretchEnabled: this.subStretchEnabled,
       channels,
     }
   }
@@ -522,9 +583,304 @@ export class SubCameraLayer implements StageLayer {
     uniforms.uMaskCenterY = this.logicalHeight * 0.5 - ch.y
   }
 
+  // --- SubCamera Transform & Effects (Move / Roll / Blur / Stretch) ---
+
+  private applySubCameraTransform(ch: SubCameraChannelRuntime): void {
+    const cx = this.logicalWidth * 0.5
+    const cy = this.logicalHeight * 0.5
+    const px = cx + ch.camRollPivotX
+    const py = cy - ch.camRollPivotY
+    const combinedScale = Math.max(0.01, ch.camScale * ch.stretchScale)
+    ch.contentContainer.pivot.set(px, py)
+    ch.contentContainer.position.set(
+      px - ch.camX * combinedScale,
+      py + ch.camY * combinedScale,
+    )
+    ch.contentContainer.scale.set(combinedScale)
+    ch.contentContainer.rotation = -(ch.camRollDeg * Math.PI) / 180
+  }
+
+  private applySubBlurStrength(ch: SubCameraChannelRuntime): void {
+    if (typeof document === 'undefined') return
+    if (!ch.blurFilter) {
+      ch.blurFilter = new BlurFilter({
+        strength: ch.blurStrength * SUB_BLUR_STRENGTH_TO_PX,
+        quality: SUB_BLUR_FILTER_QUALITY,
+      })
+      ch.contentContainer.filters = [ch.blurFilter]
+    } else {
+      ch.blurFilter.strength = ch.blurStrength * SUB_BLUR_STRENGTH_TO_PX
+    }
+  }
+
+  private teardownSubBlurFilter(ch: SubCameraChannelRuntime): void {
+    ch.blurType = null
+    ch.blurStrength = 0
+    if (ch.blurFilter) {
+      ch.contentContainer.filters = null
+      ch.blurFilter.destroy()
+      ch.blurFilter = null
+    }
+  }
+
+  private resetSubCameraEffects(ch: SubCameraChannelRuntime): void {
+    ch.camMoveTween?.cancel()
+    ch.camMoveTween = null
+    ch.camRollTween?.cancel()
+    ch.camRollTween = null
+    ch.blurTween?.cancel()
+    ch.blurTween = null
+    ch.stretchTween?.cancel()
+    ch.stretchTween = null
+    this.teardownSubBlurFilter(ch)
+    ch.camX = 0
+    ch.camY = 0
+    ch.camScale = 1
+    ch.camRollDeg = 0
+    ch.camRollPivotX = 0
+    ch.camRollPivotY = 0
+    ch.stretchScale = 1
+    this.applySubCameraTransform(ch)
+  }
+
+  moveSubCamera(options: StageSubCameraMoveOptions): WaitHandle {
+    const ch = this.getOrCreateChannel(options.channel)
+    ch.camMoveTween?.cancel()
+    ch.camMoveTween = null
+
+    const durationSec = Math.max(0, options.durationSec)
+    const targetScale = Math.max(0.01, options.scale)
+
+    if (options.instant || durationSec === 0) {
+      ch.camX = options.x
+      ch.camY = options.y
+      ch.camScale = targetScale
+      this.applySubCameraTransform(ch)
+      return resolvedWaitHandle()
+    }
+
+    const fromX = ch.camX
+    const fromY = ch.camY
+    const fromScale = ch.camScale
+    const tween = new Tween({
+      durationSec,
+      easing: options.easing,
+      onUpdate: (t) => {
+        ch.camX = lerp(fromX, options.x, t)
+        ch.camY = lerp(fromY, options.y, t)
+        ch.camScale = lerp(fromScale, targetScale, t)
+        this.applySubCameraTransform(ch)
+      },
+      onComplete: () => {
+        ch.camMoveTween = null
+      },
+    })
+    ch.camMoveTween = tween
+    return tween.toWaitHandle()
+  }
+
+  homeSubCamera(
+    channel: string,
+    durationSec: number,
+    instant?: boolean,
+  ): WaitHandle {
+    const ch = this.getOrCreateChannel(channel)
+    ch.camMoveTween?.cancel()
+    ch.camMoveTween = null
+    ch.camRollTween?.cancel()
+    ch.camRollTween = null
+
+    const safeDuration = Math.max(0, durationSec)
+    if (instant || safeDuration === 0) {
+      ch.camX = 0
+      ch.camY = 0
+      ch.camScale = 1
+      ch.camRollDeg = 0
+      ch.camRollPivotX = 0
+      ch.camRollPivotY = 0
+      this.applySubCameraTransform(ch)
+      return resolvedWaitHandle()
+    }
+
+    const fromX = ch.camX
+    const fromY = ch.camY
+    const fromScale = ch.camScale
+    const fromRoll = ch.camRollDeg
+    const tween = new Tween({
+      durationSec: safeDuration,
+      onUpdate: (t) => {
+        ch.camX = lerp(fromX, 0, t)
+        ch.camY = lerp(fromY, 0, t)
+        ch.camScale = lerp(fromScale, 1, t)
+        ch.camRollDeg = lerp(fromRoll, 0, t)
+        this.applySubCameraTransform(ch)
+      },
+      onComplete: () => {
+        ch.camRollPivotX = 0
+        ch.camRollPivotY = 0
+        this.applySubCameraTransform(ch)
+        ch.camMoveTween = null
+      },
+    })
+    ch.camMoveTween = tween
+    return tween.toWaitHandle()
+  }
+
+  rollSubCamera(options: StageSubCameraRollOptions): void {
+    const ch = this.getOrCreateChannel(options.channel)
+    ch.camRollTween?.cancel()
+    ch.camRollTween = null
+    ch.camRollDeg = options.angleDeg
+    ch.camRollPivotX = options.pivotX ?? 0
+    ch.camRollPivotY = options.pivotY ?? 0
+    this.applySubCameraTransform(ch)
+  }
+
+  rollMoveSubCamera(options: StageSubCameraRollMoveOptions): WaitHandle {
+    const ch = this.getOrCreateChannel(options.channel)
+    ch.camRollTween?.cancel()
+    ch.camRollTween = null
+
+    const durationSec = Math.max(0, options.durationSec)
+    if (options.instant || durationSec === 0) {
+      ch.camRollDeg = options.angleDeg
+      this.applySubCameraTransform(ch)
+      return resolvedWaitHandle()
+    }
+
+    const fromRoll = ch.camRollDeg
+    const tween = new Tween({
+      durationSec,
+      onUpdate: (t) => {
+        ch.camRollDeg = lerp(fromRoll, options.angleDeg, t)
+        this.applySubCameraTransform(ch)
+      },
+      onComplete: () => {
+        ch.camRollTween = null
+      },
+    })
+    ch.camRollTween = tween
+    return tween.toWaitHandle()
+  }
+
+  setSubBlur(options: StageSubBlurOptions): WaitHandle {
+    const ch = this.getOrCreateChannel(options.channel)
+    ch.blurTween?.cancel()
+    ch.blurTween = null
+
+    const safeDuration = Math.max(0, options.durationSec)
+    const safeStrength = Math.max(0, options.strength)
+
+    if (safeStrength <= 0 && (options.instant || safeDuration === 0)) {
+      this.teardownSubBlurFilter(ch)
+      return resolvedWaitHandle()
+    }
+
+    ch.blurType = options.type
+    if (options.instant || safeDuration === 0) {
+      ch.blurStrength = safeStrength
+      this.applySubBlurStrength(ch)
+      return resolvedWaitHandle()
+    }
+
+    const fromStrength = ch.blurStrength
+    const tween = new Tween({
+      durationSec: safeDuration,
+      onUpdate: (t) => {
+        ch.blurStrength = lerp(fromStrength, safeStrength, t)
+        this.applySubBlurStrength(ch)
+      },
+      onComplete: () => {
+        ch.blurTween = null
+        if (ch.blurStrength <= 0) {
+          this.teardownSubBlurFilter(ch)
+        }
+      },
+    })
+    ch.blurTween = tween
+    this.applySubBlurStrength(ch)
+    return tween.toWaitHandle()
+  }
+
+  clearSubBlur(
+    channel: string,
+    durationSec = 0,
+    instant?: boolean,
+  ): WaitHandle {
+    const ch = this.getOrCreateChannel(channel)
+    ch.blurTween?.cancel()
+    ch.blurTween = null
+
+    const safeDuration = Math.max(0, durationSec)
+    if (instant || safeDuration === 0 || ch.blurStrength <= 0) {
+      this.teardownSubBlurFilter(ch)
+      return resolvedWaitHandle()
+    }
+
+    const fromStrength = ch.blurStrength
+    const tween = new Tween({
+      durationSec: safeDuration,
+      onUpdate: (t) => {
+        ch.blurStrength = lerp(fromStrength, 0, t)
+        this.applySubBlurStrength(ch)
+      },
+      onComplete: () => {
+        ch.blurTween = null
+        this.teardownSubBlurFilter(ch)
+      },
+    })
+    ch.blurTween = tween
+    return tween.toWaitHandle()
+  }
+
+  setSubStretch(enabled: boolean): void {
+    this.subStretchEnabled = enabled
+    if (!enabled) {
+      for (const ch of this.channels.values()) {
+        ch.stretchTween?.cancel()
+        ch.stretchTween = null
+        ch.stretchScale = 1
+        this.applySubCameraTransform(ch)
+      }
+    }
+  }
+
+  setSubStretchout(options: StageSubStretchoutOptions): WaitHandle {
+    const ch = this.getOrCreateChannel(options.channel)
+    ch.stretchTween?.cancel()
+    ch.stretchTween = null
+
+    const safeDuration = Math.max(0, options.durationSec)
+    const targetScale = Math.max(0.01, options.scale)
+
+    if (options.instant || safeDuration === 0) {
+      ch.stretchScale = targetScale
+      this.applySubCameraTransform(ch)
+      return resolvedWaitHandle()
+    }
+
+    const fromScale = ch.stretchScale
+    const tween = new Tween({
+      durationSec: safeDuration,
+      onUpdate: (t) => {
+        ch.stretchScale = lerp(fromScale, targetScale, t)
+        this.applySubCameraTransform(ch)
+      },
+      onComplete: () => {
+        ch.stretchTween = null
+      },
+    })
+    ch.stretchTween = tween
+    return tween.toWaitHandle()
+  }
+
   update(dtSec: number): void {
     for (const ch of this.channels.values()) {
       ch.fadeTween?.step(dtSec)
+      ch.camMoveTween?.step(dtSec)
+      ch.camRollTween?.step(dtSec)
+      ch.blurTween?.step(dtSec)
+      ch.stretchTween?.step(dtSec)
     }
   }
 
@@ -533,6 +889,7 @@ export class SubCameraLayer implements StageLayer {
     this.logicalHeight = height
     for (const ch of this.channels.values()) {
       this.syncChannelFilterUniforms(ch)
+      this.applySubCameraTransform(ch)
     }
   }
 
@@ -543,6 +900,7 @@ export class SubCameraLayer implements StageLayer {
   destroy(): void {
     this.clear()
     for (const ch of this.channels.values()) {
+      ch.contentContainer.destroy({ children: false })
       ch.container.destroy({ children: false })
     }
     this.channels.clear()

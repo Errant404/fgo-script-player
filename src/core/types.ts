@@ -434,12 +434,60 @@ export interface SubCameraChannelState {
   slots: string[]
   transitioning: boolean
   progress: number
+  camX?: number
+  camY?: number
+  camScale?: number
+  camRollDeg?: number
+  blurType?: BlurType | null
+  blurStrength?: number
+  stretchScale?: number
 }
 
 export interface SubCameraState {
   enabled: boolean
   count: number
+  subStretchEnabled?: boolean
   channels: Record<string, SubCameraChannelState>
+}
+
+export interface StageSubCameraMoveOptions {
+  channel: string
+  durationSec: number
+  x: number
+  y: number
+  scale: number
+  easing?: string
+  instant?: boolean
+}
+
+export interface StageSubCameraRollOptions {
+  channel: string
+  angleDeg: number
+  pivotX?: number
+  pivotY?: number
+}
+
+export interface StageSubCameraRollMoveOptions {
+  channel: string
+  durationSec: number
+  angleDeg: number
+  instant?: boolean
+}
+
+export interface StageSubBlurOptions {
+  channel: string
+  type: BlurType
+  durationSec: number
+  strength: number
+  maxDepth?: number
+  instant?: boolean
+}
+
+export interface StageSubStretchoutOptions {
+  channel: string
+  durationSec: number
+  scale: number
+  instant?: boolean
 }
 
 export interface StageSubCameraFilterOptions {
@@ -900,6 +948,14 @@ export interface StageController {
   fadeInSubRender?(options: StageSubRenderFadeInOptions): WaitHandle
   fadeOutSubRender?(options: StageSubRenderFadeOutOptions): WaitHandle
   setSubRenderDepth?(channel: string, depth: number): void
+  moveSubCamera?(options: StageSubCameraMoveOptions): WaitHandle
+  homeSubCamera?(channel: string, durationSec: number, instant?: boolean): WaitHandle
+  rollSubCamera?(options: StageSubCameraRollOptions): void
+  rollMoveSubCamera?(options: StageSubCameraRollMoveOptions): WaitHandle
+  setSubBlur?(options: StageSubBlurOptions): WaitHandle
+  clearSubBlur?(channel: string, durationSec?: number, instant?: boolean): WaitHandle
+  setSubStretch?(enabled: boolean): void
+  setSubStretchout?(options: StageSubStretchoutOptions): WaitHandle
   getSubCameraState?(): SubCameraState
   setCharaTalk?(state: CharacterTalkState): void
   getCharaTalkState?(): CharacterTalkState

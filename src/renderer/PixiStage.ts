@@ -60,9 +60,14 @@ import type {
   StageMovieOptions,
   StagePictureFrameOptions,
   StageShakeOptions,
+  StageSubBlurOptions,
   StageSubCameraFilterOptions,
+  StageSubCameraMoveOptions,
+  StageSubCameraRollMoveOptions,
+  StageSubCameraRollOptions,
   StageSubRenderFadeInOptions,
   StageSubRenderFadeOutOptions,
+  StageSubStretchoutOptions,
   StageWipeOptions,
   SubCameraState,
   WaitHandle,
@@ -804,6 +809,46 @@ export class PixiStage implements StageController {
 
   setSubRenderDepth(channel: string, depth: number): void {
     this.subCamera.setSubRenderDepth(channel, depth)
+  }
+
+  moveSubCamera(options: StageSubCameraMoveOptions): WaitHandle {
+    return this.subCamera.moveSubCamera(options)
+  }
+
+  homeSubCamera(
+    channel: string,
+    durationSec: number,
+    instant?: boolean,
+  ): WaitHandle {
+    return this.subCamera.homeSubCamera(channel, durationSec, instant)
+  }
+
+  rollSubCamera(options: StageSubCameraRollOptions): void {
+    this.subCamera.rollSubCamera(options)
+  }
+
+  rollMoveSubCamera(options: StageSubCameraRollMoveOptions): WaitHandle {
+    return this.subCamera.rollMoveSubCamera(options)
+  }
+
+  setSubBlur(options: StageSubBlurOptions): WaitHandle {
+    return this.subCamera.setSubBlur(options)
+  }
+
+  clearSubBlur(
+    channel: string,
+    durationSec?: number,
+    instant?: boolean,
+  ): WaitHandle {
+    return this.subCamera.clearSubBlur(channel, durationSec, instant)
+  }
+
+  setSubStretch(enabled: boolean): void {
+    this.subCamera.setSubStretch(enabled)
+  }
+
+  setSubStretchout(options: StageSubStretchoutOptions): WaitHandle {
+    return this.subCamera.setSubStretchout(options)
   }
 
   getSubCameraState(): SubCameraState {
