@@ -7,29 +7,58 @@ export const API_HOST = ATLAS_API_BASE
 const jsonMemoryCache = new Map<string, unknown>()
 const inFlightJsonRequests = new Map<string, Promise<unknown>>()
 
+function createAbortError(): Error {
+  return new DOMException('The operation was aborted.', 'AbortError')
+}
+
+function awaitWithSignal<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise
+  if (signal.aborted) return Promise.reject(createAbortError())
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      reject(createAbortError())
+    }
+    signal.addEventListener('abort', onAbort, { once: true })
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort)
+        resolve(value)
+      },
+      (err) => {
+        signal.removeEventListener('abort', onAbort)
+        reject(err)
+      },
+    )
+  })
+}
+
 async function fetchJsonCached<T>(url: string, signal?: AbortSignal): Promise<T> {
+  if (signal?.aborted) {
+    throw createAbortError()
+  }
   if (jsonMemoryCache.has(url)) {
     return jsonMemoryCache.get(url) as T
   }
-  const existing = inFlightJsonRequests.get(url)
-  if (existing) {
-    return (await existing) as T
+  let req = inFlightJsonRequests.get(url) as Promise<T> | undefined
+  if (!req) {
+    // Do not bind shared in-flight fetches to a single caller's AbortSignal;
+    // StrictMode / quick modal toggles would otherwise abort shared callers.
+    req = (async () => {
+      try {
+        const res = await fetch(url)
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status} fetching ${url}`)
+        }
+        const data = (await res.json()) as T
+        jsonMemoryCache.set(url, data)
+        return data
+      } finally {
+        inFlightJsonRequests.delete(url)
+      }
+    })()
+    inFlightJsonRequests.set(url, req)
   }
-  const req = (async () => {
-    const res = await fetch(url, { signal })
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status} fetching ${url}`)
-    }
-    const data = (await res.json()) as T
-    jsonMemoryCache.set(url, data)
-    return data
-  })()
-  inFlightJsonRequests.set(url, req)
-  try {
-    return await req
-  } finally {
-    inFlightJsonRequests.delete(url)
-  }
+  return awaitWithSignal(req, signal)
 }
 
 export function clearAtlasApiCache(): void {

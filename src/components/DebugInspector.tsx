@@ -131,7 +131,10 @@ export function DebugInspector({
     }
 
     for (const g of state.gaps) {
-      recordGap('unimplemented', g.command, g.reason, g.line)
+      const level: GapLevel = commandRegistry.has(g.command)
+        ? 'degraded'
+        : 'unimplemented'
+      recordGap(level, g.command, g.reason, g.line)
     }
 
     const sortedGroups = Array.from(groups.values()).sort(

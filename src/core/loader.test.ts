@@ -51,7 +51,7 @@ describe('AssetLoader.loadScript', () => {
     expect(text1).toBe('[scene 10000]\n[end]\n')
     expect(text2).toBe(text1)
     expect(fetchMock).toHaveBeenCalledTimes(2)
-    expect(fetchMock).toHaveBeenNthCalledWith(1, metaUrl, { signal: undefined })
+    expect(fetchMock).toHaveBeenNthCalledWith(1, metaUrl)
     expect(fetchMock).toHaveBeenNthCalledWith(2, scriptUrl, { signal: undefined })
   })
 

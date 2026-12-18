@@ -267,6 +267,40 @@ rt {
   font-size: calc(15px * var(--ui-scale));
 }
 
+.choices-panel {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(86%, calc(600px * var(--ui-scale)));
+  display: flex;
+  flex-direction: column;
+  gap: calc(12px * var(--ui-scale));
+  z-index: 25;
+}
+
+.choices-panel--centered {
+  align-items: center;
+}
+
+.choices-panel--centered .choice-btn {
+  min-width: min(85%, calc(420px * var(--ui-scale)));
+}
+
+.choice-btn {
+  padding: calc(13px * var(--ui-scale)) calc(18px * var(--ui-scale));
+  font-size: calc(17px * var(--ui-scale));
+  line-height: 1.65;
+  background: rgba(20, 26, 42, 0.92);
+  border: 1px solid #6b84b4;
+  border-radius: calc(5px * var(--ui-scale));
+  text-align: center;
+}
+
+.choice-btn:hover {
+  background: rgba(40, 54, 86, 0.96);
+}
+
 .restore-ui-btn {
   position: absolute;
   top: 8px;
@@ -802,6 +836,13 @@ rt {
   padding: 3px 7px;
 }
 
+.war-item.is-current,
+.script-chip.is-current {
+  border-color: #f0d080;
+  background: rgba(60, 78, 122, 0.72);
+  color: #fff6d6;
+}
+
 .error-banner {
   padding: 8px 12px;
   background: #421a1a;
@@ -822,6 +863,10 @@ rt {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.history-list > :first-child {
+  margin-top: auto;
 }
 
 .history-item {

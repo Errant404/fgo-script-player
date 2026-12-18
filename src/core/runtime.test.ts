@@ -264,4 +264,170 @@ describe('ScriptRuntime seek, cancellation & live inspector tracking', () => {
     runtime.dispose()
     audio.dispose()
   })
+
+  it('pauses on choice blocks, branches exclusively, records history, and supports rollback re-selection', async () => {
+    const loader = new AssetLoader()
+    vi.spyOn(loader, 'loadTexture').mockResolvedValue(Texture.WHITE)
+    const audio = new AudioEngine(loader, 'JP')
+    const runtime = new ScriptRuntime(audio, loader)
+
+    const script = [
+      '＠マシュ',
+      '……怎么样？　能看到我吗？',
+      '[k]',
+      '？1：看得很清楚哦！',
+      '？2：非常漂亮！',
+      '？！',
+      '＠マシュ',
+      '……是嘛，那就好！',
+      '[k]',
+      '？1,5010：选线A',
+      '＠マシュ',
+      '分支A回复',
+      '[k]',
+      '？2,6010：选线B',
+      '＠マシュ',
+      '分支B回复',
+      '[k]',
+      '？！',
+      '[branchRouteSelect lblRouteB 94060411 6010]',
+      '＠マシュ',
+      '最终A汇总',
+      '[k]',
+      '[branch lblDone]',
+      '[label lblRouteB]',
+      '＠マシュ',
+      '最终B汇总',
+      '[k]',
+      '[label lblDone]',
+    ].join('\n')
+    runtime.loadParsedScript(parseScript(script, 'CN', '9406041120'))
+
+    // Step 1: pre-choice question
+    const s1 = await runtime.nextStep()
+    expect(s1.dialogue.rawText).toBe('……怎么样？　能看到我吗？')
+
+    // Step 2: pauses on empty-body choice prompt while keeping question visible
+    const s2 = await runtime.nextStep()
+    expect(s2.step).toBe(2)
+    expect(s2.pauseReason).toBe('choice')
+    expect(s2.dialogue.rawText).toBe('……怎么样？　能看到我吗？')
+    expect(s2.choices?.options.map((o) => o.rawText)).toEqual([
+      '看得很清楚哦！',
+      '非常漂亮！',
+    ])
+
+    // Select Option 2 -> skips sibling header cleanly to post-choice dialogue (Step 3)
+    const s3 = await runtime.selectChoice(1)
+    expect(s3.step).toBe(3)
+    expect(s3.choices).toBeNull()
+    expect(s3.dialogue.rawText).toBe('……是嘛，那就好！')
+    expect(s3.history.some((h) => h.isChoice && h.rawText === '非常漂亮！' && h.step === 2)).toBe(true)
+
+    // Step 4: pauses on branched choice prompt
+    const s4 = await runtime.nextStep()
+    expect(s4.step).toBe(4)
+    expect(s4.pauseReason).toBe('choice')
+
+    // Select Option 1 (route 5010) -> Branch A -> skips Branch B -> Final A
+    const s5 = await runtime.selectChoice(0)
+    expect(s5.dialogue.rawText).toBe('分支A回复')
+    const s6 = await runtime.nextStep()
+    expect(s6.dialogue.rawText).toBe('最终A汇总')
+
+    // Roll back to Step 4 choice prompt, re-pick Option 2 (route 6010) -> Branch B -> Final B
+    const back4 = await runtime.seekToStep(4, { instantTarget: true })
+    expect(back4.pauseReason).toBe('choice')
+    const s5b = await runtime.selectChoice(1)
+    expect(s5b.dialogue.rawText).toBe('分支B回复')
+    const s6b = await runtime.nextStep()
+    expect(s6b.dialogue.rawText).toBe('最终B汇总')
+
+    // Deterministic replay to Step 6 remembers both choices (Step 2 Option 2, Step 4 Option 2)
+    const replay6 = await runtime.seekToStep(6, { instantTarget: true })
+    expect(replay6.dialogue.rawText).toBe('最终B汇总')
+    expect(replay6.history.filter((h) => h.isChoice).map((h) => h.rawText)).toEqual([
+      '非常漂亮！',
+      '选线B',
+    ])
+
+    runtime.dispose()
+    audio.dispose()
+  })
+
+  it('wires [selectionCentering] into choices.centered and excludes ？？ timeout fallback options', async () => {
+    const loader = new AssetLoader()
+    const audio = new AudioEngine(loader, 'JP')
+    const runtime = new ScriptRuntime(audio, loader)
+
+    const script = [
+      '[selectionCentering true]',
+      '？1：通常選択肢A',
+      '？2：通常選択肢B',
+      '？？,5006：選択無し：10.0 SE_23,23_ade891 SE_23,23_ade903',
+      '？！',
+      '[selectionCentering false]',
+      '＠マシュ',
+      '選択完了',
+      '[k]',
+    ].join('\n')
+    runtime.loadParsedScript(parseScript(script, 'JP', '9408791260'))
+
+    const s1 = await runtime.nextStep()
+    expect(s1.pauseReason).toBe('choice')
+    expect(s1.choices?.centered).toBe(true)
+    expect(s1.choices?.options.map((o) => o.rawText)).toEqual([
+      '通常選択肢A',
+      '通常選択肢B',
+    ])
+
+    const s2 = await runtime.selectChoice(1)
+    expect(s2.dialogue.rawText).toBe('選択完了')
+    expect(s2.choices).toBeNull()
+
+    runtime.dispose()
+    audio.dispose()
+  })
+
+  it('strips ；hideFlag suffixes and hides options whose hideFlag becomes truthy on loop re-entry', async () => {
+    const loader = new AssetLoader()
+    const audio = new AudioEngine(loader, 'JP')
+    const runtime = new ScriptRuntime(audio, loader)
+
+    const script = [
+      '[label lblLoop]',
+      '？1：質問A；hide_a',
+      '[flag hide_a 1]',
+      '[branch lblAfterA]',
+      '？2：質問B；hide_b',
+      '[branch lblDone]',
+      '？！',
+      '[label lblAfterA]',
+      '＠ジシュカ',
+      '回答A',
+      '[k]',
+      '[branch lblLoop]',
+      '[label lblDone]',
+      '＠ジシュカ',
+      '完了',
+      '[k]',
+    ].join('\n')
+    runtime.loadParsedScript(parseScript(script, 'JP', '9416091440'))
+
+    const s1 = await runtime.nextStep()
+    expect(s1.choices?.options.map((o) => o.rawText)).toEqual(['質問A', '質問B'])
+
+    const s2 = await runtime.selectChoice(0)
+    expect(s2.dialogue.rawText).toBe('回答A')
+
+    const s3 = await runtime.nextStep()
+    expect(s3.pauseReason).toBe('choice')
+    expect(s3.choices?.options.map((o) => o.rawText)).toEqual(['質問B'])
+
+    const s4 = await runtime.selectChoice(0)
+    expect(s4.dialogue.rawText).toBe('完了')
+
+    runtime.dispose()
+    audio.dispose()
+  })
 })

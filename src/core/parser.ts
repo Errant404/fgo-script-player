@@ -78,7 +78,39 @@ function isInlineTextOnlyCommand(name: string): boolean {
  * Excludes bare dialogue lines starting with `？` (e.g. `？` at `JP/0400070710:L81`,
  * `？？？` at `JP/9413931610:L831`).
  */
-const CHOICE_LINE_RE = /^？(?:！|(?:[1-9]\d*|？)(?:,[^：\s]+)*：)/
+const CHOICE_OPTION_RE = /^？([1-9]\d*|？)((?:,[^：\s]+)*)：(.*)$/
+const CHOICE_HIDE_FLAG_RE = /\s*；([^\s；]+)$/
+
+function parseChoiceNode(trimmed: string, line: number): ScriptNode | null {
+  if (trimmed === '？！') {
+    return { kind: 'choiceEnd', line }
+  }
+  const match = CHOICE_OPTION_RE.exec(trimmed)
+  if (!match) {
+    return null
+  }
+  const headToken = match[1]
+  const isTimeoutFallback = headToken === '？'
+  const index = isTimeoutFallback ? null : Number.parseInt(headToken, 10)
+  const params = match[2] ? match[2].slice(1).split(',').filter(Boolean) : []
+  const routeId = params.find((p) => /^\d+$/.test(p))
+  const rawBody = match[3]
+  const hideMatch = CHOICE_HIDE_FLAG_RE.exec(rawBody)
+  const hideFlag = hideMatch?.[1]
+  const rawText = hideMatch
+    ? rawBody.slice(0, hideMatch.index).trimEnd()
+    : rawBody
+  return {
+    kind: 'choice',
+    index,
+    rawText,
+    ...(routeId ? { routeId } : {}),
+    ...(hideFlag ? { hideFlag } : {}),
+    params,
+    isTimeoutFallback,
+    line,
+  }
+}
 
 function isPureCommandLine(trimmed: string): boolean {
   if (!STANDALONE_TAGS_RE.test(trimmed)) {
@@ -181,8 +213,14 @@ export function parseScript(
       continue
     }
 
-    if (trimmed.startsWith('＄') || trimmed.startsWith('//') || CHOICE_LINE_RE.test(trimmed)) {
+    if (trimmed.startsWith('＄') || trimmed.startsWith('//')) {
       nodes.push({ kind: 'comment', raw: trimmed, line: lineNum })
+      continue
+    }
+
+    const choiceNode = parseChoiceNode(trimmed, lineNum)
+    if (choiceNode) {
+      nodes.push(choiceNode)
       continue
     }
 

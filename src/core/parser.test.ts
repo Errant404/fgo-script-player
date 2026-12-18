@@ -56,7 +56,7 @@ describe('parser & color utilities', () => {
     expect(parseFadeColor('D').valid).toBe(false)
   })
 
-  it('classifies all JP choice-line forms as non-dialogue while preserving bare ？ dialogue', () => {
+  it('parses all JP choice-line forms into structured choice nodes while preserving bare ？ dialogue', () => {
     const raw = [
       '？1：……何かの鳴き声……？',
       '？1,5010：クリストファー君！',
@@ -64,6 +64,7 @@ describe('parser & color utilities', () => {
       '？1,1000,saveMaterial：それはどういう……？',
       '？1,7000,none,trueRoute：頭突き！',
       '？？,5006：選択無し：10.0 SE_23,23_ade891 SE_23,23_ade903',
+      '？1：ジシュカは味方なの？；hide_sel1',
       '？！',
       '？',
       '？？？',
@@ -71,15 +72,51 @@ describe('parser & color utilities', () => {
 
     const parsed = parseScript(raw, 'JP', '9406041120')
     expect(parsed.nodes.map((n) => n.kind)).toEqual([
-      'comment',
-      'comment',
-      'comment',
-      'comment',
-      'comment',
-      'comment',
-      'comment',
+      'choice',
+      'choice',
+      'choice',
+      'choice',
+      'choice',
+      'choice',
+      'choice',
+      'choiceEnd',
       'text',
       'text',
     ])
+    expect(parsed.nodes[0]).toEqual({
+      kind: 'choice',
+      index: 1,
+      rawText: '……何かの鳴き声……？',
+      params: [],
+      isTimeoutFallback: false,
+      line: 1,
+    })
+    expect(parsed.nodes[3]).toEqual({
+      kind: 'choice',
+      index: 1,
+      rawText: 'それはどういう……？',
+      routeId: '1000',
+      params: ['1000', 'saveMaterial'],
+      isTimeoutFallback: false,
+      line: 4,
+    })
+    expect(parsed.nodes[5]).toEqual({
+      kind: 'choice',
+      index: null,
+      rawText: '選択無し：10.0 SE_23,23_ade891 SE_23,23_ade903',
+      routeId: '5006',
+      params: ['5006'],
+      isTimeoutFallback: true,
+      line: 6,
+    })
+    expect(parsed.nodes[6]).toEqual({
+      kind: 'choice',
+      index: 1,
+      rawText: 'ジシュカは味方なの？',
+      hideFlag: 'hide_sel1',
+      params: [],
+      isTimeoutFallback: false,
+      line: 7,
+    })
   })
 })

@@ -13,7 +13,7 @@ import {
   parseDialogueTokens,
   parseSpeakerTokens,
 } from '../core/dialogueText.ts'
-import type { DialogueState, Region } from '../core/types.ts'
+import type { ChoicePromptState, DialogueState, Region } from '../core/types.ts'
 import { renderDialogueTokens } from './utils/dialogueRender.tsx'
 
 export interface DialogueBoxHandle {
@@ -23,11 +23,14 @@ export interface DialogueBoxHandle {
 
 export interface DialogueBoxProps {
   dialogue: DialogueState
+  choices?: ChoicePromptState | null
+  masterGender?: 'male' | 'female'
   region?: Region
   awaitingAdvance: boolean
   ended?: boolean
   waitingTouch?: boolean
   onAdvanceClick?: () => void
+  onSelectChoice?: (index: number) => void
   onReplayScript?: () => void
   onNextScript?: () => void
   onTypingChange?: (typing: boolean) => void
@@ -45,11 +48,14 @@ export const DialogueBox = forwardRef<DialogueBoxHandle, DialogueBoxProps>(
   function DialogueBox(
     {
       dialogue,
+      choices = null,
+      masterGender = 'male',
       region = 'JP',
       awaitingAdvance,
       ended = false,
       waitingTouch = false,
       onAdvanceClick,
+      onSelectChoice,
       onReplayScript,
       onNextScript,
       onTypingChange,
@@ -94,6 +100,10 @@ export const DialogueBox = forwardRef<DialogueBoxHandle, DialogueBoxProps>(
 
     const rafIdRef = useRef<number | null>(null)
     const shakeRafIdRef = useRef<number | null>(null)
+    const revealProgressRef = useRef<{ commitId: number; count: number }>({
+      commitId: dialogue.commitId,
+      count: initialRevealCount,
+    })
     const [shakeState, setShakeState] = useState<{
       triggerId: number
       x: number
@@ -122,6 +132,10 @@ export const DialogueBox = forwardRef<DialogueBoxHandle, DialogueBoxProps>(
             window.cancelAnimationFrame(rafIdRef.current)
             rafIdRef.current = null
           }
+          revealProgressRef.current = {
+            commitId: dialogue.commitId,
+            count: totalUnits,
+          }
           setRevealState({ commitId: dialogue.commitId, count: totalUnits })
         },
       }),
@@ -132,6 +146,13 @@ export const DialogueBox = forwardRef<DialogueBoxHandle, DialogueBoxProps>(
       if (rafIdRef.current !== null) {
         window.cancelAnimationFrame(rafIdRef.current)
         rafIdRef.current = null
+      }
+
+      if (revealProgressRef.current.commitId !== dialogue.commitId) {
+        revealProgressRef.current = {
+          commitId: dialogue.commitId,
+          count: initialRevealCount,
+        }
       }
 
       if (
@@ -150,7 +171,13 @@ export const DialogueBox = forwardRef<DialogueBoxHandle, DialogueBoxProps>(
         }
       }
 
-      let currentCount = initialRevealCount
+      let currentCount = Math.max(
+        initialRevealCount,
+        revealProgressRef.current.count,
+      )
+      if (currentCount >= totalUnits) {
+        return
+      }
       let fracUnit = 0
       let lastTime = performance.now()
 
@@ -168,7 +195,15 @@ export const DialogueBox = forwardRef<DialogueBoxHandle, DialogueBoxProps>(
 
         if (stepped.count > currentCount) {
           currentCount = stepped.count
-          setRevealState({ commitId: dialogue.commitId, count: currentCount })
+          revealProgressRef.current = {
+            commitId: dialogue.commitId,
+            count: currentCount,
+          }
+          setRevealState((prev) =>
+            prev.commitId === dialogue.commitId && prev.count >= currentCount
+              ? prev
+              : { commitId: dialogue.commitId, count: currentCount },
+          )
         }
 
         if (currentCount < totalUnits) {
@@ -284,6 +319,48 @@ export const DialogueBox = forwardRef<DialogueBoxHandle, DialogueBoxProps>(
               </button>
             )}
           </div>
+        </div>
+      )
+    }
+
+    const hasChoices = Boolean(choices && choices.options.length > 0)
+    if (hasChoices && choices) {
+      const choicesClass = choices.centered
+        ? 'choices-panel choices-panel--centered'
+        : 'choices-panel'
+      return (
+        <div
+          className={choicesClass}
+          data-testid="choice-list"
+          data-centered={choices.centered ? 'true' : 'false'}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {choices.options.map((opt, idx) => {
+            const optTokens = parseDialogueTokens(opt.rawText, {
+              gender: masterGender,
+            })
+            const renderedOption = renderDialogueTokens(
+              optTokens,
+              countRevealUnits(optTokens),
+              { region },
+            )
+            return (
+              <button
+                key={`${choices.blockLine}-${opt.line}-${idx}`}
+                type="button"
+                className="choice-btn"
+                data-testid={`choice-option-${idx + 1}`}
+                data-choice-index={opt.index ?? ''}
+                data-choice-route={opt.routeId ?? ''}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onSelectChoice?.(idx)
+                }}
+              >
+                {renderedOption}
+              </button>
+            )
+          })}
         </div>
       )
     }

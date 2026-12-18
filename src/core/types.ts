@@ -10,10 +10,40 @@ export interface ParsedCommand {
   inline?: boolean
 }
 
+export interface ChoiceOption {
+  index: number | null
+  rawText: string
+  routeId?: string
+  hideFlag?: string
+  params: string[]
+  isTimeoutFallback: boolean
+  line: number
+  startPc: number
+  endPc: number
+}
+
+export interface ChoicePromptState {
+  blockLine: number
+  endLine: number
+  centered: boolean
+  options: ChoiceOption[]
+}
+
 export type ScriptNode =
   | { kind: 'command'; command: ParsedCommand }
   | { kind: 'speaker'; raw: string; line: number }
   | { kind: 'text'; raw: string; line: number }
+  | {
+      kind: 'choice'
+      index: number | null
+      rawText: string
+      routeId?: string
+      hideFlag?: string
+      params: string[]
+      isTimeoutFallback: boolean
+      line: number
+    }
+  | { kind: 'choiceEnd'; line: number }
   | { kind: 'blank'; line: number }
   | { kind: 'comment'; raw: string; line: number }
 
@@ -256,6 +286,7 @@ export interface HistoryEntry {
   speaker: string
   rawText: string
   sourceRange: [number, number] | null
+  isChoice?: boolean
 }
 
 export interface BgmTelemetry {
@@ -386,6 +417,7 @@ export interface RuntimeState {
   masterGender?: 'male' | 'female'
   charaTalk: CharacterTalkState
   dialogue: DialogueState
+  choices?: ChoicePromptState | null
   backlogOnly?: boolean
   warBoard?: WarBoardState
   history: HistoryEntry[]
@@ -1192,6 +1224,7 @@ export interface CommandContext {
   isRouteSelected?(questId: string, routeId: string): boolean
   isRevivalEvent?(): boolean
   skipNextSelectionBlock?(): boolean
+  setSelectionCentered?(centered: boolean): void
   hasSvtEquip?(svtEquipId: string): boolean
   getGrandSvtCount?(): number
   setAdvState?(state: AdvCutsceneState | null): void

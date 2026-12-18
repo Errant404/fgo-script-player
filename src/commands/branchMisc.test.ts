@@ -70,13 +70,21 @@ describe('[selectionUse], [branchNotHaveSvtEquip], and [branchSetGrandSvtCount]'
     runtime.loadParsedScript(parseScript(raw, 'JP', '0100072051'))
 
     runtime.setMasterGender('male')
-    const sMale = await runtime.nextStep()
+    const sPromptMale = await runtime.nextStep()
+    expect(sPromptMale.pauseReason).toBe('choice')
+    expect(sPromptMale.choices?.options.map((o) => o.rawText)).toEqual(['男性選択肢'])
+    const sMale = await runtime.selectChoice(0)
     expect(sMale.flags).toEqual({ MALE: 'true', FEMALE: 'false' })
+    expect(sMale.dialogue.rawText).toBe('選択後')
     expect(sMale.gaps).toEqual([])
 
     runtime.setMasterGender('female')
-    const sFemale = await runtime.seekToStep(1)
+    const sPromptFemale = await runtime.seekToStep(1)
+    expect(sPromptFemale.pauseReason).toBe('choice')
+    expect(sPromptFemale.choices?.options.map((o) => o.rawText)).toEqual(['女性選択肢'])
+    const sFemale = await runtime.selectChoice(0)
     expect(sFemale.flags).toEqual({ MALE: 'false', FEMALE: 'true' })
+    expect(sFemale.dialogue.rawText).toBe('選択後')
 
     runtime.dispose()
     audio.dispose()

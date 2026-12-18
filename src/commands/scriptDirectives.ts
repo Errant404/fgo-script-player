@@ -80,7 +80,9 @@ export const selectionCenteringCommand = registerCommand({
         raw,
         `Expected [selectionCentering true|false]: ${raw}`,
       )
+      return
     }
+    ctx.setSelectionCentered?.(parsed)
   },
 })
 

@@ -424,6 +424,8 @@ export function App() {
 
   const isEnded = state.pauseReason === 'end'
   const isWaitingTouch = state.pauseReason === 'wait:touch'
+  const isChoicePaused =
+    state.pauseReason === 'choice' && Boolean(state.choices?.options.length)
 
   const handleAdvance = useCallback(() => {
     if (!parsedScript || state.loading) return
@@ -436,9 +438,16 @@ export function App() {
       dialogueBoxRef.current.snapComplete()
       return
     }
-    if (isEnded) return
+    if (isEnded || isChoicePaused) return
     void services.runtime.nextStep()
-  }, [isEnded, parsedScript, services, state.dialogue.visible, state.loading])
+  }, [
+    isChoicePaused,
+    isEnded,
+    parsedScript,
+    services,
+    state.dialogue.visible,
+    state.loading,
+  ])
 
   const handlePrevStep = useCallback(() => {
     if (!parsedScript || state.loading || state.step <= 1) return
@@ -540,6 +549,7 @@ export function App() {
       !showSettings &&
       !uiHidden &&
       !isEnded &&
+      !isChoicePaused &&
       !isDialogueTyping
 
     if (!canAutoAdvance) return
@@ -558,6 +568,7 @@ export function App() {
   }, [
     handleAdvance,
     isDialogueTyping,
+    isChoicePaused,
     isEnded,
     parsedScript,
     settings.autoDelayMs,
@@ -772,11 +783,17 @@ export function App() {
             <DialogueBox
               ref={dialogueBoxRef}
               dialogue={state.dialogue}
+              choices={state.choices}
+              masterGender={settings.masterGender}
               region={activeRegion}
               awaitingAdvance={state.paused && state.pauseReason === 'k'}
               ended={isEnded}
               waitingTouch={isWaitingTouch}
               onAdvanceClick={handleAdvance}
+              onSelectChoice={(idx) => {
+                void services.audio.resumeOnUserGesture()
+                void services.runtime.selectChoice(idx)
+              }}
               onReplayScript={handleReplay}
               onNextScript={nextPlaylistItem ? handleGoNextPlaylist : undefined}
               onTypingChange={setIsDialogueTyping}
@@ -918,6 +935,7 @@ export function App() {
       {showSelector && (
         <ChapterSelector
           region={activeRegion}
+          currentSelection={selection}
           onSelectScript={loadScript}
           lastProgress={lastProgress}
           onClose={() => setShowSelector(false)}
@@ -930,6 +948,7 @@ export function App() {
         <HistoryDrawer
           entries={state.history}
           region={activeRegion}
+          masterGender={settings.masterGender}
           onRollback={handleRollback}
           onClose={() => setShowHistory(false)}
           labels={{
@@ -938,6 +957,7 @@ export function App() {
             rollback: t.rollback,
             close: t.close,
             narration: t.narration,
+            choiceSelected: t.choiceSelected,
           }}
         />
       )}

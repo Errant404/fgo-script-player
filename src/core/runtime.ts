@@ -7,6 +7,8 @@ import type {
   AudioController,
   CharacterSlotState,
   CharacterTalkState,
+  ChoiceOption,
+  ChoicePromptState,
   CommandContext,
   DialogueState,
   FsmObjectState,
@@ -111,6 +113,11 @@ export class ScriptRuntime {
   private stepJumpCount = 0
   private charaTalk: CharacterTalkState = createDefaultCharaTalk()
   private dialogue: DialogueState = createEmptyDialogue()
+  private selectionCentered = false
+  private activeChoices: ChoicePromptState | null = null
+  private activeChoiceBlockRange: [number, number] | null = null
+  private recordedChoices: Record<number, number> = {}
+  private choiceRouteKeys = new Set<string>()
   private backlogOnly = false
   private warBoard: WarBoardState = createEmptyWarBoard()
   private messageShakeTriggerSeq = 0
@@ -409,6 +416,15 @@ export class ScriptRuntime {
           : null,
         shake: this.dialogue.shake ? { ...this.dialogue.shake } : null,
       },
+      choices: this.activeChoices
+        ? {
+            ...this.activeChoices,
+            options: this.activeChoices.options.map((opt) => ({
+              ...opt,
+              params: [...opt.params],
+            })),
+          }
+        : null,
       backlogOnly: this.backlogOnly,
       warBoard: {
         talkScreen: this.warBoard.talkScreen,
@@ -465,6 +481,8 @@ export class ScriptRuntime {
   loadParsedScript(script: ParsedScript): void {
     this.abortExecution()
     this.script = script
+    this.recordedChoices = {}
+    this.clearChoiceRouteOverrides()
     this.resetInternalState()
     this.stage?.setRenderPaused?.(false)
     this.suppressEmit = false
@@ -499,6 +517,9 @@ export class ScriptRuntime {
     this.stepJumpCount = 0
     this.charaTalk = createDefaultCharaTalk()
     this.dialogue = createEmptyDialogue()
+    this.selectionCentered = false
+    this.activeChoices = null
+    this.activeChoiceBlockRange = null
     this.backlogOnly = false
     this.warBoard = createEmptyWarBoard()
     this.history = []
@@ -566,8 +587,188 @@ export class ScriptRuntime {
     }
   }
 
+  /**
+   * Selects a choice option while paused on a choice prompt (`pauseReason === 'choice'`),
+   * records the selection for deterministic seek/rollback, updates route flags/history,
+   * and advances into the selected branch.
+   */
+  async selectChoice(optionIndex: number): Promise<RuntimeState> {
+    if (!this.script || !this.activeChoices) {
+      return this.nextStep()
+    }
+    const block = this.activeChoices
+    const clampedIdx = Math.max(
+      0,
+      Math.min(block.options.length - 1, Math.floor(optionIndex)),
+    )
+    const chosen = block.options[clampedIdx]
+    if (!chosen) {
+      return this.nextStep()
+    }
+
+    for (const keyStep of Object.keys(this.recordedChoices)) {
+      const stepNum = Number(keyStep)
+      if (stepNum > this.step) {
+        delete this.recordedChoices[stepNum]
+      }
+    }
+    this.recordedChoices[this.step] = clampedIdx
+
+    this.applyChoiceBranchInternal(block, chosen)
+    return this.nextStep()
+  }
+
+  private clearChoiceRouteOverrides(): void {
+    for (const key of this.choiceRouteKeys) {
+      delete this.routeSelectOverrides[key]
+    }
+    this.choiceRouteKeys.clear()
+  }
+
+  private applyChoiceBranchInternal(
+    block: ChoicePromptState,
+    chosen: ChoiceOption,
+  ): void {
+    const questIdPrefix =
+      this.script && this.script.scriptId.length >= 8
+        ? this.script.scriptId.slice(0, 8)
+        : (this.script?.scriptId ?? '')
+
+    for (const opt of block.options) {
+      if (!opt.routeId || !questIdPrefix) continue
+      const key = this.routeKey(questIdPrefix, opt.routeId)
+      if (!key) continue
+      this.choiceRouteKeys.add(key)
+      this.routeSelectOverrides[key] = opt.routeId === chosen.routeId
+    }
+
+    this.history.push({
+      step: this.step,
+      speaker: '',
+      rawText: chosen.rawText,
+      sourceRange: [chosen.line, chosen.line],
+      isChoice: true,
+    })
+
+    const choiceEndPc = this.findChoiceBlockEndPc(block)
+    this.activeChoices = null
+    this.activeChoiceBlockRange = [chosen.startPc, choiceEndPc]
+    this.pc = chosen.startPc
+    this.paused = false
+    this.pauseReason = null
+  }
+
+  private findChoiceBlockEndPc(block: ChoicePromptState): number {
+    if (!this.script) return this.pc
+    const nodes = this.script.nodes
+    const lastOptionEnd = block.options[block.options.length - 1]?.endPc ?? this.pc
+    for (let i = Math.max(0, lastOptionEnd); i < nodes.length; i++) {
+      if (nodes[i]?.kind === 'choiceEnd') {
+        return i + 1
+      }
+    }
+    return lastOptionEnd
+  }
+
+  private scanChoiceBlock(firstHeaderPc: number): ChoicePromptState | null {
+    if (!this.script) return null
+    const nodes = this.script.nodes
+    const headers: Array<{
+      pc: number
+      index: number | null
+      rawText: string
+      routeId?: string
+      hideFlag?: string
+      params: string[]
+      isTimeoutFallback: boolean
+      line: number
+    }> = []
+    let endPc = nodes.length
+    let endLine =
+      nodes[firstHeaderPc]?.kind === 'choice' ? nodes[firstHeaderPc].line : 1
+
+    for (let i = firstHeaderPc; i < nodes.length; i++) {
+      const n = nodes[i]
+      if (n.kind === 'choice') {
+        headers.push({
+          pc: i,
+          index: n.index,
+          rawText: n.rawText,
+          routeId: n.routeId,
+          hideFlag: n.hideFlag,
+          params: [...n.params],
+          isTimeoutFallback: n.isTimeoutFallback,
+          line: n.line,
+        })
+        endLine = n.line
+      } else if (n.kind === 'choiceEnd') {
+        endPc = i + 1
+        endLine = n.line
+        break
+      } else if (
+        headers.length > 0 &&
+        n.kind === 'command' &&
+        n.command.name === 'selectionUse'
+      ) {
+        endPc = i
+        break
+      }
+    }
+
+    if (headers.length === 0) return null
+
+    const isFlagTruthy = (value: string | undefined): boolean =>
+      value !== undefined && value !== '' && value !== 'false' && value !== '0'
+
+    const builtOptions: ChoiceOption[] = headers.map((hdr, idx) => ({
+      index: hdr.index,
+      rawText: hdr.rawText,
+      ...(hdr.routeId ? { routeId: hdr.routeId } : {}),
+      ...(hdr.hideFlag ? { hideFlag: hdr.hideFlag } : {}),
+      params: hdr.params,
+      isTimeoutFallback: hdr.isTimeoutFallback,
+      line: hdr.line,
+      startPc: hdr.pc + 1,
+      endPc:
+        idx + 1 < headers.length
+          ? headers[idx + 1].pc
+          : Math.max(hdr.pc + 1, endPc - 1),
+    }))
+
+    const visibleOptions = builtOptions.filter(
+      (o) => !o.isTimeoutFallback && !(o.hideFlag && isFlagTruthy(this.flags[o.hideFlag])),
+    )
+    const options =
+      visibleOptions.length > 0
+        ? visibleOptions
+        : builtOptions.filter((o) => !o.isTimeoutFallback)
+    const finalOptions = options.length > 0 ? options : builtOptions
+
+    return {
+      blockLine: headers[0].line,
+      endLine,
+      centered: this.selectionCentered,
+      options: finalOptions,
+    }
+  }
+
   private async runNextStepInternal(instant: boolean): Promise<RuntimeState> {
     if (!this.script) return this.getState()
+
+    if (this.activeChoices) {
+      const block = this.activeChoices
+      const savedIdx = this.recordedChoices[this.step] ?? 0
+      const clampedIdx = Math.max(
+        0,
+        Math.min(block.options.length - 1, savedIdx),
+      )
+      const chosen = block.options[clampedIdx]
+      if (chosen) {
+        this.applyChoiceBranchInternal(block, chosen)
+      } else {
+        this.activeChoices = null
+      }
+    }
 
     if (this.ended || this.pc >= this.script.nodes.length) {
       this.ended = true
@@ -599,6 +800,40 @@ export class ScriptRuntime {
       this.pc += 1
 
       if (node.kind === 'blank' || node.kind === 'comment') {
+        continue
+      }
+
+      if (node.kind === 'choiceEnd') {
+        if (this.activeChoiceBlockRange) {
+          this.activeChoiceBlockRange = null
+        }
+        continue
+      }
+
+      if (node.kind === 'choice') {
+        if (
+          this.activeChoiceBlockRange &&
+          this.pc - 1 >= this.activeChoiceBlockRange[0] &&
+          this.pc - 1 < this.activeChoiceBlockRange[1]
+        ) {
+          this.pc = this.activeChoiceBlockRange[1]
+          this.activeChoiceBlockRange = null
+          continue
+        }
+
+        const block = this.scanChoiceBlock(this.pc - 1)
+        if (block && block.options.length > 0) {
+          if (this.pendingTextLines.length > 0 || this.pendingSpeaker !== '') {
+            this.commitDialogueInternal(node.line, instant)
+          }
+          if (stepStartLine === null) stepStartLine = block.blockLine
+          stepEndLine = block.endLine
+          this.sourceRange = [stepStartLine, stepEndLine]
+          this.activeChoices = block
+          this.paused = true
+          this.pauseReason = 'choice'
+          break
+        }
         continue
       }
 
@@ -1032,6 +1267,10 @@ export class ScriptRuntime {
         if (isStale()) return false
         return this.skipNextSelectionBlockInternal()
       },
+      setSelectionCentered: (centered) => {
+        if (isStale()) return
+        this.selectionCentered = centered
+      },
       hasSvtEquip: (svtEquipId) => this.hasSvtEquip(svtEquipId),
       getGrandSvtCount: () => this.grandSvtCount,
       setAdvState: (state) => {
@@ -1401,14 +1640,12 @@ export class ScriptRuntime {
     let seenChoiceStart = false
     for (let i = this.pc; i < nodes.length; i++) {
       const node = nodes[i]
-      if (node.kind === 'comment') {
-        if (node.raw === '？！') {
-          this.pc = i + 1
-          return true
-        }
-        if (node.raw.startsWith('？')) {
-          seenChoiceStart = true
-        }
+      if (node.kind === 'choiceEnd') {
+        this.pc = i + 1
+        return true
+      }
+      if (node.kind === 'choice') {
+        seenChoiceStart = true
       } else if (
         seenChoiceStart &&
         node.kind === 'command' &&

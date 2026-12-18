@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { getMessages, REGION_LABELS } from '../i18n/index.ts'
 import {
   buildWarPlaylist,
@@ -43,6 +43,7 @@ export interface ScriptSelection {
 interface ChapterSelectorProps {
   region: Region
   onSelectScript: (selection: ScriptSelection) => void
+  currentSelection?: ScriptSelection | null
   lastProgress: SavedProgress | null
   onClose?: () => void
   canClose: boolean
@@ -50,15 +51,40 @@ interface ChapterSelectorProps {
 
 type WarCategory = 'main' | 'event' | 'other'
 
+function isAbortError(err: unknown): boolean {
+  return (
+    (err instanceof DOMException && err.name === 'AbortError') ||
+    (err instanceof Error && err.name === 'AbortError')
+  )
+}
+
+function classifyWarCategory(war: WarBasic): WarCategory {
+  const isMain = war.flags?.includes('mainScenario')
+  if (isMain) return 'main'
+  if (war.eventId > 0) return 'event'
+  return 'other'
+}
+
 export function ChapterSelector({
   region,
   onSelectScript,
+  currentSelection = null,
   lastProgress,
   onClose,
   canClose,
 }: ChapterSelectorProps) {
   const [browseRegion, setBrowseRegion] = useState<Region>(region)
   const t = getMessages(browseRegion)
+
+  const contextSource =
+    currentSelection && currentSelection.region === browseRegion
+      ? currentSelection
+      : lastProgress && lastProgress.region === browseRegion
+        ? lastProgress
+        : null
+  const contextWarId = contextSource?.warId ?? null
+  const contextQuestId = contextSource?.questId ?? null
+  const contextScriptId = contextSource?.scriptId ?? null
 
   const [warsState, setWarsState] = useState<{
     region: Region | null
@@ -70,13 +96,23 @@ export function ChapterSelector({
   const [search, setSearch] = useState('')
   const [directScriptId, setDirectScriptId] = useState('')
 
-  const [selectedWarId, setSelectedWarId] = useState<number | null>(null)
+  const [selectedWarId, setSelectedWarId] = useState<number | null>(
+    () => currentSelection?.warId ?? (lastProgress?.region === region ? (lastProgress.warId ?? null) : null),
+  )
   const [detailState, setDetailState] = useState<{
     key: string | null
     detail: WarNice | null
     error: string | null
   }>({ key: null, detail: null, error: null })
   const [selectedQuestType, setSelectedQuestType] = useState<string>('main')
+  const userNavigatedRef = useRef(false)
+  const currentItemRef = useRef<HTMLButtonElement | null>(null)
+
+  useEffect(() => {
+    if (!userNavigatedRef.current && selectedWarId === null && contextWarId !== null) {
+      setSelectedWarId(contextWarId)
+    }
+  }, [contextWarId, selectedWarId])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -84,10 +120,16 @@ export function ChapterSelector({
       .then((list) => {
         if (!controller.signal.aborted) {
           setWarsState({ region: browseRegion, list, error: null })
+          if (contextWarId !== null) {
+            const matchedWar = list.find((w) => w.id === contextWarId)
+            if (matchedWar) {
+              setCategory(classifyWarCategory(matchedWar))
+            }
+          }
         }
       })
       .catch((err: unknown) => {
-        if (!controller.signal.aborted) {
+        if (!controller.signal.aborted && !isAbortError(err)) {
           setWarsState({
             region: browseRegion,
             list: [],
@@ -99,7 +141,7 @@ export function ChapterSelector({
     return () => {
       controller.abort()
     }
-  }, [browseRegion])
+  }, [browseRegion, contextWarId])
 
   const detailKey =
     selectedWarId !== null ? `${browseRegion}:${selectedWarId}` : null
@@ -113,11 +155,22 @@ export function ChapterSelector({
         if (!controller.signal.aborted) {
           setDetailState({ key: detailKey, detail, error: null })
           const groups = extractWarQuestGroups(detail)
-          setSelectedQuestType(groups[0]?.questType ?? 'main')
+          const matchingGroup =
+            groups.find((g) =>
+              g.items.some(
+                (item) =>
+                  (contextQuestId !== null && item.quest.id === contextQuestId) ||
+                  (contextScriptId !== null &&
+                    item.quest.phaseScripts?.some((ps) =>
+                      ps.scripts.some((sc) => sc.scriptId === contextScriptId),
+                    )),
+              ),
+            ) ?? groups[0]
+          setSelectedQuestType(matchingGroup?.questType ?? 'main')
         }
       })
       .catch((err: unknown) => {
-        if (!controller.signal.aborted) {
+        if (!controller.signal.aborted && !isAbortError(err)) {
           setDetailState({
             key: detailKey,
             detail: null,
@@ -129,7 +182,12 @@ export function ChapterSelector({
     return () => {
       controller.abort()
     }
-  }, [browseRegion, selectedWarId, detailKey])
+  }, [browseRegion, selectedWarId, detailKey, contextQuestId, contextScriptId])
+
+  useEffect(() => {
+    if (detailKey === null || detailState.key !== detailKey) return
+    currentItemRef.current?.scrollIntoView({ block: 'center' })
+  }, [detailKey, detailState.key, selectedQuestType])
 
   const loadingWars = warsState.region !== browseRegion
   const wars = useMemo(
@@ -223,6 +281,7 @@ export function ChapterSelector({
               aria-label={t.region}
               value={browseRegion}
               onChange={(e) => {
+                userNavigatedRef.current = true
                 setBrowseRegion(e.target.value as Region)
                 setSelectedWarId(null)
               }}
@@ -328,8 +387,13 @@ export function ChapterSelector({
                   <button
                     key={war.id}
                     type="button"
-                    className="war-item"
-                    onClick={() => setSelectedWarId(war.id)}
+                    className={
+                      contextWarId === war.id ? 'war-item is-current' : 'war-item'
+                    }
+                    onClick={() => {
+                      userNavigatedRef.current = true
+                      setSelectedWarId(war.id)
+                    }}
                   >
                     <span className="war-title">
                       {war.longName.replace(/\n/g, ' — ')}
@@ -345,7 +409,14 @@ export function ChapterSelector({
         ) : (
           <>
             <div className="selector-toolbar">
-              <button type="button" onClick={() => setSelectedWarId(null)}>
+              <button
+                type="button"
+                data-testid="btn-back-to-wars"
+                onClick={() => {
+                  userNavigatedRef.current = true
+                  setSelectedWarId(null)
+                }}
+              >
                 ← {t.backToWars}
               </button>
               <strong>
@@ -385,8 +456,17 @@ export function ChapterSelector({
                       </div>
                       <div className="script-chips">
                         <button
+                          ref={
+                            contextScriptId === openingScriptId
+                              ? currentItemRef
+                              : undefined
+                          }
                           type="button"
-                          className="script-chip"
+                          className={
+                            contextScriptId === openingScriptId
+                              ? 'script-chip is-current'
+                              : 'script-chip'
+                          }
                           onClick={() =>
                             onSelectScript({
                               region: browseRegion,
@@ -427,12 +507,20 @@ export function ChapterSelector({
                           </div>
                           <div className="script-chips">
                             {sortedPhases.map((ps) =>
-                              ps.scripts.map((sc, idx) => (
-                                <button
-                                  key={`${ps.phase}-${sc.scriptId}-${idx}`}
-                                  type="button"
-                                  className="script-chip"
-                                  onClick={() =>
+                              ps.scripts.map((sc, idx) => {
+                                const isCurrentScript =
+                                  contextScriptId === sc.scriptId
+                                return (
+                                  <button
+                                    key={`${ps.phase}-${sc.scriptId}-${idx}`}
+                                    ref={isCurrentScript ? currentItemRef : undefined}
+                                    type="button"
+                                    className={
+                                      isCurrentScript
+                                        ? 'script-chip is-current'
+                                        : 'script-chip'
+                                    }
+                                    onClick={() =>
                                     onSelectScript({
                                       region: browseRegion,
                                       scriptId: sc.scriptId,
@@ -454,10 +542,11 @@ export function ChapterSelector({
                                       resumeStep: 1,
                                     })
                                   }
-                                >
-                                  P{ps.phase}-{idx + 1} ({sc.scriptId})
-                                </button>
-                              )),
+                                  >
+                                    P{ps.phase}-{idx + 1} ({sc.scriptId})
+                                  </button>
+                                )
+                              }),
                             )}
                           </div>
                         </div>
