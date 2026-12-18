@@ -2,8 +2,12 @@ import type { Texture } from 'pixi.js'
 import { registerCommand } from '../core/registry.ts'
 import { DEFAULT_SUB_CAMERA_CHANNEL } from '../renderer/layers/SubCamera.ts'
 import { resolveFsOffsetX } from './charaFSPositions.ts'
-import { parseCoordPair, parseNonNegativeFloat } from './parseArgs.ts'
-export { parseCoordPair }
+import {
+  isChannelToken,
+  parseCoordPair,
+  parseNonNegativeFloat,
+} from './parseArgs.ts'
+export { isChannelToken, parseCoordPair }
 
 export interface ParsedCharaLayerArgs {
   slot: string
@@ -43,10 +47,6 @@ const NORMAL_PLANE_TOKENS = new Set([
   'noraml',
   'snormal',
 ])
-
-export function isChannelToken(token: string | undefined): boolean {
-  return Boolean(token && token.startsWith('#'))
-}
 
 function parseRgbaCsv(
   token: string | undefined,

@@ -95,3 +95,25 @@ export function parsePositionToken(
   }
   return { x: num, y: bareXResetsY ? 0 : fallbackY }
 }
+
+/**
+ * Returns true when `token` is a `#A`..`#D` / `#MASK` sub-camera channel prefix.
+ */
+export function isChannelToken(token: string | undefined): boolean {
+  return Boolean(token && token.startsWith('#'))
+}
+
+/**
+ * Extracts an optional leading `#channel` prefix from `args`, defaulting to
+ * `defaultChannel` (`#A`) when omitted.
+ */
+export function parseChannelPrefix(
+  args: string[],
+  defaultChannel = '#A',
+): { channel: string; rest: string[] } {
+  const first = args[0]?.trim() ?? ''
+  if (isChannelToken(first)) {
+    return { channel: first.toUpperCase(), rest: args.slice(1) }
+  }
+  return { channel: defaultChannel, rest: args }
+}

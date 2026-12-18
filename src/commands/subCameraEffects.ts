@@ -2,14 +2,14 @@ import { registerCommand } from '../core/registry.ts'
 import type { CommandContext } from '../core/types.ts'
 import { DEFAULT_SUB_CAMERA_CHANNEL } from '../renderer/layers/SubCamera.ts'
 import { parseBlurArgs, parseBlurOffArgs } from './blur.ts'
-import { parseCoordPair, parseNonNegativeFloat } from './parseArgs.ts'
+import {
+  parseChannelPrefix as parseSharedChannelPrefix,
+  parseCoordPair,
+  parseNonNegativeFloat,
+} from './parseArgs.ts'
 
 function parseChannelPrefix(args: string[]): { channel: string; rest: string[] } {
-  const first = args[0]?.trim() ?? ''
-  if (first.startsWith('#')) {
-    return { channel: first.toUpperCase(), rest: args.slice(1) }
-  }
-  return { channel: DEFAULT_SUB_CAMERA_CHANNEL, rest: args }
+  return parseSharedChannelPrefix(args, DEFAULT_SUB_CAMERA_CHANNEL)
 }
 
 /**

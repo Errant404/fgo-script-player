@@ -1,5 +1,5 @@
 import { registerCommand } from '../core/registry.ts'
-import { parseNonNegativeFloat } from './parseArgs.ts'
+import { parseCoordPair, parseNonNegativeFloat } from './parseArgs.ts'
 
 export interface ParsedCameraMoveEaseArgs {
   x: number
@@ -20,16 +20,6 @@ export interface ParsedCameraRollMoveArgs {
   angleDeg: number
 }
 
-function parseXYPair(token: string | undefined): { x: number; y: number } | null {
-  if (!token) return null
-  const parts = token.split(',')
-  if (parts.length < 2) return null
-  const x = Number.parseFloat(parts[0])
-  const y = Number.parseFloat(parts[1])
-  if (!Number.isFinite(x) || !Number.isFinite(y)) return null
-  return { x, y }
-}
-
 /**
  * Parses `[cameraMoveEase <x,y> <durationSec> <easeType> [scale]]`:
  * - 4-arg (980/981 JP hits): `[cameraMoveEase -100,0 1.5 easeOutSine 1.2]`
@@ -40,7 +30,7 @@ export function parseCameraMoveEaseArgs(
   args: string[],
 ): ParsedCameraMoveEaseArgs | null {
   if (args.length < 3) return null
-  const coords = parseXYPair(args[0])
+  const coords = parseCoordPair(args[0])
   if (!coords) return null
   const durationSec = parseNonNegativeFloat(args[1])
   if (durationSec === null) return null
@@ -69,7 +59,7 @@ export function parseCameraRollArgs(args: string[]): ParsedCameraRollArgs | null
   const angleDeg = Number.parseFloat((args[0] ?? '').replace(',', '.'))
   if (!Number.isFinite(angleDeg)) return null
   if (args[1] !== undefined) {
-    const coords = parseXYPair(args[1])
+    const coords = parseCoordPair(args[1])
     if (!coords) return null
     return { angleDeg, x: coords.x, y: coords.y }
   }

@@ -11,6 +11,7 @@ import type {
 } from '../../core/types.ts'
 import { lerp, resolvedWaitHandle, Tween } from '../Tween.ts'
 import type { StageLayer } from '../StageLayer.ts'
+import { attachFilter, detachFilter } from '../utils/stageFilter.ts'
 import { resolveWipePatternId } from './Wipe.ts'
 
 const CUTIN_VERTEX = `
@@ -113,17 +114,6 @@ interface ActiveCutinEntry {
   progress: number
   tween: Tween | null
   filter: Filter | null
-}
-
-function attachFilter(sprite: Sprite, filter: Filter): void {
-  const existing = (sprite.filters ?? []).filter((f) => f !== filter)
-  sprite.filters = [...existing, filter]
-}
-
-function detachFilter(sprite: Sprite | null, filter: Filter | null): void {
-  if (!sprite || !filter || !sprite.filters) return
-  const remaining = sprite.filters.filter((f) => f !== filter)
-  sprite.filters = remaining.length > 0 ? remaining : null
 }
 
 function createCutinFilter(
