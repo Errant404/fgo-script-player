@@ -35,6 +35,10 @@ function createEffectStage(
       withFrameFade: false,
     }),
     getCharacterSprites: () => sprites as Record<string, StageCharacterSpriteState>,
+    moveCharacter: (opts) => {
+      effects.moveSlot(opts.slot, opts.toX, opts.toY)
+      return { promise: Promise.resolve(), settleNow: () => {} }
+    },
     playEffect: (opts) => effects.play(opts),
     stopEffect: (name) => effects.stop(name),
     destroyEffect: (name) => effects.destroyEffect(name),
@@ -169,6 +173,48 @@ describe('[charaEffect] command', () => {
 
     const s2 = await runtime.nextStep()
     expect(s2.gaps.filter((g) => g.command === 'charaEffect')).toHaveLength(1)
+
+    runtime.dispose()
+    audio.dispose()
+  })
+
+  it('toggles communication noise visibility cleanly when [charaPut] moves a carrier slot on/off stage (JP/0300042040)', async () => {
+    const loader = new AssetLoader()
+    const audio = new AudioEngine(loader, 'JP')
+    const { stage, effects } = createEffectStage()
+    const runtime = new ScriptRuntime(audio, loader, stage)
+
+    const sample = [
+      '[charaSet J 98115000 1 エフェクト用]',
+      '[charaPut J 1200,1200]',
+      '[charaEffect J bit_talk_10_LowLevel]',
+      '通常会話1',
+      '[k]',
+      '[charaPut J 1]',
+      '通信中',
+      '[k]',
+      '[charaPut J 1200,1200]',
+      '通常会話2',
+      '[k]',
+    ].join('\n')
+
+    runtime.loadParsedScript(parseScript(sample, 'JP', '0300042040'))
+
+    const s1 = await runtime.nextStep()
+    expect(s1.effects?.[0]).toMatchObject({ slot: 'J', x: 1200, y: 1200 })
+    expect(effects.container.children[0]?.visible).toBe(false)
+
+    const s2 = await runtime.nextStep()
+    expect(s2.effects?.[0]).toMatchObject({ slot: 'J', x: 0, y: 0 })
+    expect(effects.container.children[0]?.visible).toBe(true)
+
+    const s3 = await runtime.nextStep()
+    expect(s3.effects?.[0]).toMatchObject({ slot: 'J', x: 1200, y: 1200 })
+    expect(effects.container.children[0]?.visible).toBe(false)
+
+    const rb2 = await runtime.prevStep()
+    expect(rb2.step).toBe(2)
+    expect(effects.container.children[0]?.visible).toBe(true)
 
     runtime.dispose()
     audio.dispose()

@@ -226,6 +226,9 @@ export class PixiStage implements StageController {
     for (const layer of this.getManagedLayers()) {
       layer.update?.(dtSec)
     }
+    if (this.effectOverlay) {
+      this.effectOverlay.syncSlotPositions(this.characters.getCharacterSprites())
+    }
   }
 
   get logicalWidth(): number {
@@ -363,7 +366,15 @@ export class PixiStage implements StageController {
   }
 
   moveCharacter(options: StageCharacterMoveOptions): WaitHandle {
-    return this.characters.moveCharacter(options)
+    const handle = this.characters.moveCharacter(options)
+    if (
+      options.instant ||
+      options.durationSec <= 0 ||
+      !this.characters.getSlotSprite(options.slot)
+    ) {
+      this.effectOverlay?.moveSlot(options.slot, options.toX, options.toY)
+    }
+    return handle
   }
 
   moveCharacterScale(options: StageCharacterMoveScaleOptions): WaitHandle {

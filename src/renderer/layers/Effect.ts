@@ -1,6 +1,7 @@
 import { Container, Graphics } from 'pixi.js'
 import type {
   ActiveEffectState,
+  StageCharacterSpriteState,
   StageEffectOptions,
   WaitHandle,
 } from '../../core/types.ts'
@@ -28,6 +29,9 @@ export interface EffectClassification {
 
 // Cap per-tick animation delta at 100ms to prevent visual jumps after background tab pauses.
 const MAX_FRAME_DT_SEC = 0.1
+// Off-stage parking coordinates in FGO scripts (e.g. `1200,1200`, `2000,2000`, `2500,2500`, `0,-10000`)
+// clear max stage half-width (672px) and closeup vertical offsets (~350-500px) cleanly beyond +/-900px.
+export const OFFSTAGE_EFFECT_PARK_THRESHOLD = 900
 
 /**
  * Classifies an FGO `bit_talk_*` effect prefab name into a procedural fallback family
@@ -116,6 +120,8 @@ interface EffectInstance {
   elapsedSec: number
   x: number
   y: number
+  offsetX: number
+  offsetY: number
   flipX: boolean
   flipY: boolean
   scale: number
@@ -164,6 +170,8 @@ export class EffectOverlay implements StageLayer {
       slot,
       x = 0,
       y = 0,
+      offsetX = 0,
+      offsetY = 0,
       flipX = false,
       flipY = false,
       scale = 1,
@@ -215,6 +223,8 @@ export class EffectOverlay implements StageLayer {
       elapsedSec: instant && !paused ? 0.5 : 0,
       x,
       y,
+      offsetX,
+      offsetY,
       flipX,
       flipY,
       scale: Number.isFinite(scale) && scale > 0 ? scale : 1,
@@ -286,7 +296,7 @@ export class EffectOverlay implements StageLayer {
         continue
       }
       inst.paused = false
-      inst.graphics.visible = true
+      this.positionInstance(inst)
       if (instant && !inst.looping) {
         this.finishInstance(inst)
         continue
@@ -426,6 +436,34 @@ export class EffectOverlay implements StageLayer {
     }
   }
 
+  moveSlot(slot: string, slotX: number, slotY: number): void {
+    for (const inst of this.instances) {
+      if (inst.slot !== slot) continue
+      const nextX = slotX + inst.offsetX
+      const nextY = slotY + inst.offsetY
+      if (inst.x === nextX && inst.y === nextY) continue
+      inst.x = nextX
+      inst.y = nextY
+      this.positionInstance(inst)
+    }
+  }
+
+  syncSlotPositions(
+    sprites: Record<string, StageCharacterSpriteState>,
+  ): void {
+    for (const inst of this.instances) {
+      if (!inst.slot) continue
+      const sprite = sprites[inst.slot]
+      if (!sprite) continue
+      const nextX = sprite.x + inst.offsetX
+      const nextY = sprite.y + inst.offsetY
+      if (inst.x === nextX && inst.y === nextY) continue
+      inst.x = nextX
+      inst.y = nextY
+      this.positionInstance(inst)
+    }
+  }
+
   private positionInstance(inst: EffectInstance): void {
     const isFullScreenFamily =
       inst.family === 'sepia' ||
@@ -436,9 +474,19 @@ export class EffectOverlay implements StageLayer {
       inst.family === 'blood_stay'
 
     if (isFullScreenFamily) {
-      inst.graphics.x = this.width / 2
-      inst.graphics.y = this.height / 2
+      const isOffStage =
+        Math.abs(inst.x) >= OFFSTAGE_EFFECT_PARK_THRESHOLD ||
+        Math.abs(inst.y) >= OFFSTAGE_EFFECT_PARK_THRESHOLD
+      inst.graphics.visible = !inst.paused && !isOffStage
+      if (isOffStage) {
+        inst.graphics.x = this.width / 2 + inst.x
+        inst.graphics.y = this.height / 2 - inst.y
+      } else {
+        inst.graphics.x = this.width / 2
+        inst.graphics.y = this.height / 2
+      }
     } else {
+      inst.graphics.visible = !inst.paused
       inst.graphics.x = this.width / 2 + inst.x
       inst.graphics.y = this.height / 2 - inst.y
     }

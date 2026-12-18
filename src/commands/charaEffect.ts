@@ -135,6 +135,8 @@ export const charaEffectCommand = registerCommand({
       slot: parsed.slot,
       x: anchorX + parsed.offsetX,
       y: anchorY + parsed.offsetY,
+      offsetX: parsed.offsetX,
+      offsetY: parsed.offsetY,
       flipX: parsed.flipX,
       flipY: parsed.flipY,
       scale: parsed.scale,

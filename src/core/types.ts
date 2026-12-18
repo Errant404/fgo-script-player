@@ -632,6 +632,8 @@ export interface StageEffectOptions {
   slot?: string
   x?: number
   y?: number
+  offsetX?: number
+  offsetY?: number
   flipX?: boolean
   flipY?: boolean
   scale?: number
