@@ -420,6 +420,54 @@ export interface WarBoardState {
   eventScriptId: string | null
 }
 
+export interface SubCameraChannelState {
+  channel: string
+  visible: boolean
+  alpha: number
+  x: number
+  y: number
+  depth: number
+  filterType: string
+  maskName: string | null
+  edgeWidth: number
+  edgeType: number
+  slots: string[]
+  transitioning: boolean
+  progress: number
+}
+
+export interface SubCameraState {
+  enabled: boolean
+  count: number
+  channels: Record<string, SubCameraChannelState>
+}
+
+export interface StageSubCameraFilterOptions {
+  channel: string
+  filterType: string
+  maskName?: string | null
+  maskTexture?: import('pixi.js').Texture | null
+  edgeWidth?: number
+  edgeColor?: [number, number, number, number]
+  edgeType?: number
+}
+
+export interface StageSubRenderFadeInOptions {
+  channel: string
+  durationSec: number
+  x: number
+  y: number
+  instant?: boolean
+}
+
+export interface StageSubRenderFadeOutOptions {
+  channel: string
+  durationSec: number
+  x?: number
+  y?: number
+  instant?: boolean
+}
+
 export interface WaitHandle {
   promise: Promise<void>
   settleNow: () => void
@@ -809,6 +857,14 @@ export interface StageController {
   getDistortionState?(): DistortionState
   setStretch?(options: StageStretchOptions): WaitHandle
   getStretchState?(): StretchState
+  setSubCameraOn?(count: number): void
+  setSubCameraOff?(): void
+  setCharaLayer?(slot: string, plane: 'normal' | 'sub', channel?: string): void
+  setSubCameraFilter?(options: StageSubCameraFilterOptions): void
+  fadeInSubRender?(options: StageSubRenderFadeInOptions): WaitHandle
+  fadeOutSubRender?(options: StageSubRenderFadeOutOptions): WaitHandle
+  setSubRenderDepth?(channel: string, depth: number): void
+  getSubCameraState?(): SubCameraState
   setCharaTalk?(state: CharacterTalkState): void
   getCharaTalkState?(): CharacterTalkState
   computeCharaTalkVisual?(slot: string, baseDepth?: number): CharacterTalkVisual

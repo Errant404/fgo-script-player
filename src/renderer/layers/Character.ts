@@ -183,6 +183,7 @@ export class CharacterLayer implements StageLayer {
   private readonly characterFilters = new Map<string, CharacterFilterSpec | null>()
   private readonly characterRolls = new Map<string, CharacterRollState>()
   private readonly characterSprites = new Map<string, CharacterSpriteEntry>()
+  private slotParentResolver: ((slot: string) => Container | null) | null = null
   private charaTalkState: CharacterTalkState = {
     enabled: true,
     depthEnabled: true,
@@ -196,8 +197,29 @@ export class CharacterLayer implements StageLayer {
     this.overlayContainer.sortableChildren = true
   }
 
+  setSlotParentResolver(
+    resolver: ((slot: string) => Container | null) | null,
+  ): void {
+    this.slotParentResolver = resolver
+  }
+
+  reparentSlot(slot: string): void {
+    const entry = this.characterSprites.get(slot)
+    if (entry) {
+      this.syncEntryParent(entry)
+    }
+  }
+
+  private resolveSlotParent(slot: string, overlay: boolean): Container {
+    if (!overlay) {
+      const customParent = this.slotParentResolver?.(slot)
+      if (customParent) return customParent
+    }
+    return overlay ? this.overlayContainer : this.container
+  }
+
   private syncEntryParent(entry: CharacterSpriteEntry): void {
-    const targetParent = entry.overlay ? this.overlayContainer : this.container
+    const targetParent = this.resolveSlotParent(entry.slot, entry.overlay)
     if (entry.sprite.parent !== targetParent) {
       targetParent.addChild(entry.sprite)
     }
@@ -596,7 +618,7 @@ export class CharacterLayer implements StageLayer {
     } else {
       const sprite = new Sprite(texture)
       sprite.label = `chara:${slot}`
-      ;(overlay ? this.overlayContainer : this.container).addChild(sprite)
+      this.resolveSlotParent(slot, overlay).addChild(sprite)
       const storedRoll = this.characterRolls.get(slot)
       entry = {
         slot,

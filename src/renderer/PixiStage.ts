@@ -58,7 +58,11 @@ import type {
   StageMovieOptions,
   StagePictureFrameOptions,
   StageShakeOptions,
+  StageSubCameraFilterOptions,
+  StageSubRenderFadeInOptions,
+  StageSubRenderFadeOutOptions,
   StageWipeOptions,
+  SubCameraState,
   WaitHandle,
   WipeState,
 } from '../core/types.ts'
@@ -82,6 +86,7 @@ import { InsertionAnimationLayer } from './layers/InsertionAnimation.ts'
 import { MovieLayer } from './layers/Movie.ts'
 import { OverlayLayer } from './layers/Overlay.ts'
 import { SpriteMaskLayer } from './layers/SpriteMask.ts'
+import { SubCameraLayer } from './layers/SubCamera.ts'
 import type { StageLayer } from './StageLayer.ts'
 import { WipeLayer } from './layers/Wipe.ts'
 
@@ -126,6 +131,7 @@ export class PixiStage implements StageController {
   private readonly movie: MovieLayer
   private readonly wipe = new WipeLayer()
   private readonly overlays = new OverlayLayer()
+  private readonly subCamera: SubCameraLayer
   private readonly camera: CameraController
 
   readonly backgroundLayer: Container
@@ -165,6 +171,14 @@ export class PixiStage implements StageController {
       () => (this.initialized ? this.app.renderer : null),
       () => (this.initialized ? this.app.stage : null),
     )
+    this.subCamera = new SubCameraLayer(
+      this._logicalWidth,
+      this._logicalHeight,
+      (slot) => this.characters.reparentSlot(slot),
+    )
+    this.characters.setSlotParentResolver((slot) =>
+      this.subCamera.getSlotParentContainer(slot),
+    )
     this.backgroundLayer = this.background.container
     this.characterLayer = this.characters.container
     this.characterOverlayLayer = this.characters.overlayContainer
@@ -183,6 +197,7 @@ export class PixiStage implements StageController {
       this.edgeBlur,
       this.wipe,
       this.overlays,
+      this.subCamera,
       this.camera,
       this.communication,
       this.spriteMask,
@@ -257,6 +272,7 @@ export class PixiStage implements StageController {
       this.backgroundLayer,
       effectOverlay.backgroundContainer,
       this.characterLayer,
+      this.subCamera.container,
       this.effectLayer,
       this.captureLayer.container,
       this.movie.container,
@@ -732,6 +748,44 @@ export class PixiStage implements StageController {
 
   getStretchState(): StretchState {
     return this.camera.getStretchState()
+  }
+
+  // --- Sub-camera ---
+
+  setSubCameraOn(count: number): void {
+    this.subCamera.setSubCameraOn(count)
+  }
+
+  setSubCameraOff(): void {
+    this.subCamera.setSubCameraOff()
+  }
+
+  setCharaLayer(
+    slot: string,
+    plane: 'normal' | 'sub',
+    channel?: string,
+  ): void {
+    this.subCamera.setCharaLayer(slot, plane, channel)
+  }
+
+  setSubCameraFilter(options: StageSubCameraFilterOptions): void {
+    this.subCamera.setSubCameraFilter(options)
+  }
+
+  fadeInSubRender(options: StageSubRenderFadeInOptions): WaitHandle {
+    return this.subCamera.fadeInSubRender(options)
+  }
+
+  fadeOutSubRender(options: StageSubRenderFadeOutOptions): WaitHandle {
+    return this.subCamera.fadeOutSubRender(options)
+  }
+
+  setSubRenderDepth(channel: string, depth: number): void {
+    this.subCamera.setSubRenderDepth(channel, depth)
+  }
+
+  getSubCameraState(): SubCameraState {
+    return this.subCamera.getSubCameraState()
   }
 
   // --- Forwarding helpers for deterministic unit-test stepping ---
