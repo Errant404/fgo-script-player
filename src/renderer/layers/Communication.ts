@@ -18,6 +18,7 @@ import {
   composeCharaFigureTexture,
   layoutCharaFigureSprite,
 } from '../utils/figureComposite.ts'
+import { evaluateEasing } from '../Tween.ts'
 import type { StageLayer } from '../StageLayer.ts'
 
 const HOLOGRAM_TINT = 0x8be9ff // Procedural hologram cyan tint
@@ -264,7 +265,7 @@ export class CommunicationLayer implements StageLayer {
   private applyVisualProgress(entry: ActiveCommEntry, progress: number): void {
     const clamped = Math.max(0, Math.min(1, progress))
     // Smooth ease-out aperture opening for hologram projection
-    const eased = 1 - Math.pow(1 - clamped, 3)
+    const eased = evaluateEasing('easeOutCubic', clamped)
     entry.root.alpha = HOLOGRAM_TARGET_ALPHA * eased
     entry.root.scale.set(1, 0.08 + 0.92 * eased)
     this.drawScanlines(entry, clamped)
