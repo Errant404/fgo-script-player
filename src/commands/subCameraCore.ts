@@ -43,11 +43,11 @@ const NORMAL_PLANE_TOKENS = new Set([
   'snormal',
 ])
 
-function isChannelToken(token: string | undefined): boolean {
+export function isChannelToken(token: string | undefined): boolean {
   return Boolean(token && token.startsWith('#'))
 }
 
-function parseCoordPair(token: string | undefined): { x: number; y: number } | null {
+export function parseCoordPair(token: string | undefined): { x: number; y: number } | null {
   if (!token || !token.includes(',')) return null
   const [rawX, rawY] = token.split(',')
   const x = Number.parseFloat(rawX ?? '')

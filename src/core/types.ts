@@ -426,6 +426,8 @@ export interface SubCameraChannelState {
   alpha: number
   x: number
   y: number
+  scale?: number
+  shaking?: boolean
   depth: number
   filterType: string
   maskName: string | null
@@ -513,6 +515,32 @@ export interface StageSubRenderFadeOutOptions {
   durationSec: number
   x?: number
   y?: number
+  instant?: boolean
+}
+
+export interface StageSubRenderMoveOptions {
+  channel: string
+  x: number
+  y: number
+  durationSec: number
+  easing?: string
+  instant?: boolean
+}
+
+export interface StageSubRenderMoveScaleOptions {
+  channel: string
+  scale: number
+  durationSec: number
+  easing?: string
+  instant?: boolean
+}
+
+export interface StageSubRenderShakeOptions {
+  channel: string
+  cycleSec: number
+  xAmp: number
+  yAmp: number
+  durationSec: number
   instant?: boolean
 }
 
@@ -956,6 +984,11 @@ export interface StageController {
   clearSubBlur?(channel: string, durationSec?: number, instant?: boolean): WaitHandle
   setSubStretch?(enabled: boolean): void
   setSubStretchout?(options: StageSubStretchoutOptions): WaitHandle
+  moveSubRender?(options: StageSubRenderMoveOptions): WaitHandle
+  setSubRenderScale?(channel: string, scale: number): void
+  moveSubRenderScale?(options: StageSubRenderMoveScaleOptions): WaitHandle
+  startSubRenderShake?(options: StageSubRenderShakeOptions): WaitHandle
+  stopSubRenderShake?(channel: string): void
   getSubCameraState?(): SubCameraState
   setCharaTalk?(state: CharacterTalkState): void
   getCharaTalkState?(): CharacterTalkState

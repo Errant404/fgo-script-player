@@ -67,6 +67,9 @@ import type {
   StageSubCameraRollOptions,
   StageSubRenderFadeInOptions,
   StageSubRenderFadeOutOptions,
+  StageSubRenderMoveOptions,
+  StageSubRenderMoveScaleOptions,
+  StageSubRenderShakeOptions,
   StageSubStretchoutOptions,
   StageWipeOptions,
   SubCameraState,
@@ -849,6 +852,26 @@ export class PixiStage implements StageController {
 
   setSubStretchout(options: StageSubStretchoutOptions): WaitHandle {
     return this.subCamera.setSubStretchout(options)
+  }
+
+  moveSubRender(options: StageSubRenderMoveOptions): WaitHandle {
+    return this.subCamera.moveSubRender(options)
+  }
+
+  setSubRenderScale(channel: string, scale: number): void {
+    this.subCamera.setSubRenderScale(channel, scale)
+  }
+
+  moveSubRenderScale(options: StageSubRenderMoveScaleOptions): WaitHandle {
+    return this.subCamera.moveSubRenderScale(options)
+  }
+
+  startSubRenderShake(options: StageSubRenderShakeOptions): WaitHandle {
+    return this.subCamera.startSubRenderShake(options)
+  }
+
+  stopSubRenderShake(channel: string): void {
+    this.subCamera.stopSubRenderShake(channel)
   }
 
   getSubCameraState(): SubCameraState {

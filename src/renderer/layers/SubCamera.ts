@@ -9,6 +9,9 @@ import type {
   StageSubCameraRollOptions,
   StageSubRenderFadeInOptions,
   StageSubRenderFadeOutOptions,
+  StageSubRenderMoveOptions,
+  StageSubRenderMoveScaleOptions,
+  StageSubRenderShakeOptions,
   StageSubStretchoutOptions,
   SubCameraChannelState,
   SubCameraState,
@@ -160,12 +163,26 @@ function usesEdgeFilter(filterType: string): boolean {
   return parts.includes('maskedge')
 }
 
+interface SubRenderShakeState {
+  cycleSec: number
+  xAmp: number
+  yAmp: number
+  durationSec: number
+  elapsedSec: number
+  phaseSec: number
+  resolve: () => void
+  settled: boolean
+}
+
 interface SubCameraChannelRuntime {
   channel: string
   container: Container
   contentContainer: Container
   x: number
   y: number
+  scale: number
+  shakeOffsetX: number
+  shakeOffsetY: number
   alpha: number
   visible: boolean
   depth: number
@@ -176,6 +193,9 @@ interface SubCameraChannelRuntime {
   edgeColor: [number, number, number, number]
   edgeType: number
   fadeTween: Tween | null
+  moveTween: Tween | null
+  scaleTween: Tween | null
+  shake: SubRenderShakeState | null
   filter: Filter | null
   // SubCamera Transform & Effects state (Move / Roll / Blur / Stretch)
   camX: number
@@ -262,6 +282,9 @@ export class SubCameraLayer implements StageLayer {
       contentContainer,
       x: 0,
       y: 0,
+      scale: 1,
+      shakeOffsetX: 0,
+      shakeOffsetY: 0,
       alpha: 0,
       visible: false,
       depth: 1,
@@ -272,6 +295,9 @@ export class SubCameraLayer implements StageLayer {
       edgeColor: [1, 1, 1, 1],
       edgeType: 0,
       fadeTween: null,
+      moveTween: null,
+      scaleTween: null,
+      shake: null,
       filter: null,
       camX: 0,
       camY: 0,
@@ -319,11 +345,23 @@ export class SubCameraLayer implements StageLayer {
         ch.fadeTween = null
       }
       this.resetSubCameraEffects(ch)
+      if (ch.moveTween) {
+        ch.moveTween.cancel()
+        ch.moveTween = null
+      }
+      if (ch.scaleTween) {
+        ch.scaleTween.cancel()
+        ch.scaleTween = null
+      }
+      this.stopChannelShake(ch)
       this.destroyChannelFilter(ch)
       ch.visible = false
       ch.alpha = 0
       ch.x = 0
       ch.y = 0
+      ch.scale = 1
+      ch.shakeOffsetX = 0
+      ch.shakeOffsetY = 0
       ch.depth = 1
       ch.filterType = 'normal'
       ch.maskName = null
@@ -332,6 +370,7 @@ export class SubCameraLayer implements StageLayer {
       ch.edgeType = 0
       ch.container.visible = false
       ch.container.alpha = 0
+      ch.container.scale.set(1)
       ch.container.position.set(0, 0)
       ch.container.zIndex = 1
     }
@@ -393,8 +432,7 @@ export class SubCameraLayer implements StageLayer {
     ch.y = options.y
     ch.visible = true
     ch.container.visible = true
-    ch.container.position.set(ch.x, -ch.y)
-    this.syncChannelFilterUniforms(ch)
+    this.applyChannelTransform(ch)
 
     const durationSec = Math.max(0, options.durationSec)
     if (options.instant || durationSec === 0) {
@@ -437,10 +475,9 @@ export class SubCameraLayer implements StageLayer {
       ch.y = targetY
       ch.alpha = 0
       ch.visible = false
-      ch.container.position.set(ch.x, -ch.y)
       ch.container.alpha = 0
       ch.container.visible = false
-      this.syncChannelFilterUniforms(ch)
+      this.applyChannelTransform(ch)
       return resolvedWaitHandle()
     }
 
@@ -452,9 +489,8 @@ export class SubCameraLayer implements StageLayer {
         ch.x = lerp(startX, targetX, t)
         ch.y = lerp(startY, targetY, t)
         ch.alpha = nextAlpha
-        ch.container.position.set(ch.x, -ch.y)
         ch.container.alpha = nextAlpha
-        this.syncChannelFilterUniforms(ch)
+        this.applyChannelTransform(ch)
       },
       onComplete: () => {
         ch.visible = false
@@ -472,6 +508,174 @@ export class SubCameraLayer implements StageLayer {
     ch.container.zIndex = depth
   }
 
+  // --- SubRender Motion (Move / Scale / Shake) ---
+
+  private applyChannelTransform(ch: SubCameraChannelRuntime): void {
+    const cx = this.logicalWidth * 0.5
+    const cy = this.logicalHeight * 0.5
+    const totalX = ch.x + ch.shakeOffsetX
+    const totalY = ch.y + ch.shakeOffsetY
+    ch.container.scale.set(ch.scale)
+    ch.container.position.set(
+      cx + totalX - cx * ch.scale,
+      cy - totalY - cy * ch.scale,
+    )
+    this.syncChannelFilterUniforms(ch)
+  }
+
+  moveSubRender(options: StageSubRenderMoveOptions): WaitHandle {
+    const ch = this.getOrCreateChannel(options.channel)
+    if (ch.moveTween) {
+      ch.moveTween.cancel()
+      ch.moveTween = null
+    }
+
+    const startX = ch.x
+    const startY = ch.y
+    const targetX = options.x
+    const targetY = options.y
+    const durationSec = Math.max(0, options.durationSec)
+
+    if (options.instant || durationSec === 0) {
+      ch.x = targetX
+      ch.y = targetY
+      this.applyChannelTransform(ch)
+      return resolvedWaitHandle()
+    }
+
+    const tween = new Tween({
+      durationSec,
+      easing: options.easing,
+      onUpdate: (t) => {
+        ch.x = lerp(startX, targetX, t)
+        ch.y = lerp(startY, targetY, t)
+        this.applyChannelTransform(ch)
+      },
+      onComplete: () => {
+        ch.moveTween = null
+      },
+    })
+    ch.moveTween = tween
+    return tween.toWaitHandle()
+  }
+
+  setSubRenderScale(channel: string, scale: number): void {
+    const ch = this.getOrCreateChannel(channel)
+    if (ch.scaleTween) {
+      ch.scaleTween.cancel()
+      ch.scaleTween = null
+    }
+    ch.scale = Number.isFinite(scale) && scale > 0 ? scale : 1
+    this.applyChannelTransform(ch)
+  }
+
+  moveSubRenderScale(options: StageSubRenderMoveScaleOptions): WaitHandle {
+    const ch = this.getOrCreateChannel(options.channel)
+    if (ch.scaleTween) {
+      ch.scaleTween.cancel()
+      ch.scaleTween = null
+    }
+
+    const startScale = ch.scale
+    const targetScale =
+      Number.isFinite(options.scale) && options.scale > 0 ? options.scale : 1
+    const durationSec = Math.max(0, options.durationSec)
+
+    if (options.instant || durationSec === 0) {
+      ch.scale = targetScale
+      this.applyChannelTransform(ch)
+      return resolvedWaitHandle()
+    }
+
+    const tween = new Tween({
+      durationSec,
+      easing: options.easing,
+      onUpdate: (t) => {
+        ch.scale = lerp(startScale, targetScale, t)
+        this.applyChannelTransform(ch)
+      },
+      onComplete: () => {
+        ch.scaleTween = null
+      },
+    })
+    ch.scaleTween = tween
+    return tween.toWaitHandle()
+  }
+
+  startSubRenderShake(options: StageSubRenderShakeOptions): WaitHandle {
+    const ch = this.getOrCreateChannel(options.channel)
+    this.stopChannelShake(ch)
+
+    const cycleSec = Math.max(0.01, options.cycleSec)
+    const durationSec = Math.max(0, options.durationSec)
+    if (options.instant || (options.xAmp === 0 && options.yAmp === 0)) {
+      ch.shakeOffsetX = 0
+      ch.shakeOffsetY = 0
+      this.applyChannelTransform(ch)
+      return resolvedWaitHandle()
+    }
+
+    let resolveFn!: () => void
+    const promise = new Promise<void>((resolve) => {
+      resolveFn = resolve
+    })
+    const state: SubRenderShakeState = {
+      cycleSec,
+      xAmp: options.xAmp,
+      yAmp: options.yAmp,
+      durationSec,
+      elapsedSec: 0,
+      phaseSec: 0,
+      resolve: resolveFn,
+      settled: false,
+    }
+    ch.shake = state
+
+    return {
+      promise,
+      settleNow: () => {
+        if (ch.shake === state) {
+          this.stopChannelShake(ch)
+        }
+      },
+    }
+  }
+
+  stopSubRenderShake(channel: string): void {
+    const normalized = channel.trim().toUpperCase() || DEFAULT_SUB_CAMERA_CHANNEL
+    const ch = this.channels.get(normalized)
+    if (!ch) return
+    this.stopChannelShake(ch)
+  }
+
+  private stopChannelShake(ch: SubCameraChannelRuntime): void {
+    if (ch.shake && !ch.shake.settled) {
+      ch.shake.settled = true
+      ch.shake.resolve()
+    }
+    ch.shake = null
+    if (ch.shakeOffsetX !== 0 || ch.shakeOffsetY !== 0) {
+      ch.shakeOffsetX = 0
+      ch.shakeOffsetY = 0
+      this.applyChannelTransform(ch)
+    }
+  }
+
+  private stepChannelShake(ch: SubCameraChannelRuntime, dtSec: number): void {
+    const shake = ch.shake
+    if (!shake || shake.settled) return
+    shake.elapsedSec += dtSec
+    if (shake.durationSec > 0 && shake.elapsedSec >= shake.durationSec) {
+      this.stopChannelShake(ch)
+      return
+    }
+    shake.phaseSec += dtSec
+    const angle = (shake.phaseSec / shake.cycleSec) * Math.PI * 2
+    ch.shakeOffsetX = Math.sin(angle) * shake.xAmp
+    ch.shakeOffsetY = Math.cos(angle * 1.3) * shake.yAmp
+    this.applyChannelTransform(ch)
+  }
+
   getSubCameraState(): SubCameraState {
     const channels: Record<string, SubCameraChannelState> = {}
     for (const [key, ch] of this.channels.entries()) {
@@ -484,13 +688,17 @@ export class SubCameraLayer implements StageLayer {
         (ch.camMoveTween !== null && ch.camMoveTween.isActive) ||
         (ch.camRollTween !== null && ch.camRollTween.isActive) ||
         (ch.blurTween !== null && ch.blurTween.isActive) ||
-        (ch.stretchTween !== null && ch.stretchTween.isActive)
+        (ch.stretchTween !== null && ch.stretchTween.isActive) ||
+        (ch.moveTween !== null && ch.moveTween.isActive) ||
+        (ch.scaleTween !== null && ch.scaleTween.isActive)
       channels[key] = {
         channel: ch.channel,
         visible: ch.visible,
         alpha: ch.alpha,
         x: ch.x,
         y: ch.y,
+        scale: ch.scale,
+        shaking: ch.shake !== null && !ch.shake.settled,
         depth: ch.depth,
         filterType: ch.filterType,
         maskName: ch.maskName,
@@ -579,8 +787,10 @@ export class SubCameraLayer implements StageLayer {
   private syncChannelFilterUniforms(ch: SubCameraChannelRuntime): void {
     if (!ch.filter) return
     const uniforms = ch.filter.resources.subCameraUniforms.uniforms
-    uniforms.uMaskCenterX = this.logicalWidth * 0.5 + ch.x
-    uniforms.uMaskCenterY = this.logicalHeight * 0.5 - ch.y
+    uniforms.uMaskCenterX = this.logicalWidth * 0.5 + ch.x + ch.shakeOffsetX
+    uniforms.uMaskCenterY = this.logicalHeight * 0.5 - (ch.y + ch.shakeOffsetY)
+    uniforms.uMaskWidth = (ch.maskTexture?.width || 1024) * ch.scale
+    uniforms.uMaskHeight = (ch.maskTexture?.height || 1024) * ch.scale
   }
 
   // --- SubCamera Transform & Effects (Move / Roll / Blur / Stretch) ---
@@ -881,6 +1091,9 @@ export class SubCameraLayer implements StageLayer {
       ch.camRollTween?.step(dtSec)
       ch.blurTween?.step(dtSec)
       ch.stretchTween?.step(dtSec)
+      ch.moveTween?.step(dtSec)
+      ch.scaleTween?.step(dtSec)
+      this.stepChannelShake(ch, dtSec)
     }
   }
 
@@ -888,7 +1101,7 @@ export class SubCameraLayer implements StageLayer {
     this.logicalWidth = width
     this.logicalHeight = height
     for (const ch of this.channels.values()) {
-      this.syncChannelFilterUniforms(ch)
+      this.applyChannelTransform(ch)
       this.applySubCameraTransform(ch)
     }
   }
