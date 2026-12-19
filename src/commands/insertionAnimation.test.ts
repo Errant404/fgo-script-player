@@ -122,6 +122,10 @@ describe('cmd/insertionAnimation', () => {
     })
 
     expect(layer.getState()[0]?.phase).toBe('starting')
+    const holder = layer.container.children[0]
+    const sprite = holder?.children[0] as { anchor?: { y: number }; scale?: { x: number } } | undefined
+    expect(sprite?.anchor?.y).toBeCloseTo(288 / 1344, 5)
+    expect(sprite?.scale?.x).toBeCloseTo(1344 / 2048, 5)
     layer.update(0.2)
     expect(layer.getState()[0]?.progress).toBeGreaterThan(0)
     layer.update(0.3)

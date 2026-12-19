@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import './charaFadein.ts'
 import './charaSet.ts'
+import './enableFullScreen.ts'
 import './imageSet.ts'
 import './k.ts'
 import './wait.ts'
@@ -64,6 +65,7 @@ describe('[imageSet] command', () => {
       slot: 'G',
       imageName: 'cut003_desert',
       basePosition: 1,
+      fullScreenScale: false,
       x: undefined,
       y: undefined,
     })
@@ -71,6 +73,7 @@ describe('[imageSet] command', () => {
       slot: 'M',
       imageName: 'cut225_adm1',
       basePosition: 1,
+      fullScreenScale: true,
       x: undefined,
       y: undefined,
     })
@@ -78,10 +81,34 @@ describe('[imageSet] command', () => {
       slot: 'D',
       imageName: '38100',
       basePosition: 1,
+      fullScreenScale: false,
       x: 0,
       y: 0,
     })
     expect(parseImageSetArgs(['A'])).toBeNull()
+  })
+
+  it('applies fullscreen 1344/1024 default scale only for 4-arg [imageSet ... 1] when fullScreen is enabled', async () => {
+    const loader: AssetLoaderController = {
+      getBackgroundUrl: () => '',
+      getBgmUrl: () => '',
+      getSeUrl: () => '',
+      loadScript: async () => '',
+      loadTexture: async () => ({ width: 2048, height: 2048 }) as never,
+      clearCache: async () => {},
+      getCachedCount: () => 0,
+    }
+    const raw = [
+      '[enableFullScreen]',
+      '[imageSet D back234901_layer1 1 1]',
+      '[imageSet E cut003_desert 1]',
+      '[k]',
+    ].join('\n')
+    const runtime = new ScriptRuntime(createMockAudio(), loader)
+    runtime.loadParsedScript(parseScript(raw, 'JP', 'test-imageSet-fs'))
+    const s1 = await runtime.nextStep()
+    expect(s1.characters.D.scale).toBeCloseTo(1344 / 1024, 5)
+    expect(s1.characters.E.scale).toBe(1)
   })
 
   it('registers hidden image slot with zero eager fetches, loads Image/ URL on [charaFadein], and supports rollback', async () => {

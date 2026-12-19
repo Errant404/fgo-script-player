@@ -1,3 +1,7 @@
+import {
+  STAGE_WIDTH_FULLSCREEN,
+  STAGE_WIDTH_STANDARD,
+} from '../core/constants.ts'
 import { registerCommand } from '../core/registry.ts'
 import type { CharacterSlotState } from '../core/types.ts'
 import { replaceCharacterSlotDefinition } from './charaSet.ts'
@@ -8,6 +12,7 @@ export interface ParsedImageSetArgs {
   slot: string
   imageName: string
   basePosition: ImageBasePosition
+  fullScreenScale: boolean
   x?: number
   y?: number
 }
@@ -48,7 +53,8 @@ export function parseImageSetArgs(args: string[]): ParsedImageSetArgs | null {
     }
   }
 
-  return { slot, imageName, basePosition, x, y }
+  const fullScreenScale = args[3]?.trim() === '1'
+  return { slot, imageName, basePosition, fullScreenScale, x, y }
 }
 
 /**
@@ -102,6 +108,11 @@ export const imageSetCommand = registerCommand({
       return
     }
 
+    const scale =
+      parsed.fullScreenScale && ctx.getState().fullScreen
+        ? STAGE_WIDTH_FULLSCREEN / STAGE_WIDTH_STANDARD
+        : 1
+
     const slotState: CharacterSlotState = {
       slot: parsed.slot,
       charaGraphId: parsed.imageName,
@@ -111,7 +122,7 @@ export const imageSetCommand = registerCommand({
       alpha: 0,
       face: 0,
       depth: 0,
-      scale: 1,
+      scale,
       isImage: true,
       ...(parsed.x !== undefined ? { x: parsed.x } : {}),
       ...(parsed.y !== undefined ? { y: parsed.y } : {}),

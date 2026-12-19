@@ -150,6 +150,13 @@ export function useScriptLoader({
         .catch((err: unknown) => {
           if (controller.signal.aborted) return
           const msg = err instanceof Error ? err.message : String(err)
+          if (
+            (err instanceof DOMException && err.name === 'AbortError') ||
+            (err instanceof Error && err.name === 'AbortError') ||
+            /\baborted\b/i.test(msg)
+          ) {
+            return
+          }
           services.runtime.setLoading(false, msg)
         })
     },

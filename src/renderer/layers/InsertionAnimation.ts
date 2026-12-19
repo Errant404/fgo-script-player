@@ -62,6 +62,7 @@ interface InsertionEntry {
   mask: Graphics | null
   displayWidth: number
   displayHeight: number
+  anchorY: number
   tween: Tween | null
 }
 
@@ -101,6 +102,7 @@ export class InsertionAnimationLayer implements StageLayer {
       mask: null,
       displayWidth: 0,
       displayHeight: 0,
+      anchorY: 0.5,
       tween: null,
     })
   }
@@ -120,15 +122,22 @@ export class InsertionAnimationLayer implements StageLayer {
 
     const holder = new Container({ label: `insertion:${name}` })
     const sprite = new Sprite(texture)
-    sprite.anchor.set(0.5, 0.5)
-    // Scale 2048px HD cut-in textures (e.g. cut536_*) cleanly to standard 1024px stage coordinates.
+    const targetSpanWidth =
+      !entry.kind.startsWith('slide') && texture.width > this.logicalWidth
+        ? this.logicalWidth
+        : STAGE_WIDTH_STANDARD
     const scale =
-      texture.width > STAGE_WIDTH_STANDARD
-        ? STAGE_WIDTH_STANDARD / texture.width
-        : 1
+      texture.width > targetSpanWidth ? targetSpanWidth / texture.width : 1
     sprite.scale.set(scale)
     const displayWidth = Math.max(1, texture.width * scale)
     const displayHeight = Math.max(1, texture.height * scale)
+    // Atlas `Image/*` cut-ins pack stage artwork in the top `576px` band of a square POT texture
+    // (e.g. `1024x1024`), so align the `logicalHeight / 2` horizon rather than `displayHeight / 2`.
+    const anchorY =
+      displayHeight > this.logicalHeight
+        ? (this.logicalHeight / 2) / displayHeight
+        : 0.5
+    sprite.anchor.set(0.5, anchorY)
     holder.addChild(sprite)
 
     let mask: Graphics | null = null
@@ -145,6 +154,7 @@ export class InsertionAnimationLayer implements StageLayer {
     entry.mask = mask
     entry.displayWidth = displayWidth
     entry.displayHeight = displayHeight
+    entry.anchorY = anchorY
     entry.phase = 'starting'
     entry.progress = 0
     this.positionHolder(entry)
@@ -279,19 +289,20 @@ export class InsertionAnimationLayer implements StageLayer {
     mask.clear()
     if (t <= 0) return
 
+    const topY = -h * entry.anchorY
     if (kind === 'wipeLtoR') {
-      mask.rect(-w / 2, -h / 2, w * t, h).fill(0xffffff)
+      mask.rect(-w / 2, topY, w * t, h).fill(0xffffff)
     } else if (kind === 'wipeRtoL') {
       const revealW = w * t
-      mask.rect(w / 2 - revealW, -h / 2, revealW, h).fill(0xffffff)
+      mask.rect(w / 2 - revealW, topY, revealW, h).fill(0xffffff)
     } else if (kind === 'wipeDtoU') {
       const revealH = h * t
-      mask.rect(-w / 2, h / 2 - revealH, w, revealH).fill(0xffffff)
+      mask.rect(-w / 2, topY + h - revealH, w, revealH).fill(0xffffff)
     } else if (kind === 'wipeHOpenClose') {
       const revealW = w * t
-      mask.rect(-revealW / 2, -h / 2, revealW, h).fill(0xffffff)
+      mask.rect(-revealW / 2, topY, revealW, h).fill(0xffffff)
     } else {
-      mask.rect(-w / 2, -h / 2, w, h * t).fill(0xffffff)
+      mask.rect(-w / 2, topY, w, h * t).fill(0xffffff)
     }
   }
 

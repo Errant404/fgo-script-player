@@ -274,6 +274,8 @@ export function layoutCharacterSprite(
     const texW = entry.sprite.texture.width || STAGE_WIDTH_STANDARD
     const texH = entry.sprite.texture.height || STAGE_WIDTH_STANDARD
     const maxDim = Math.max(texW, texH)
+    // Non-strip Image/ assets are normalized onto a 1024x1024 logical quad;
+    // fullscreen-scaled 4-arg `[imageSet ... 1]` slots carry `entry.scale = 1344/1024`.
     const baseScale =
       maxDim > STAGE_WIDTH_STANDARD ? STAGE_WIDTH_STANDARD / maxDim : 1
     entry.sprite.anchor.set(0.5, 0.5)
