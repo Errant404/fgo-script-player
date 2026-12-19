@@ -170,8 +170,7 @@ export function finishChangeTween(
     ch.outgoingSprite.parent.removeChild(ch.outgoingSprite)
   }
   ch.outgoingSprite.destroy()
-  ch.outgoingRenderTexture?.destroy(true)
-  ch.outgoingCroppedTexture?.destroy(false)
+  ch.outgoingComposedTexture?.destroy(ch.outgoingComposedOwnsSource)
   entry.baseAlpha = ch.targetAlpha
   entry.effectAlpha = 1
   entry.hiddenByChange = false
@@ -307,7 +306,6 @@ export function createEntryChangeTween(
   transition: CharacterChangeTransition,
   durationSec: number,
   fallbackParent: import('pixi.js').Container,
-  renderer: import('pixi.js').Renderer | null,
   logicalWidth: number,
   talkState: CharacterTalkState,
   getCurrent: () => CharacterSpriteEntry | undefined,
@@ -330,14 +328,14 @@ export function createEntryChangeTween(
   outgoingSprite.alpha = entry.sprite.alpha
   ;(entry.sprite.parent ?? fallbackParent).addChild(outgoingSprite)
 
-  // Transfer ownership of outgoing GPU textures so composeCharacterTexture allocates fresh targets.
-  const outgoingRenderTexture = entry.renderTexture
-  const outgoingCroppedTexture = entry.croppedTexture
-  entry.renderTexture = null
-  entry.croppedTexture = null
+  // Transfer ownership of outgoing composed texture so composeCharacterTexture allocates a fresh target.
+  const outgoingComposedTexture = entry.composedTexture
+  const outgoingComposedOwnsSource = entry.composedOwnsSource
+  entry.composedTexture = null
+  entry.composedOwnsSource = false
 
   updateEntryData(entry)
-  composeCharacterTexture(entry, renderer)
+  composeCharacterTexture(entry)
 
   let resolveFn!: () => void
   const promise = new Promise<void>((resolve) => {
@@ -351,8 +349,8 @@ export function createEntryChangeTween(
     durationSec,
     elapsedSec: 0,
     outgoingSprite,
-    outgoingRenderTexture,
-    outgoingCroppedTexture,
+    outgoingComposedTexture,
+    outgoingComposedOwnsSource,
     resolve: resolveFn,
     settled: false,
   }

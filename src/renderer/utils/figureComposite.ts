@@ -1,11 +1,4 @@
-import {
-  Container,
-  Rectangle,
-  RenderTexture,
-  Sprite,
-  Texture,
-  type Renderer,
-} from 'pixi.js'
+import { Rectangle, type Sprite, Texture } from 'pixi.js'
 import {
   BASE_FIGURE_HEIGHT,
   DEFAULT_FACE_SIZE,
@@ -17,8 +10,8 @@ export interface CharaFigureCompositeState {
   sourceTexture: Texture
   svtScript: SvtScriptMeta | null
   face: number
-  renderTexture: RenderTexture | null
-  croppedTexture: Texture | null
+  composedTexture: Texture | null
+  composedOwnsSource: boolean
 }
 
 export interface CharaFigureLayoutOptions {
@@ -36,6 +29,25 @@ export interface CharaFigureLayoutOptions {
   applyOffsetY?: boolean
   shakeOffsetX?: number
   shakeOffsetY?: number
+}
+
+export interface CharaFigureFaceRect {
+  sx: number
+  sy: number
+  sw: number
+  sh: number
+  dx: number
+  dy: number
+  clearW: number
+  clearH: number
+}
+
+export interface CharaFigureLayoutSpec {
+  bodyW: number
+  bodyH: number
+  hasFaceSheet: boolean
+  baseScale: number
+  faceRect: CharaFigureFaceRect | null
 }
 
 /**
@@ -60,28 +72,134 @@ export function resolveFaceDimensions(svtScript: SvtScriptMeta | null): {
 }
 
 /**
- * Detects tall 2048px-high native 1x FGO `*_merged.png` canvases (e.g.
- * `1098312520_merged.png` `2048x2560`, `faceY = 740`, `offsetY = 562`) whose
- * body occupies `2048x2048` above the face strip instead of `texW x (1024 - faceH)`.
+ * Detects tall 2048px-wide native 1x FGO `*_merged.png` canvases (e.g.
+ * `1098312520_merged.png` `2048x2560` or bottom-trimmed `1098312530_merged.png`
+ * `2048x1120`) whose body occupies up to `2048x2048` instead of `texW x 768`.
+ * Strictly gated on `texW >= 2048` so `1024`-wide oversized-`faceSizeRect`
+ * sheets (`faceH = 512..1024`) are never misclassified as 2048px-tall bodies.
  */
 export function isTallFigureCanvas(
+  texW: number,
   texH: number,
   faceH: number,
   svtScript: SvtScriptMeta | null,
 ): boolean {
-  const standardBodyH = Math.max(1, BASE_FIGURE_HEIGHT - faceH)
-  if (texH < BASE_FIGURE_HEIGHT * 2) return false
+  if (texW < BASE_FIGURE_HEIGHT * 2 || texH <= BASE_FIGURE_HEIGHT) return false
+  const standardBodyH = BASE_FIGURE_HEIGHT - DEFAULT_FACE_SIZE // 768
   const faceBottom =
     svtScript?.faceY !== undefined ? svtScript.faceY + faceH : 0
   const offsetY = svtScript?.offsetY ?? 0
-  return faceBottom > standardBodyH || offsetY >= standardBodyH
+  return faceBottom > standardBodyH || offsetY >= 500
+}
+
+/**
+ * Pure geometry resolver for all FGO / Atlas Academy `*_merged.png` figure sheets:
+ * - Standard (`1024x768` body + `256x256` face rows)
+ * - Wide (`2048x768` body + `256x256` face rows)
+ * - Tall native 1x (`2048x2048` body + face rows, including bottom-trimmed sheets)
+ * - Oversized `faceSizeRect` (`faceH > 256`: `1024x1024` body + `1024px` paged faces)
+ * - Bottom-trimmed trailing transparent rows on the final expression row
+ */
+export function resolveCharaFigureLayout(
+  texW: number,
+  texH: number,
+  svtScript: SvtScriptMeta | null,
+  face: number,
+): CharaFigureLayoutSpec {
+  const { faceW, faceH } = resolveFaceDimensions(svtScript)
+  const tallNative = isTallFigureCanvas(texW, texH, faceH, svtScript)
+  const bodyH = tallNative
+    ? Math.min(BASE_FIGURE_HEIGHT * 2, texH)
+    : faceH > DEFAULT_FACE_SIZE
+      ? Math.min(BASE_FIGURE_HEIGHT, texH)
+      : Math.min(Math.max(1, BASE_FIGURE_HEIGHT - faceH), texH)
+  const hasFaceSheet = texH > bodyH
+  const baseScale =
+    !tallNative && texW > STAGE_WIDTH_STANDARD && bodyH > STAGE_WIDTH_STANDARD
+      ? STAGE_WIDTH_STANDARD / texW
+      : 1
+
+  let faceRect: CharaFigureFaceRect | null = null
+  if (
+    hasFaceSheet &&
+    face >= 1 &&
+    svtScript &&
+    typeof svtScript.faceX === 'number' &&
+    Number.isFinite(svtScript.faceX) &&
+    typeof svtScript.faceY === 'number' &&
+    Number.isFinite(svtScript.faceY)
+  ) {
+    const cols = Math.max(1, Math.floor(STAGE_WIDTH_STANDARD / faceW))
+    const idx = face - 1
+    let sx: number
+    let sy: number
+    if (faceH > DEFAULT_FACE_SIZE) {
+      const rowsPerPage = Math.max(1, Math.floor(BASE_FIGURE_HEIGHT / faceH))
+      const facesPerPage = cols * rowsPerPage
+      const pageIndex = Math.floor(idx / facesPerPage)
+      const localIdx = idx % facesPerPage
+      sx = (localIdx % cols) * faceW
+      sy =
+        bodyH +
+        pageIndex * BASE_FIGURE_HEIGHT +
+        Math.floor(localIdx / cols) * faceH
+    } else {
+      sx = (idx % cols) * faceW
+      sy = bodyH + Math.floor(idx / cols) * faceH
+    }
+
+    if (sx + faceW <= texW && sy < texH) {
+      faceRect = {
+        sx,
+        sy,
+        sw: faceW,
+        sh: Math.min(faceH, texH - sy),
+        dx: Math.round(svtScript.faceX),
+        dy: Math.round(svtScript.faceY),
+        clearW: faceW,
+        clearH: faceH,
+      }
+    }
+  }
+
+  return { bodyW: texW, bodyH, hasFaceSheet, baseScale, faceRect }
+}
+
+/** Disposes any composed texture owned by `state` (canvas source or sub-rect view). */
+export function disposeComposedTexture(
+  state: Pick<CharaFigureCompositeState, 'composedTexture' | 'composedOwnsSource'>,
+): void {
+  if (state.composedTexture) {
+    state.composedTexture.destroy(state.composedOwnsSource)
+    state.composedTexture = null
+    state.composedOwnsSource = false
+  }
+}
+
+function isDrawableResource(resource: unknown): resource is CanvasImageSource {
+  if (!resource || typeof document === 'undefined') return false
+  if (typeof ImageBitmap !== 'undefined' && resource instanceof ImageBitmap) {
+    return true
+  }
+  if (
+    typeof HTMLImageElement !== 'undefined' &&
+    resource instanceof HTMLImageElement
+  ) {
+    return true
+  }
+  if (
+    typeof HTMLCanvasElement !== 'undefined' &&
+    resource instanceof HTMLCanvasElement
+  ) {
+    return true
+  }
+  return false
 }
 
 /**
  * Shared FGO CharaFigure sprite layout used by both `CharacterLayer` and
  * `CommunicationLayer`. Applies `svtScript.offsetX` (+right), `svtScript.offsetY`
- * (+up), `svtScript.scale` (`<= 0` -> `1.0`), and 2048x2048 HD normalization while
- * preserving native 1x scale for 2048x768 wide and tall-canvas CharaFigure bodies.
+ * (+up), `svtScript.scale` (`<= 0` -> `1.0`), and layout `baseScale`.
  */
 export function layoutCharaFigureSprite(
   sprite: Sprite,
@@ -97,188 +215,105 @@ export function layoutCharaFigureSprite(
     shakeOffsetX = 0,
     shakeOffsetY = 0,
   } = options
-  // Use (0, 0) anchor with explicit pivot so svtScript offsetX/offsetY
-  // apply cleanly in texture space without double-offsetting.
   sprite.anchor.set(0, 0)
   const texW = sprite.texture.width || STAGE_WIDTH_STANDARD
   const texH = sprite.texture.height || BASE_FIGURE_HEIGHT - DEFAULT_FACE_SIZE
   const offsetX = svtScript?.offsetX ?? 0
   const offsetY = applyOffsetY ? (svtScript?.offsetY ?? 0) : 0
-  // FGO svtScript offsetX (+right) and offsetY (+up) shift the figure relative to stage origin.
   sprite.pivot.set(texW / 2 - offsetX, offsetY)
+
   const { faceH } = resolveFaceDimensions(svtScript)
-  const isTallNative = isTallFigureCanvas(texH, faceH, svtScript)
-  // Normalize 2048x2048 HD figures into 1024x1024 logical coordinates while
-  // preserving native 1x scale for 2048x768 wide and 2048x2048 tall-canvas CharaFigures.
+  const tallNative = isTallFigureCanvas(texW, texH, faceH, svtScript)
   const baseScale =
-    !isTallNative && texW > STAGE_WIDTH_STANDARD && texH > STAGE_WIDTH_STANDARD
+    !tallNative && texW > STAGE_WIDTH_STANDARD && texH > STAGE_WIDTH_STANDARD
       ? STAGE_WIDTH_STANDARD / texW
       : 1
-  // svtScript.scale <= 0 means default 1.0 in FGO mstSvtScript data.
   const svtScale = svtScript && svtScript.scale > 0 ? svtScript.scale : 1
   sprite.scale.set(baseScale * scale * svtScale)
-  // FGO Unity coords: origin at stage horizontal center, +X right, +Y up.
   sprite.x = stageCenterX + x + shakeOffsetX
   sprite.y = -y + shakeOffsetY
 }
 
 /**
- * Shared FGO `*_merged.png` body + expression face GPU compositor used by both
- * `CharacterLayer` and `CommunicationLayer`.
+ * Single-path FGO `*_merged.png` body + expression compositor.
  *
- * Crops the top `texW x (1024 - faceH)` body region (e.g. `768` for standard `256px`
- * faces across both `1024`-wide and `2048`-wide figures) and stamps the 1-indexed
- * `(faceW x faceH)` grid cell below `y = bodyH` at native `(svtScript.faceX, faceY)`
- * into a per-slot `RenderTexture`. When `svtScript` or its `faceX`/`faceY` is absent,
- * face stamping is cleanly skipped while still cropping out the bottom expression strip.
+ * In browsers, composites on a reusable per-slot 2D `<canvas>` wrapped in a
+ * PixiJS v8 `Texture` (`source.update()`), so raw multi-page `*_merged.png`
+ * sheets (up to `1024x13056`) are never uploaded to WebGL VRAM and never hit
+ * GPU `MAX_TEXTURE_SIZE`. In headless Node tests without `document`, falls back
+ * to a lightweight `Rectangle` sub-texture view.
  */
 export function composeCharaFigureTexture(
   state: CharaFigureCompositeState,
   targetSprite: Sprite,
-  renderer: Renderer | null,
 ): void {
   const src = state.sourceTexture
   const texW = src.width || STAGE_WIDTH_STANDARD
   const texH = src.height || STAGE_WIDTH_STANDARD
-  const { faceW, faceH } = resolveFaceDimensions(state.svtScript)
-  const bodyH = isTallFigureCanvas(texH, faceH, state.svtScript)
-    ? Math.min(BASE_FIGURE_HEIGHT * 2, texH)
-    : faceH > DEFAULT_FACE_SIZE
-      ? Math.min(BASE_FIGURE_HEIGHT, texH)
-      : Math.min(Math.max(1, BASE_FIGURE_HEIGHT - faceH), texH)
-  const hasFaceSheet = texH > bodyH
+  const layout = resolveCharaFigureLayout(texW, texH, state.svtScript, state.face)
 
-  if (!hasFaceSheet) {
-    if (state.renderTexture) {
-      state.renderTexture.destroy(true)
-      state.renderTexture = null
-    }
-    if (state.croppedTexture) {
-      state.croppedTexture.destroy(false)
-      state.croppedTexture = null
-    }
+  if (!layout.hasFaceSheet) {
+    disposeComposedTexture(state)
     targetSprite.texture = src
     return
   }
 
-  if (!renderer) {
-    if (state.renderTexture) {
-      state.renderTexture.destroy(true)
-      state.renderTexture = null
-    }
-    state.croppedTexture?.destroy(false)
-    state.croppedTexture = new Texture({
-      source: src.source,
-      frame: new Rectangle(0, 0, texW, bodyH),
-    })
-    targetSprite.texture = state.croppedTexture
-    return
-  }
-
-  if (state.croppedTexture) {
-    state.croppedTexture.destroy(false)
-    state.croppedTexture = null
-  }
-
-  if (
-    !state.renderTexture ||
-    state.renderTexture.width !== texW ||
-    state.renderTexture.height !== bodyH
-  ) {
-    state.renderTexture?.destroy(true)
-    state.renderTexture = RenderTexture.create({
-      width: texW,
-      height: bodyH,
-      resolution: 1,
-    })
-  }
-
-  const composeRoot = new Container()
-  const tempTextures: Texture[] = []
-  const addBodyRegion = (rx: number, ry: number, rw: number, rh: number) => {
-    const x0 = Math.max(0, Math.min(texW, rx))
-    const y0 = Math.max(0, Math.min(bodyH, ry))
-    const x1 = Math.max(x0, Math.min(texW, rx + rw))
-    const y1 = Math.max(y0, Math.min(bodyH, ry + rh))
-    if (x1 <= x0 || y1 <= y0) return
-    const tex = new Texture({
-      source: src.source,
-      frame: new Rectangle(x0, y0, x1 - x0, y1 - y0),
-    })
-    tempTextures.push(tex)
-    const sp = new Sprite(tex)
-    sp.x = x0
-    sp.y = y0
-    composeRoot.addChild(sp)
-  }
-
-  let stampedFace = false
-  const svt = state.svtScript
-  if (
-    state.face >= 1 &&
-    svt &&
-    typeof svt.faceX === 'number' &&
-    Number.isFinite(svt.faceX) &&
-    typeof svt.faceY === 'number' &&
-    Number.isFinite(svt.faceY)
-  ) {
-    const cols = Math.max(1, Math.floor(STAGE_WIDTH_STANDARD / faceW))
-    const idx = state.face - 1
-    let sx: number
-    let sy: number
-    if (faceH > DEFAULT_FACE_SIZE) {
-      // Oversized faceSizeRect sheets (e.g. Bastet 1098311000: 466x397) pack
-      // faces into 1024px-high pages below the full 1024px body page.
-      const rowsPerPage = Math.max(1, Math.floor(BASE_FIGURE_HEIGHT / faceH))
-      const facesPerPage = cols * rowsPerPage
-      const pageIndex = Math.floor(idx / facesPerPage)
-      const localIdx = idx % facesPerPage
-      sx = (localIdx % cols) * faceW
-      sy =
-        bodyH +
-        pageIndex * BASE_FIGURE_HEIGHT +
-        Math.floor(localIdx / cols) * faceH
+  const resource = src.source?.resource
+  if (isDrawableResource(resource)) {
+    let canvas: HTMLCanvasElement
+    let composed: Texture
+    const existing = state.composedTexture
+    if (
+      existing &&
+      state.composedOwnsSource &&
+      existing.width === layout.bodyW &&
+      existing.height === layout.bodyH &&
+      existing.source.resource instanceof HTMLCanvasElement
+    ) {
+      canvas = existing.source.resource
+      composed = existing
     } else {
-      sx = (idx % cols) * faceW
-      sy = bodyH + Math.floor(idx / cols) * faceH
+      disposeComposedTexture(state)
+      canvas = document.createElement('canvas')
+      canvas.width = layout.bodyW
+      canvas.height = layout.bodyH
+      composed = Texture.from(canvas)
+      state.composedTexture = composed
+      state.composedOwnsSource = true
     }
 
-    if (sx + faceW <= texW && sy + faceH <= texH) {
-      const fx = Math.round(svt.faceX)
-      const fy = Math.round(svt.faceY)
-      // FGO UIFigureRender replaces (not alpha-blends) the face rectangle so
-      // altered ears/hair/mouth in the expression cell never ghost over the base body.
-      addBodyRegion(0, 0, texW, fy)
-      addBodyRegion(0, fy + faceH, texW, bodyH - (fy + faceH))
-      addBodyRegion(0, fy, fx, faceH)
-      addBodyRegion(fx + faceW, fy, texW - (fx + faceW), faceH)
-
-      const faceTex = new Texture({
-        source: src.source,
-        frame: new Rectangle(sx, sy, faceW, faceH),
-      })
-      tempTextures.push(faceTex)
-      const faceSprite = new Sprite(faceTex)
-      faceSprite.x = fx
-      faceSprite.y = fy
-      composeRoot.addChild(faceSprite)
-      stampedFace = true
+    const ctx = canvas.getContext('2d')
+    if (ctx) {
+      ctx.clearRect(0, 0, layout.bodyW, layout.bodyH)
+      ctx.drawImage(
+        resource,
+        0,
+        0,
+        layout.bodyW,
+        layout.bodyH,
+        0,
+        0,
+        layout.bodyW,
+        layout.bodyH,
+      )
+      const f = layout.faceRect
+      if (f) {
+        // FGO UIFigureRender replaces (not alpha-blends) the face rectangle.
+        ctx.clearRect(f.dx, f.dy, f.clearW, f.clearH)
+        ctx.drawImage(resource, f.sx, f.sy, f.sw, f.sh, f.dx, f.dy, f.sw, f.sh)
+      }
+      composed.source.update()
+      targetSprite.texture = composed
+      return
     }
   }
 
-  if (!stampedFace) {
-    addBodyRegion(0, 0, texW, bodyH)
-  }
-
-  renderer.render({
-    container: composeRoot,
-    target: state.renderTexture,
-    clear: true,
+  // Headless / synthetic-texture fallback (e.g. Node vitest without Canvas 2D)
+  disposeComposedTexture(state)
+  state.composedTexture = new Texture({
+    source: src.source,
+    frame: new Rectangle(0, 0, layout.bodyW, layout.bodyH),
   })
-
-  targetSprite.texture = state.renderTexture
-  composeRoot.destroy({ children: true })
-  for (const tex of tempTextures) {
-    tex.destroy(false)
-  }
+  state.composedOwnsSource = false
+  targetSprite.texture = state.composedTexture
 }

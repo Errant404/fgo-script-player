@@ -1,10 +1,9 @@
 import {
   Container,
   Graphics,
-  RenderTexture,
   Sprite,
-  Texture,
   type Renderer,
+  type Texture,
 } from 'pixi.js'
 import { STAGE_HEIGHT } from '../../core/constants.ts'
 import { POSITION_LIST } from '../../core/positions.ts'
@@ -16,6 +15,7 @@ import type {
 } from '../../core/types.ts'
 import {
   composeCharaFigureTexture,
+  disposeComposedTexture,
   layoutCharaFigureSprite,
 } from '../utils/figureComposite.ts'
 import { evaluateEasing } from '../Tween.ts'
@@ -35,8 +35,8 @@ interface ActiveCommEntry {
   face: number
   sourceTexture: Texture
   svtScript: SvtScriptMeta | null
-  renderTexture: RenderTexture | null
-  croppedTexture: Texture | null
+  composedTexture: Texture | null
+  composedOwnsSource: boolean
   root: Container
   portraitSprite: Sprite
   scanlineGraphics: Graphics
@@ -60,12 +60,10 @@ interface ActiveCommEntry {
 export class CommunicationLayer implements StageLayer {
   readonly container = new Container({ label: 'communicationLayer' })
   private logicalWidth: number
-  private readonly getRenderer: () => Renderer | null
   private entry: ActiveCommEntry | null = null
 
-  constructor(width: number, getRenderer: () => Renderer | null) {
+  constructor(width: number, _getRenderer?: () => Renderer | null) {
     this.logicalWidth = width
-    this.getRenderer = getRenderer
   }
 
   resize(width: number): void {
@@ -113,8 +111,8 @@ export class CommunicationLayer implements StageLayer {
       face: Math.max(0, Math.floor(options.face)),
       sourceTexture: options.texture,
       svtScript: options.svtScript ?? null,
-      renderTexture: null,
-      croppedTexture: null,
+      composedTexture: null,
+      composedOwnsSource: false,
       root,
       portraitSprite,
       scanlineGraphics,
@@ -188,10 +186,7 @@ export class CommunicationLayer implements StageLayer {
     entry.portraitSprite.destroy()
     entry.scanlineGraphics.destroy()
     entry.root.destroy()
-    entry.renderTexture?.destroy(true)
-    entry.renderTexture = null
-    entry.croppedTexture?.destroy(false)
-    entry.croppedTexture = null
+    disposeComposedTexture(entry)
   }
 
   getState(): CommunicationCharaState {
@@ -308,6 +303,6 @@ export class CommunicationLayer implements StageLayer {
   }
 
   private composeTexture(entry: ActiveCommEntry): void {
-    composeCharaFigureTexture(entry, entry.portraitSprite, this.getRenderer())
+    composeCharaFigureTexture(entry, entry.portraitSprite)
   }
 }

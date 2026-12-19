@@ -716,4 +716,75 @@ describe('CharaFigure body+face compositing integration', () => {
     layer.clear()
     bastetTex.destroy(true)
   })
+
+  it('keeps 1024px bodyH for 1024-wide faceH=1024 sheets (1098249200) and preserves bottom-trimmed 2048x1120 tall bodies (1098312530)', () => {
+    const layer = new CharacterLayer(1024, () => null)
+
+    // 1098249200: 1024x2816 with faceW=1024, faceH=1024 -> bodyH must be 1024 (NOT 2048!)
+    const fullFaceSrc = new TextureSource({ width: 1024, height: 2816 })
+    const fullFaceTex = new Texture({
+      source: fullFaceSrc,
+      frame: new Rectangle(0, 0, 1024, 2816),
+    })
+    layer.fadeInCharacter({
+      slot: 'A',
+      charaGraphId: '1098249200',
+      texture: fullFaceTex,
+      x: 0,
+      y: 0,
+      depth: 0,
+      scale: 1,
+      durationSec: 0,
+      face: 1,
+      svtScript: {
+        id: 1098249200,
+        form: 0,
+        faceX: 0,
+        faceY: 0,
+        faceSize: 1024,
+        faceWidth: 1024,
+        faceHeight: 1024,
+        offsetX: 0,
+        offsetY: 99,
+        scale: 1,
+      },
+    })
+    expect(layer.getSlotSprite('A')!.texture.height).toBe(1024)
+
+    // 1098312530: 2048x1120 bottom-trimmed tall body with offsetY=562 -> keep full 1120px height
+    const trimmedTallSrc = new TextureSource({ width: 2048, height: 1120 })
+    const trimmedTallTex = new Texture({
+      source: trimmedTallSrc,
+      frame: new Rectangle(0, 0, 2048, 1120),
+    })
+    layer.fadeInCharacter({
+      slot: 'B',
+      charaGraphId: '1098312530',
+      texture: trimmedTallTex,
+      x: 0,
+      y: 0,
+      depth: 0,
+      scale: 1,
+      durationSec: 0,
+      face: 0,
+      svtScript: {
+        id: 1098312530,
+        form: 0,
+        faceX: 0,
+        faceY: 0,
+        faceSize: 256,
+        faceWidth: 256,
+        faceHeight: 256,
+        offsetX: 0,
+        offsetY: 562,
+        scale: 1,
+      },
+    })
+    expect(layer.getSlotSprite('B')!.texture.height).toBe(1120)
+    expect(layer.getSlotSprite('B')!.scale.x).toBe(1)
+
+    layer.clear()
+    fullFaceTex.destroy(true)
+    trimmedTallTex.destroy(true)
+  })
 })

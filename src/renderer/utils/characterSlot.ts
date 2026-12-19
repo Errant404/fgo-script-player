@@ -1,6 +1,5 @@
 import {
   ColorMatrixFilter,
-  type RenderTexture,
   type Renderer,
   type Sprite,
   type Texture,
@@ -26,6 +25,7 @@ import type {
 import type { Tween } from '../Tween.ts'
 import {
   composeCharaFigureTexture,
+  disposeComposedTexture,
   layoutCharaFigureSprite,
 } from './figureComposite.ts'
 import { attachFilter, detachFilter } from './stageFilter.ts'
@@ -93,8 +93,8 @@ export interface ActiveCharaChangeTween {
   durationSec: number
   elapsedSec: number
   outgoingSprite: Sprite
-  outgoingRenderTexture: RenderTexture | null
-  outgoingCroppedTexture: Texture | null
+  outgoingComposedTexture: Texture | null
+  outgoingComposedOwnsSource: boolean
   resolve: () => void
   settled: boolean
 }
@@ -147,8 +147,8 @@ export interface CharacterSpriteEntry {
   sourceTexture: Texture
   svtScript: SvtScriptMeta | null
   face: number
-  renderTexture: RenderTexture | null
-  croppedTexture: Texture | null
+  composedTexture: Texture | null
+  composedOwnsSource: boolean
   x: number
   y: number
   shakeOffsetX: number
@@ -407,23 +407,13 @@ export function syncCharacterSprite(
 }
 
 /** Composes or assigns the sprite texture for a character, image, or scene slot. */
-export function composeCharacterTexture(
-  entry: CharacterSpriteEntry,
-  renderer: Renderer | null,
-): void {
+export function composeCharacterTexture(entry: CharacterSpriteEntry): void {
   if (entry.isImage || entry.isScene) {
-    if (entry.renderTexture) {
-      entry.renderTexture.destroy(true)
-      entry.renderTexture = null
-    }
-    if (entry.croppedTexture) {
-      entry.croppedTexture.destroy(false)
-      entry.croppedTexture = null
-    }
+    disposeComposedTexture(entry)
     entry.sprite.texture = entry.sourceTexture
     return
   }
-  composeCharaFigureTexture(entry, entry.sprite, renderer)
+  composeCharaFigureTexture(entry, entry.sprite)
 }
 
 /** Applies or clears the GPU `ColorMatrixFilter` (`silhouette`/`gray`/`sepia`/`inversion`) on `entry`. */

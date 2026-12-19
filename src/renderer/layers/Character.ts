@@ -42,6 +42,7 @@ import {
   type CharacterSlotState,
   type CharacterSpriteEntry,
 } from '../utils/characterSlot.ts'
+import { disposeComposedTexture } from '../utils/figureComposite.ts'
 import { detachFilter } from '../utils/stageFilter.ts'
 import {
   cancelChangeTween,
@@ -426,8 +427,8 @@ export class CharacterLayer implements StageLayer {
         sourceTexture: texture,
         svtScript,
         face: resolvedFace,
-        renderTexture: null,
-        croppedTexture: null,
+        composedTexture: null,
+        composedOwnsSource: false,
         x,
         y,
         shakeOffsetX: 0,
@@ -465,7 +466,7 @@ export class CharacterLayer implements StageLayer {
       this.characterSprites.set(slot, entry)
     }
 
-    composeCharacterTexture(entry, this.getRenderer())
+    composeCharacterTexture(entry)
     applyEntryFilter(entry, this.getRenderer())
 
     if (instant || safeDuration <= 0) {
@@ -650,7 +651,7 @@ export class CharacterLayer implements StageLayer {
     if (entry && entry.face !== face) {
       cancelChangeTween(entry)
       entry.face = face
-      composeCharacterTexture(entry, this.getRenderer())
+      composeCharacterTexture(entry)
     }
   }
 
@@ -712,7 +713,7 @@ export class CharacterLayer implements StageLayer {
 
     if (!shouldAnimate) {
       applyUpdate(entry)
-      composeCharacterTexture(entry, this.getRenderer())
+      composeCharacterTexture(entry)
       this.syncEntry(entry)
       return resolvedWaitHandle()
     }
@@ -722,7 +723,6 @@ export class CharacterLayer implements StageLayer {
       transition,
       safeDuration,
       this.container,
-      this.getRenderer(),
       this.logicalWidth,
       this.charaTalkState,
       () => this.characterSprites.get(slot),
@@ -922,10 +922,7 @@ export class CharacterLayer implements StageLayer {
       }
       entry.sprite.parent?.removeChild(entry.sprite)
       entry.sprite.destroy()
-      entry.renderTexture?.destroy(true)
-      entry.renderTexture = null
-      entry.croppedTexture?.destroy(false)
-      entry.croppedTexture = null
+      disposeComposedTexture(entry)
     }
     this.characterSprites.clear()
     this.charaTalkState = {
