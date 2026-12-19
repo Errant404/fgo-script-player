@@ -7,17 +7,14 @@ import type {
 } from '../../core/types.ts'
 import { evaluateEasing, lerp, resolvedWaitHandle } from '../Tween.ts'
 import {
-  applyCharaTalkToEntry,
-  CHARA_SHADOW_TINT,
   CHARA_TALK_HIGHLIGHT_TINT,
   composeCharacterTexture,
-  computeCharaTalkVisual,
-  layoutCharacterSprite,
-  resolveSpriteY,
+  syncCharacterSprite,
   type ActiveCharaChangeTween,
   type ActiveCharaMoveTween,
   type ActiveCharaSpecialEffectTween,
   type ActiveCharaTween,
+  type CharacterSlotState,
   type CharacterSpriteEntry,
 } from './characterSlot.ts'
 
@@ -31,7 +28,7 @@ const SPECIAL_EFFECT_SPIRIT_ERASE_TINT = 0xc8f0ff // Cyan-white spirit dissolve 
 const SPECIAL_EFFECT_APPEAR_TINT = 0xfff2c2 // Luminous golden-white materialization for appearance
 
 /** Resolves and clears any active fade tween on `entry` without snapping alpha. */
-export function resolveEntryFadeTween(entry: CharacterSpriteEntry): void {
+export function resolveEntryFadeTween(entry: CharacterSlotState): void {
   if (entry.tween && !entry.tween.settled) {
     entry.tween.settled = true
     entry.tween.resolve()
@@ -41,7 +38,7 @@ export function resolveEntryFadeTween(entry: CharacterSpriteEntry): void {
 
 /** Resolves and clears any active move tween on `entry` (restoring rest anchor for round-trip lunges). */
 export function resolveEntryMoveTween(
-  entry: CharacterSpriteEntry,
+  entry: CharacterSlotState,
   restoreRoundTripAnchor = false,
 ): void {
   if (entry.moveTween && !entry.moveTween.settled) {
@@ -56,123 +53,114 @@ export function resolveEntryMoveTween(
 }
 
 export function finishCharacterTween(
-  entry: CharacterSpriteEntry,
+  entry: CharacterSlotState,
   tween: ActiveCharaTween,
-  onHide?: (entry: CharacterSpriteEntry) => void,
+  onHide?: (entry: CharacterSlotState) => void,
 ): void {
   if (tween.settled) return
   tween.settled = true
-  entry.sprite.alpha = tween.toAlpha
-  entry.sprite.visible = tween.toAlpha > 0
+  entry.baseAlpha = tween.toAlpha
+  entry.tween = null
   if (tween.toAlpha <= 0) {
     onHide?.(entry)
   }
-  entry.tween = null
   tween.resolve()
 }
 
 export function finishCharacterMoveTween(
-  entry: CharacterSpriteEntry,
+  entry: CharacterSlotState,
   moveTween: ActiveCharaMoveTween,
-  logicalWidth: number,
 ): void {
   if (moveTween.settled) return
   moveTween.settled = true
-  const finalX = moveTween.returnToStart ? moveTween.fromX : moveTween.toX
-  const finalY = moveTween.returnToStart ? moveTween.fromY : moveTween.toY
-  entry.x = finalX
-  entry.y = finalY
-  entry.sprite.x = logicalWidth / 2 + finalX + entry.shakeOffsetX
-  entry.sprite.y = resolveSpriteY(entry, finalY, entry.shakeOffsetY)
+  entry.x = moveTween.returnToStart ? moveTween.fromX : moveTween.toX
+  entry.y = moveTween.returnToStart ? moveTween.fromY : moveTween.toY
   entry.moveTween = null
   moveTween.resolve()
 }
 
-export function cancelSpecialEffectTween(entry: CharacterSpriteEntry): void {
+function clearSpecialEffectChannels(entry: CharacterSlotState): void {
+  entry.effectTint = null
+  entry.effectAlpha = 1
+  entry.effectHighlight = false
+}
+
+export function cancelSpecialEffectTween(entry: CharacterSlotState): void {
   const fx = entry.specialEffectTween
   entry.specialEffectTween = null
+  clearSpecialEffectChannels(entry)
   if (fx && !fx.settled) {
     fx.settled = true
     fx.resolve()
   }
 }
 
-export function applySpecialEffectVisual(
-  entry: CharacterSpriteEntry,
+export function applySpecialEffectState(
+  entry: CharacterSlotState,
   fx: ActiveCharaSpecialEffectTween,
   progress: number,
-  talkState: CharacterTalkState,
 ): void {
   const t = Math.max(0, Math.min(1, progress))
+
   if (fx.mode === 'erase') {
-    entry.sprite.visible = true
+    entry.effectHighlight = false
     if (fx.effectType === 'darkEnemyErasure') {
-      entry.sprite.tint = SPECIAL_EFFECT_DARK_ERASE_TINT
-      entry.sprite.alpha = 1 - t
+      entry.effectTint = SPECIAL_EFFECT_DARK_ERASE_TINT
+      entry.effectAlpha = 1 - t
     } else if (fx.effectType === 'enemyErasure') {
-      entry.sprite.tint = SPECIAL_EFFECT_ENEMY_ERASE_TINT
-      entry.sprite.alpha = 1 - t
+      entry.effectTint = SPECIAL_EFFECT_ENEMY_ERASE_TINT
+      entry.effectAlpha = 1 - t
     } else if (fx.effectType === 'flashErasure') {
-      entry.sprite.tint = CHARA_TALK_HIGHLIGHT_TINT
+      entry.effectTint = CHARA_TALK_HIGHLIGHT_TINT
       // Bright flash hold during first 30%, then dissolve to 0
-      entry.sprite.alpha = t < 0.3 ? 1 : 1 - (t - 0.3) / 0.7
+      entry.effectAlpha = t < 0.3 ? 1 : 1 - (t - 0.3) / 0.7
     } else {
-      entry.sprite.tint = SPECIAL_EFFECT_SPIRIT_ERASE_TINT
-      entry.sprite.alpha = 1 - t
+      entry.effectTint = SPECIAL_EFFECT_SPIRIT_ERASE_TINT
+      entry.effectAlpha = 1 - t
     }
     return
   }
 
   if (fx.mode === 'appear') {
-    entry.sprite.visible = true
-    entry.sprite.alpha = t
-    entry.sprite.tint =
-      t < 0.7
-        ? SPECIAL_EFFECT_APPEAR_TINT
-        : computeCharaTalkVisual(talkState, entry.slot, entry.depth).tint
+    entry.effectHighlight = false
+    entry.effectAlpha = t
+    entry.effectTint = t < 0.7 ? SPECIAL_EFFECT_APPEAR_TINT : null
     return
   }
 
-  // mode === 'flash': luminous highlight pulse preserving sprite visibility
-  entry.sprite.visible = true
+  // mode === 'flash': highlight pulse (shadow preservation enforced by resolveEntryFinalTint)
+  entry.effectTint = null
+  entry.effectAlpha = 1
   const pulse = Math.sin(Math.PI * t)
-  entry.sprite.tint =
-    pulse > 0.25
-      ? CHARA_TALK_HIGHLIGHT_TINT
-      : entry.shadow
-        ? CHARA_SHADOW_TINT
-        : computeCharaTalkVisual(talkState, entry.slot, entry.depth).tint
+  entry.effectHighlight = pulse > 0.25
 }
 
 export function finishSpecialEffectTween(
-  entry: CharacterSpriteEntry,
+  entry: CharacterSlotState,
   fx: ActiveCharaSpecialEffectTween,
-  talkState: CharacterTalkState,
-  onHide?: (entry: CharacterSpriteEntry) => void,
+  onHide?: (entry: CharacterSlotState) => void,
 ): void {
   if (fx.settled) return
   fx.settled = true
   entry.specialEffectTween = null
+  clearSpecialEffectChannels(entry)
   if (fx.mode === 'erase') {
+    entry.baseAlpha = 0
     onHide?.(entry)
-    entry.sprite.alpha = 0
-    entry.sprite.visible = false
   } else if (fx.mode === 'appear') {
-    entry.sprite.alpha = 1
-    entry.sprite.visible = true
+    entry.baseAlpha = 1
   }
-  applyCharaTalkToEntry(entry, talkState)
   fx.resolve()
 }
 
-export function cancelChangeTween(entry: CharacterSpriteEntry): void {
+export function cancelChangeTween(entry: CharacterSlotState): void {
   const ch = entry.changeTween
   if (!ch) return
   finishChangeTween(entry, ch)
 }
 
 export function finishChangeTween(
-  entry: CharacterSpriteEntry,
+  entry: CharacterSlotState,
   ch: ActiveCharaChangeTween,
 ): void {
   if (ch.settled) return
@@ -184,21 +172,22 @@ export function finishChangeTween(
   ch.outgoingSprite.destroy()
   ch.outgoingRenderTexture?.destroy(true)
   ch.outgoingCroppedTexture?.destroy(false)
-  entry.sprite.alpha = ch.targetAlpha
-  entry.sprite.visible = ch.targetAlpha > 0
+  entry.baseAlpha = ch.targetAlpha
+  entry.effectAlpha = 1
+  entry.hiddenByChange = false
   ch.resolve()
 }
 
 export function createEntryAlphaTween(
-  entry: CharacterSpriteEntry,
+  entry: CharacterSlotState,
   fromAlpha: number,
   toAlpha: number,
   durationSec: number,
-  getCurrent: () => CharacterSpriteEntry | undefined,
-  onHide: (e: CharacterSpriteEntry) => void,
+  getCurrent: () => CharacterSlotState | undefined,
+  onHide: (e: CharacterSlotState) => void,
+  onSync: (e: CharacterSlotState) => void,
 ): WaitHandle {
-  entry.sprite.visible = true
-  entry.sprite.alpha = fromAlpha
+  entry.baseAlpha = fromAlpha
   let resolveFn!: () => void
   const promise = new Promise<void>((resolve) => {
     resolveFn = resolve
@@ -214,6 +203,7 @@ export function createEntryAlphaTween(
     settled: false,
   }
   entry.tween = tween
+  onSync(entry)
 
   return {
     promise,
@@ -221,18 +211,19 @@ export function createEntryAlphaTween(
       const current = getCurrent()
       if (current && current.tween === tween) {
         finishCharacterTween(current, tween, onHide)
+        onSync(current)
       }
     },
   }
 }
 
 export function createEntryMoveTween(
-  entry: CharacterSpriteEntry,
+  entry: CharacterSlotState,
   toX: number,
   toY: number,
   durationSec: number,
-  getLogicalWidth: () => number,
-  getCurrent: () => CharacterSpriteEntry | undefined,
+  getCurrent: () => CharacterSlotState | undefined,
+  onSync: (e: CharacterSlotState) => void,
   options?: { easing?: string; returnEasing?: string; returnToStart?: boolean },
 ): WaitHandle {
   let resolveFn!: () => void
@@ -261,25 +252,30 @@ export function createEntryMoveTween(
     settleNow: () => {
       const current = getCurrent()
       if (current && current.moveTween === moveTween) {
-        finishCharacterMoveTween(current, moveTween, getLogicalWidth())
+        finishCharacterMoveTween(current, moveTween)
+        onSync(current)
       }
     },
   }
 }
 
 export function createEntrySpecialEffectTween(
-  entry: CharacterSpriteEntry,
+  entry: CharacterSlotState,
   effectType: string,
   mode: CharacterSpecialEffectMode,
   durationSec: number,
-  talkState: CharacterTalkState,
-  getCurrent: () => CharacterSpriteEntry | undefined,
-  onHide: (e: CharacterSpriteEntry) => void,
+  getCurrent: () => CharacterSlotState | undefined,
+  onHide: (e: CharacterSlotState) => void,
+  onSync: (e: CharacterSlotState) => void,
 ): WaitHandle {
   let resolveFn!: () => void
   const promise = new Promise<void>((resolve) => {
     resolveFn = resolve
   })
+
+  if (mode === 'appear') {
+    entry.baseAlpha = 1
+  }
 
   const fx: ActiveCharaSpecialEffectTween = {
     slot: entry.slot,
@@ -291,14 +287,16 @@ export function createEntrySpecialEffectTween(
     settled: false,
   }
   entry.specialEffectTween = fx
-  applySpecialEffectVisual(entry, fx, 0, talkState)
+  applySpecialEffectState(entry, fx, 0)
+  onSync(entry)
 
   return {
     promise,
     settleNow: () => {
       const current = getCurrent()
       if (current && current.specialEffectTween === fx) {
-        finishSpecialEffectTween(current, fx, talkState, onHide)
+        finishSpecialEffectTween(current, fx, onHide)
+        onSync(current)
       }
     },
   }
@@ -313,9 +311,11 @@ export function createEntryChangeTween(
   logicalWidth: number,
   talkState: CharacterTalkState,
   getCurrent: () => CharacterSpriteEntry | undefined,
-  updateEntryData: (e: CharacterSpriteEntry) => void,
+  updateEntryData: (e: CharacterSlotState) => void,
+  onSync: (e: CharacterSlotState) => void,
 ): WaitHandle {
-  const targetAlpha = entry.sprite.alpha
+  syncCharacterSprite(entry, logicalWidth, talkState)
+  const targetAlpha = entry.baseAlpha
   const outgoingSprite = new Sprite(entry.sprite.texture)
   outgoingSprite.label = `chara:${entry.slot}:outgoing`
   outgoingSprite.anchor.copyFrom(entry.sprite.anchor)
@@ -323,10 +323,11 @@ export function createEntryChangeTween(
   outgoingSprite.scale.copyFrom(entry.sprite.scale)
   outgoingSprite.x = entry.sprite.x
   outgoingSprite.y = entry.sprite.y
+  outgoingSprite.rotation = entry.sprite.rotation
   outgoingSprite.tint = entry.sprite.tint
   outgoingSprite.filters = entry.sprite.filters ? [...entry.sprite.filters] : null
   outgoingSprite.zIndex = entry.sprite.zIndex
-  outgoingSprite.alpha = targetAlpha
+  outgoingSprite.alpha = entry.sprite.alpha
   ;(entry.sprite.parent ?? fallbackParent).addChild(outgoingSprite)
 
   // Transfer ownership of outgoing GPU textures so composeCharacterTexture allocates fresh targets.
@@ -337,13 +338,6 @@ export function createEntryChangeTween(
 
   updateEntryData(entry)
   composeCharacterTexture(entry, renderer)
-  layoutCharacterSprite(entry, logicalWidth, talkState)
-  entry.sprite.visible = true
-  entry.sprite.alpha = transition === 'fade' ? 0 : targetAlpha
-  if (transition === 'blink') {
-    entry.sprite.visible = false
-    outgoingSprite.visible = true
-  }
 
   let resolveFn!: () => void
   const promise = new Promise<void>((resolve) => {
@@ -363,6 +357,10 @@ export function createEntryChangeTween(
     settled: false,
   }
   entry.changeTween = changeTween
+  entry.effectAlpha = transition === 'fade' ? 0 : 1
+  entry.hiddenByChange = transition === 'blink'
+  outgoingSprite.visible = true
+  syncCharacterSprite(entry, logicalWidth, talkState)
 
   return {
     promise,
@@ -370,6 +368,7 @@ export function createEntryChangeTween(
       const current = getCurrent()
       if (current && current.changeTween === changeTween) {
         finishChangeTween(current, changeTween)
+        onSync(current)
       }
     },
   }
@@ -377,22 +376,26 @@ export function createEntryChangeTween(
 
 export { resolvedWaitHandle }
 
-/** Steps all non-looping transitions (fade, move, scale, roll, specialEffect, charaChange) on `entry`. */
+/**
+ * Steps all non-looping transitions (fade, move, scale, roll, specialEffect, charaChange)
+ * on `entry`, mutating only orthogonal state channels. Returns `true` if state changed.
+ */
 export function stepEntryTransitions(
-  entry: CharacterSpriteEntry,
+  entry: CharacterSlotState,
   dtSec: number,
-  logicalWidth: number,
-  talkState: CharacterTalkState,
-  onHide: (entry: CharacterSpriteEntry) => void,
-): void {
+  onHide: (entry: CharacterSlotState) => void,
+): boolean {
+  let dirty = false
+
   const tween = entry.tween
   if (tween && !tween.settled) {
     tween.elapsedSec += dtSec
     const progress = Math.min(1, tween.elapsedSec / tween.durationSec)
-    entry.sprite.alpha = lerp(tween.fromAlpha, tween.toAlpha, progress)
+    entry.baseAlpha = lerp(tween.fromAlpha, tween.toAlpha, progress)
     if (progress >= 1) {
       finishCharacterTween(entry, tween, onHide)
     }
+    dirty = true
   }
 
   const moveTween = entry.moveTween
@@ -415,25 +418,31 @@ export function stepEntryTransitions(
     }
     entry.x = lerp(moveTween.fromX, moveTween.toX, eased)
     entry.y = lerp(moveTween.fromY, moveTween.toY, eased)
-    entry.sprite.x = logicalWidth / 2 + entry.x + entry.shakeOffsetX
-    entry.sprite.y = resolveSpriteY(entry, entry.y, entry.shakeOffsetY)
     if (rawProgress >= 1) {
-      finishCharacterMoveTween(entry, moveTween, logicalWidth)
+      finishCharacterMoveTween(entry, moveTween)
     }
+    dirty = true
   }
 
-  entry.scaleTween?.step(dtSec)
-  entry.rollTween?.step(dtSec)
+  if (entry.scaleTween?.isActive) {
+    entry.scaleTween.step(dtSec)
+    dirty = true
+  }
+  if (entry.rollTween?.isActive) {
+    entry.rollTween.step(dtSec)
+    dirty = true
+  }
 
   const fxTween = entry.specialEffectTween
   if (fxTween && !fxTween.settled) {
     fxTween.elapsedSec += dtSec
     const progress = Math.min(1, fxTween.elapsedSec / fxTween.durationSec)
     if (progress >= 1) {
-      finishSpecialEffectTween(entry, fxTween, talkState, onHide)
+      finishSpecialEffectTween(entry, fxTween, onHide)
     } else {
-      applySpecialEffectVisual(entry, fxTween, progress, talkState)
+      applySpecialEffectState(entry, fxTween, progress)
     }
+    dirty = true
   }
 
   const ch = entry.changeTween
@@ -443,12 +452,15 @@ export function stepEntryTransitions(
     if (progress >= 1) {
       finishChangeTween(entry, ch)
     } else if (ch.transition === 'fade') {
-      entry.sprite.alpha = ch.targetAlpha * progress
+      entry.effectAlpha = progress
       ch.outgoingSprite.alpha = ch.targetAlpha * (1 - progress)
     } else if (ch.transition === 'blink') {
       const showNew = Math.floor(progress * CHARA_CHANGE_BLINK_STEPS) % 2 === 1
-      entry.sprite.visible = showNew
+      entry.hiddenByChange = !showNew
       ch.outgoingSprite.visible = !showNew
     }
+    dirty = true
   }
+
+  return dirty
 }

@@ -1,4 +1,5 @@
 import { BlurFilter } from 'pixi.js'
+import { attachFilter, detachFilter } from './stageFilter.ts'
 import type {
   StageSubBlurOptions,
   StageSubCameraMoveOptions,
@@ -75,7 +76,7 @@ export function applySubBlurStrength(ch: SubCameraChannelRuntime): void {
       strength: ch.blurStrength * SUB_BLUR_STRENGTH_TO_PX,
       quality: SUB_BLUR_FILTER_QUALITY,
     })
-    ch.contentContainer.filters = [ch.blurFilter]
+    attachFilter(ch.contentContainer, ch.blurFilter)
   } else {
     ch.blurFilter.strength = ch.blurStrength * SUB_BLUR_STRENGTH_TO_PX
   }
@@ -88,7 +89,7 @@ export function teardownSubBlurFilter(ch: SubCameraChannelRuntime): void {
   ch.blurType = null
   ch.blurStrength = 0
   if (ch.blurFilter) {
-    ch.contentContainer.filters = null
+    detachFilter(ch.contentContainer, ch.blurFilter)
     ch.blurFilter.destroy()
     ch.blurFilter = null
   }

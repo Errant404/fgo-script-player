@@ -42,6 +42,7 @@ function createRealCharacterStage() {
       charLayer.playCharacterSpecialEffect(opts),
     getCharacterSprites: () => charLayer.getCharacterSprites(),
     getCharacterAlpha: (slot) => charLayer.getCharacterAlpha(slot),
+    setCharacterShadow: (slot, shadow) => charLayer.setCharacterShadow(slot, shadow),
     clearSceneAndOverlays: () => charLayer.clear(),
   }
   return { stage, charLayer }
@@ -225,6 +226,38 @@ describe('[charaSpecialEffect] command', () => {
       }),
     )
     expect(charLayer.getCharacterSprites().E.visible).toBe(true)
+    runtime.dispose()
+    audio.dispose()
+  })
+
+  it('preserves pure black charaShadow silhouette tint during darkEnemyErasure', async () => {
+    const loader = new AssetLoader()
+    vi.spyOn(loader, 'loadTexture').mockResolvedValue(Texture.WHITE)
+    vi.spyOn(loader, 'loadSvtScript').mockResolvedValue(null)
+    const audio = new AudioEngine(loader, 'CN')
+    const { stage, charLayer } = createRealCharacterStage()
+    const runtime = new ScriptRuntime(audio, loader, stage)
+
+    const script = [
+      '[charaSet H 2001001 1 弓兵]',
+      '[charaShadow H true]',
+      '[charaFadein H 0 1]',
+      '＠弓兵',
+      '……[k]',
+      '[charaSpecialEffect H darkEnemyErasure 1 3]',
+      '＠',
+      '消散中[k]',
+    ].join('\n')
+
+    runtime.loadParsedScript(parseScript(script, 'CN', '0100000931'))
+    await runtime.nextStep({ instant: true })
+    await runtime.nextStep()
+    charLayer.update(1.5)
+
+    const spriteH = charLayer.container.children[0]
+    expect(spriteH?.tint).toBe(0x000000)
+    expect(charLayer.getCharacterSprites().H.alpha).toBeCloseTo(0.5, 2)
+
     runtime.dispose()
     audio.dispose()
   })

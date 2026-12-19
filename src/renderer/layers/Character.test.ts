@@ -1,4 +1,4 @@
-import { Rectangle, Texture, TextureSource } from 'pixi.js'
+import { type Filter, Rectangle, Texture, TextureSource } from 'pixi.js'
 import { describe, expect, it, vi } from 'vitest'
 import '../../commands/index.ts'
 import { AudioEngine } from '../../core/audio.ts'
@@ -11,11 +11,13 @@ import type {
   SvtScriptMeta,
 } from '../../core/types.ts'
 import {
+  CHARA_SHADOW_TINT,
   CHARA_TALK_DEPTH_BOOST,
   CHARA_TALK_DIM_TINT,
   CHARA_TALK_HIGHLIGHT_TINT,
   CharacterLayer,
 } from './Character.ts'
+import { attachFilter, detachFilter } from '../utils/stageFilter.ts'
 import { CommunicationLayer } from './Communication.ts'
 
 function createTrackingStage() {
@@ -420,5 +422,163 @@ describe('CharaFigure body+face compositing integration', () => {
 
     layer.clear()
     tex.destroy(true)
+  })
+
+  it('composes charaTalk dim + charaSpecialEffect + mid-effect move/scale/talk without clobbering', () => {
+    const layer = new CharacterLayer(1024, () => null)
+    layer.fadeInCharacter({
+      slot: 'A',
+      charaGraphId: '98001000',
+      texture: Texture.WHITE,
+      x: 0,
+      y: 0,
+      depth: 1,
+      scale: 1,
+      durationSec: 0,
+      face: 0,
+    })
+    layer.setCharaTalk({ enabled: true, depthEnabled: true, activeSlots: ['B'] })
+    expect(layer.getCharacterSprites().A.tint).toBe(CHARA_TALK_DIM_TINT)
+
+    layer.playCharacterSpecialEffect({
+      slot: 'A',
+      effectType: 'enemyErasure',
+      mode: 'erase',
+      durationSec: 2,
+    })
+    layer.update(0.5)
+    const midTint = layer.getCharacterSprites().A.tint ?? 0
+    // Dimmed (0x808080) * enemyErasure (0xff8866) must stay strictly darker than both
+    expect(midTint).not.toBe(CHARA_TALK_DIM_TINT)
+    expect(midTint).not.toBe(0xff8866)
+    expect((midTint >> 16) & 0xff).toBe(0x80)
+
+    // Mid-effect move, scale, and charaTalk refresh must NOT clobber effectTint or effectAlpha
+    layer.moveCharacter({ slot: 'A', toX: 50, toY: 10, durationSec: 0 })
+    layer.setCharacterScale('A', 1.2)
+    layer.setCharaTalk({ enabled: true, depthEnabled: true, activeSlots: ['B'] })
+    expect(layer.getCharacterSprites().A.tint).toBe(midTint)
+    expect(layer.getCharacterSprites().A.alpha).toBeCloseTo(0.75, 2)
+
+    // Completing erase restores base tint and hides cleanly
+    layer.update(1.5)
+    expect(layer.getCharacterSprites().A.alpha).toBe(0)
+    expect(layer.getCharacterSprites().A.visible).toBe(false)
+    expect(layer.getCharacterSprites().A.tint).toBe(CHARA_TALK_DIM_TINT)
+
+    layer.clear()
+  })
+
+  it('preserves pure black charaShadow across erase, flash, and appear special effects even with charaTalk', () => {
+    const layer = new CharacterLayer(1024, () => null)
+    layer.fadeInCharacter({
+      slot: 'H',
+      charaGraphId: '2001001',
+      texture: Texture.WHITE,
+      x: 0,
+      y: 0,
+      depth: 1,
+      scale: 1,
+      durationSec: 0,
+      face: 0,
+      shadow: true,
+    })
+    layer.setCharaTalk({ enabled: true, depthEnabled: true, activeSlots: ['H'] })
+
+    for (const [effectType, mode] of [
+      ['flash', 'flash'],
+      ['appearance', 'appear'],
+      ['darkEnemyErasure', 'erase'],
+    ] as const) {
+      layer.playCharacterSpecialEffect({
+        slot: 'H',
+        effectType,
+        mode,
+        durationSec: 1,
+      })
+      layer.update(0.5)
+      layer.moveCharacter({ slot: 'H', toX: 10, toY: 0, durationSec: 0 })
+      expect(layer.getCharacterSprites().H.tint).toBe(CHARA_SHADOW_TINT)
+      layer.update(0.5)
+    }
+
+    layer.clear()
+  })
+
+  it('multiplies baseAlpha with effectAlpha during specialEffect erase and charaChange fade/blink', () => {
+    const layer = new CharacterLayer(1024, () => null)
+    layer.fadeInCharacter({
+      slot: 'A',
+      charaGraphId: '98001000',
+      texture: Texture.WHITE,
+      x: 0,
+      y: 0,
+      depth: 1,
+      scale: 1,
+      durationSec: 0,
+      toAlpha: 0.5,
+      face: 0,
+    })
+    expect(layer.getCharacterAlpha('A')).toBeCloseTo(0.5, 4)
+
+    // charaChange fade preserves baseAlpha=0.5 (midpoint 0.25, completion 0.5)
+    layer.changeCharacter({
+      slot: 'A',
+      charaGraphId: '98001000',
+      texture: Texture.WHITE,
+      face: 1,
+      transition: 'fade',
+      durationSec: 1,
+    })
+    layer.update(0.5)
+    expect(layer.getCharacterAlpha('A')).toBeCloseTo(0.25, 2)
+    layer.update(0.5)
+    expect(layer.getCharacterAlpha('A')).toBeCloseTo(0.5, 4)
+
+    // specialEffect erase fades smoothly from 0.5 -> 0 (midpoint 0.25), never jumping to 1.0
+    layer.playCharacterSpecialEffect({
+      slot: 'A',
+      effectType: 'darkEnemyErasure',
+      mode: 'erase',
+      durationSec: 2,
+    })
+    expect(layer.getCharacterAlpha('A')).toBeCloseTo(0.5, 4)
+    layer.update(1.0)
+    expect(layer.getCharacterAlpha('A')).toBeCloseTo(0.25, 2)
+    layer.update(1.0)
+    expect(layer.getCharacterAlpha('A')).toBe(0)
+    expect(layer.getCharacterSprites().A.visible).toBe(false)
+
+    layer.clear()
+  })
+
+  it('preserves sibling filters on a character sprite via attachFilter/detachFilter', () => {
+    const layer = new CharacterLayer(1024, () => null)
+    layer.fadeInCharacter({
+      slot: 'A',
+      charaGraphId: '98001000',
+      texture: Texture.WHITE,
+      x: 0,
+      y: 0,
+      depth: 1,
+      scale: 1,
+      durationSec: 0,
+      face: 0,
+    })
+    const sprite = layer.getSlotSprite('A')!
+    const filterA = { label: 'filterA' } as unknown as Filter
+    const filterB = { label: 'filterB' } as unknown as Filter
+
+    attachFilter(sprite, filterA)
+    attachFilter(sprite, filterB)
+    expect(sprite.filters).toEqual([filterA, filterB])
+
+    detachFilter(sprite, filterB)
+    expect(sprite.filters).toEqual([filterA])
+
+    detachFilter(sprite, filterA)
+    expect(sprite.filters).toBeNull()
+
+    layer.clear()
   })
 })

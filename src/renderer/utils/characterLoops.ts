@@ -1,23 +1,19 @@
 import type {
   CharacterFadeTimeLoopStep,
   CharacterRelativeLoopKeyframe,
-  CharacterTalkState,
   WaitHandle,
 } from '../../core/types.ts'
 import { evaluateEasing, lerp, resolvedWaitHandle } from '../Tween.ts'
-import {
-  layoutCharacterSprite,
-  resolveSpriteY,
-  type ActiveCharaFadeTimeLoop,
-  type ActiveCharaRelativeLoopMove,
-  type ActiveCharaShakeTween,
-  type CharacterSpriteEntry,
+import type {
+  ActiveCharaFadeTimeLoop,
+  ActiveCharaRelativeLoopMove,
+  ActiveCharaShakeTween,
+  CharacterSlotState,
 } from './characterSlot.ts'
 
 export function applyEntryShakeOffset(
-  entry: CharacterSpriteEntry,
+  entry: CharacterSlotState,
   shake: ActiveCharaShakeTween,
-  logicalWidth: number,
 ): void {
   const stepIdx = Math.floor(shake.elapsedSec / shake.cycleSec)
   const signX = stepIdx % 2 === 0 ? 1 : -1
@@ -29,20 +25,13 @@ export function applyEntryShakeOffset(
       : signX
   entry.shakeOffsetX = shake.xAmp > 0 ? shake.xAmp * signX : 0
   entry.shakeOffsetY = shake.yAmp > 0 ? shake.yAmp * signY : 0
-  entry.sprite.x = logicalWidth / 2 + entry.x + entry.shakeOffsetX
-  entry.sprite.y = resolveSpriteY(entry, entry.y, entry.shakeOffsetY)
 }
 
-export function stopEntryShake(
-  entry: CharacterSpriteEntry,
-  logicalWidth: number,
-): void {
+export function stopEntryShake(entry: CharacterSlotState): void {
   const shake = entry.shakeTween
   entry.shakeTween = null
   entry.shakeOffsetX = 0
   entry.shakeOffsetY = 0
-  entry.sprite.x = logicalWidth / 2 + entry.x
-  entry.sprite.y = resolveSpriteY(entry, entry.y)
   if (shake && !shake.settled) {
     shake.settled = true
     shake.resolve()
@@ -50,10 +39,8 @@ export function stopEntryShake(
 }
 
 export function cancelRelativeLoopMove(
-  entry: CharacterSpriteEntry,
+  entry: CharacterSlotState,
   restoreAnchor: boolean,
-  logicalWidth: number,
-  talkState: CharacterTalkState,
 ): void {
   const loop = entry.relativeLoopMove
   if (!loop) return
@@ -61,7 +48,6 @@ export function cancelRelativeLoopMove(
   if (restoreAnchor) {
     entry.x = loop.anchorX
     entry.y = loop.anchorY
-    layoutCharacterSprite(entry, logicalWidth, talkState)
   }
   if (!loop.settled) {
     loop.settled = true
@@ -70,10 +56,8 @@ export function cancelRelativeLoopMove(
 }
 
 export function finishRelativeLoopMove(
-  entry: CharacterSpriteEntry,
+  entry: CharacterSlotState,
   loop: ActiveCharaRelativeLoopMove,
-  logicalWidth: number,
-  talkState: CharacterTalkState,
 ): void {
   if (loop.settled) return
   loop.settled = true
@@ -81,16 +65,13 @@ export function finishRelativeLoopMove(
   const last = loop.keyframes[loop.keyframes.length - 1]
   entry.x = loop.anchorX + (last?.dx ?? 0)
   entry.y = loop.anchorY + (last?.dy ?? 0)
-  layoutCharacterSprite(entry, logicalWidth, talkState)
   loop.resolve()
 }
 
 export function stepRelativeLoopMove(
-  entry: CharacterSpriteEntry,
+  entry: CharacterSlotState,
   loop: ActiveCharaRelativeLoopMove,
   dtSec: number,
-  logicalWidth: number,
-  talkState: CharacterTalkState,
 ): void {
   let remaining = Math.max(0, dtSec)
   while (remaining > 0 && !loop.settled) {
@@ -113,12 +94,12 @@ export function stepRelativeLoopMove(
         loop.segmentIndex = 0
         loop.completedLoops += 1
         if (loop.loopCount > 0 && loop.completedLoops >= loop.loopCount) {
-          finishRelativeLoopMove(entry, loop, logicalWidth, talkState)
+          finishRelativeLoopMove(entry, loop)
           return
         }
       }
       if (dur <= 0 && loop.keyframes.every((k) => k.durationSec <= 0)) {
-        finishRelativeLoopMove(entry, loop, logicalWidth, talkState)
+        finishRelativeLoopMove(entry, loop)
         return
       }
     } else {
@@ -130,10 +111,9 @@ export function stepRelativeLoopMove(
       entry.y = lerp(loop.segmentFromY, targetY, eased)
     }
   }
-  layoutCharacterSprite(entry, logicalWidth, talkState)
 }
 
-export function cancelFadeTimeLoop(entry: CharacterSpriteEntry): void {
+export function cancelFadeTimeLoop(entry: CharacterSlotState): void {
   const loop = entry.fadeTimeLoop
   if (!loop) return
   entry.fadeTimeLoop = null
@@ -144,21 +124,19 @@ export function cancelFadeTimeLoop(entry: CharacterSpriteEntry): void {
 }
 
 export function finishFadeTimeLoop(
-  entry: CharacterSpriteEntry,
+  entry: CharacterSlotState,
   loop: ActiveCharaFadeTimeLoop,
 ): void {
   if (loop.settled) return
   loop.settled = true
   entry.fadeTimeLoop = null
   const last = loop.steps[loop.steps.length - 1]
-  const finalAlpha = last ? last.alpha : entry.sprite.alpha
-  entry.sprite.alpha = finalAlpha
-  entry.sprite.visible = finalAlpha > 0
+  entry.baseAlpha = last ? last.alpha : entry.baseAlpha
   loop.resolve()
 }
 
 export function stepFadeTimeLoop(
-  entry: CharacterSpriteEntry,
+  entry: CharacterSlotState,
   loop: ActiveCharaFadeTimeLoop,
   dtSec: number,
 ): void {
@@ -169,8 +147,7 @@ export function stepFadeTimeLoop(
     if (dur <= 0 || loop.stepElapsedSec + remaining >= dur) {
       const consumed = Math.max(0, dur - loop.stepElapsedSec)
       remaining -= consumed
-      entry.sprite.alpha = step.alpha
-      entry.sprite.visible = step.alpha > 0
+      entry.baseAlpha = step.alpha
       loop.stepFromAlpha = step.alpha
       loop.stepElapsedSec = 0
       loop.stepIndex += 1
@@ -191,21 +168,19 @@ export function stepFadeTimeLoop(
       loop.stepElapsedSec += remaining
       remaining = 0
       const t = Math.min(1, loop.stepElapsedSec / dur)
-      const alpha = lerp(loop.stepFromAlpha, step.alpha, t)
-      entry.sprite.alpha = alpha
-      entry.sprite.visible = alpha > 0
+      entry.baseAlpha = lerp(loop.stepFromAlpha, step.alpha, t)
     }
   }
 }
 
 export function startEntryShake(
-  entry: CharacterSpriteEntry,
+  entry: CharacterSlotState,
   cycleSec: number,
   xAmp: number,
   yAmp: number,
   durationSec: number,
-  logicalWidth: number,
-  getCurrent: () => CharacterSpriteEntry | undefined,
+  getCurrent: () => CharacterSlotState | undefined,
+  onSync: (entry: CharacterSlotState) => void,
 ): WaitHandle {
   let resolveFn = () => {}
   const promise =
@@ -226,27 +201,28 @@ export function startEntryShake(
     settled: false,
   }
   entry.shakeTween = shakeTween
-  applyEntryShakeOffset(entry, shakeTween, logicalWidth)
+  applyEntryShakeOffset(entry, shakeTween)
+  onSync(entry)
 
   return {
     promise,
     settleNow: () => {
       const current = getCurrent()
       if (current && current.shakeTween === shakeTween) {
-        stopEntryShake(current, logicalWidth)
+        stopEntryShake(current)
+        onSync(current)
       }
     },
   }
 }
 
 export function createRelativeLoopMoveWait(
-  entry: CharacterSpriteEntry,
+  entry: CharacterSlotState,
   keyframes: CharacterRelativeLoopKeyframe[],
   loopCount: number,
   easing: string | undefined,
-  getLogicalWidth: () => number,
-  getTalkState: () => CharacterTalkState,
-  getCurrent: () => CharacterSpriteEntry | undefined,
+  getCurrent: () => CharacterSlotState | undefined,
+  onSync: (entry: CharacterSlotState) => void,
 ): WaitHandle {
   let resolveFn!: () => void
   const promise = new Promise<void>((resolve) => {
@@ -281,22 +257,19 @@ export function createRelativeLoopMoveWait(
     settleNow: () => {
       const current = getCurrent()
       if (current && current.relativeLoopMove === loopState) {
-        finishRelativeLoopMove(
-          current,
-          loopState,
-          getLogicalWidth(),
-          getTalkState(),
-        )
+        finishRelativeLoopMove(current, loopState)
+        onSync(current)
       }
     },
   }
 }
 
 export function createFadeTimeLoopWait(
-  entry: CharacterSpriteEntry,
+  entry: CharacterSlotState,
   steps: CharacterFadeTimeLoopStep[],
   loopCount: number,
-  getCurrent: () => CharacterSpriteEntry | undefined,
+  getCurrent: () => CharacterSlotState | undefined,
+  onSync: (entry: CharacterSlotState) => void,
 ): WaitHandle {
   let resolveFn!: () => void
   const promise = new Promise<void>((resolve) => {
@@ -311,7 +284,7 @@ export function createFadeTimeLoopWait(
     loopCount,
     completedLoops: 0,
     stepIndex: 0,
-    stepFromAlpha: entry.sprite.alpha,
+    stepFromAlpha: entry.baseAlpha,
     stepElapsedSec: 0,
     resolve: resolveFn,
     settled: false,
@@ -329,26 +302,30 @@ export function createFadeTimeLoopWait(
       const current = getCurrent()
       if (current && current.fadeTimeLoop === loopState) {
         finishFadeTimeLoop(current, loopState)
+        onSync(current)
       }
     },
   }
 }
 
-/** Steps all continuous/looping animations (rollAxisLoop, shake, relativeLoopMove, fadeTimeLoop) on `entry`. */
+/**
+ * Steps all continuous/looping animations (rollAxisLoop, shake, relativeLoopMove, fadeTimeLoop)
+ * on `entry`, mutating only orthogonal state channels. Returns `true` if state changed.
+ */
 export function stepEntryLoops(
-  entry: CharacterSpriteEntry,
+  entry: CharacterSlotState,
   dtSec: number,
-  logicalWidth: number,
-  talkState: CharacterTalkState,
-  onPersistRoll: (entry: CharacterSpriteEntry) => void,
-): void {
+  onPersistRoll: (entry: CharacterSlotState) => void,
+): boolean {
+  let dirty = false
+
   if (entry.rollAxisLoop) {
     const deltaDeg = entry.rollAxisLoop.degPerSec * dtSec
     if (entry.rollAxisLoop.axis === 'x') entry.rollAxisXDeg += deltaDeg
     else if (entry.rollAxisLoop.axis === 'y') entry.rollAxisYDeg += deltaDeg
     else entry.rollDeg += deltaDeg
     onPersistRoll(entry)
-    layoutCharacterSprite(entry, logicalWidth, talkState)
+    dirty = true
   }
 
   const shakeTween = entry.shakeTween
@@ -358,22 +335,21 @@ export function stepEntryLoops(
       shakeTween.durationSec > 0 &&
       shakeTween.elapsedSec >= shakeTween.durationSec
     ) {
-      stopEntryShake(entry, logicalWidth)
+      stopEntryShake(entry)
     } else {
-      applyEntryShakeOffset(entry, shakeTween, logicalWidth)
+      applyEntryShakeOffset(entry, shakeTween)
     }
+    dirty = true
   }
 
   if (entry.relativeLoopMove && !entry.relativeLoopMove.settled) {
-    stepRelativeLoopMove(
-      entry,
-      entry.relativeLoopMove,
-      dtSec,
-      logicalWidth,
-      talkState,
-    )
+    stepRelativeLoopMove(entry, entry.relativeLoopMove, dtSec)
+    dirty = true
   }
   if (entry.fadeTimeLoop && !entry.fadeTimeLoop.settled) {
     stepFadeTimeLoop(entry, entry.fadeTimeLoop, dtSec)
+    dirty = true
   }
+
+  return dirty
 }

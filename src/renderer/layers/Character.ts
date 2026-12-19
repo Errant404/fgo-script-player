@@ -29,7 +29,6 @@ import {
   stopEntryShake,
 } from '../utils/characterLoops.ts'
 import {
-  applyCharaTalkToEntry,
   applyEntryFilter,
   buildCharacterSpriteState,
   CHARA_SHADOW_TINT,
@@ -38,10 +37,12 @@ import {
   CHARA_TALK_HIGHLIGHT_TINT,
   composeCharacterTexture,
   computeCharaTalkVisual,
-  layoutCharacterSprite,
+  syncCharacterSprite,
   type CharacterRollState,
+  type CharacterSlotState,
   type CharacterSpriteEntry,
 } from '../utils/characterSlot.ts'
+import { detachFilter } from '../utils/stageFilter.ts'
 import {
   cancelChangeTween,
   cancelSpecialEffectTween,
@@ -125,14 +126,25 @@ export class CharacterLayer implements StageLayer {
     }
   }
 
-  resize(width: number): void {
-    this.logicalWidth = width
-    for (const entry of this.characterSprites.values()) {
-      layoutCharacterSprite(entry, this.logicalWidth, this.charaTalkState)
+  private syncEntry(entry: CharacterSpriteEntry): void {
+    syncCharacterSprite(entry, this.logicalWidth, this.charaTalkState)
+  }
+
+  private syncEntryByState(state: CharacterSlotState): void {
+    const entry = this.characterSprites.get(state.slot)
+    if (entry) {
+      this.syncEntry(entry)
     }
   }
 
-  private persistRollState(entry: CharacterSpriteEntry): void {
+  resize(width: number): void {
+    this.logicalWidth = width
+    for (const entry of this.characterSprites.values()) {
+      this.syncEntry(entry)
+    }
+  }
+
+  private persistRollState(entry: CharacterSlotState): void {
     this.characterRolls.set(entry.slot, {
       rollDeg: entry.rollDeg,
       rollAxisXDeg: entry.rollAxisXDeg,
@@ -142,14 +154,9 @@ export class CharacterLayer implements StageLayer {
     })
   }
 
-  private hideEntryActiveEffects(entry: CharacterSpriteEntry): void {
-    stopEntryShake(entry, this.logicalWidth)
-    cancelRelativeLoopMove(
-      entry,
-      true,
-      this.logicalWidth,
-      this.charaTalkState,
-    )
+  private hideEntryActiveEffects(entry: CharacterSlotState): void {
+    stopEntryShake(entry)
+    cancelRelativeLoopMove(entry, true)
     cancelFadeTimeLoop(entry)
     this.refreshCharaTalkEntries()
   }
@@ -190,7 +197,7 @@ export class CharacterLayer implements StageLayer {
     if (instant || safeDuration <= 0) {
       entry.rollDeg = targetAngle
       this.persistRollState(entry)
-      layoutCharacterSprite(entry, this.logicalWidth, this.charaTalkState)
+      this.syncEntry(entry)
       return resolvedWaitHandle()
     }
 
@@ -200,7 +207,7 @@ export class CharacterLayer implements StageLayer {
       onUpdate: (t) => {
         entry.rollDeg = lerp(fromAngle, targetAngle, t)
         this.persistRollState(entry)
-        layoutCharacterSprite(entry, this.logicalWidth, this.charaTalkState)
+        this.syncEntry(entry)
       },
       onComplete: () => {
         if (entry.rollTween === tween) {
@@ -263,7 +270,7 @@ export class CharacterLayer implements StageLayer {
     if (instant || safeDuration <= 0) {
       setEntryAxisAngle(targetAngle)
       this.persistRollState(entry)
-      layoutCharacterSprite(entry, this.logicalWidth, this.charaTalkState)
+      this.syncEntry(entry)
       return resolvedWaitHandle()
     }
 
@@ -273,7 +280,7 @@ export class CharacterLayer implements StageLayer {
       onUpdate: (t) => {
         setEntryAxisAngle(lerp(fromAngle, targetAngle, t))
         this.persistRollState(entry)
-        layoutCharacterSprite(entry, this.logicalWidth, this.charaTalkState)
+        this.syncEntry(entry)
       },
       onComplete: () => {
         if (entry.rollTween === tween) {
@@ -296,7 +303,7 @@ export class CharacterLayer implements StageLayer {
     entry.depth = depth
     this.container.sortableChildren = true
     this.overlayContainer.sortableChildren = true
-    applyCharaTalkToEntry(entry, this.charaTalkState)
+    this.syncEntry(entry)
   }
 
   setCharacterScale(slot: string, scale: number): void {
@@ -307,7 +314,7 @@ export class CharacterLayer implements StageLayer {
     const safeScale = Number.isFinite(scale) && scale >= 0 ? scale : 1
     if (entry.scale === safeScale) return
     entry.scale = safeScale
-    layoutCharacterSprite(entry, this.logicalWidth, this.charaTalkState)
+    this.syncEntry(entry)
   }
 
   moveCharacterScale(options: StageCharacterMoveScaleOptions): WaitHandle {
@@ -321,7 +328,7 @@ export class CharacterLayer implements StageLayer {
 
     if (instant || safeDuration <= 0) {
       entry.scale = targetScale
-      layoutCharacterSprite(entry, this.logicalWidth, this.charaTalkState)
+      this.syncEntry(entry)
       return resolvedWaitHandle()
     }
 
@@ -331,7 +338,7 @@ export class CharacterLayer implements StageLayer {
       easing,
       onUpdate: (t) => {
         entry.scale = lerp(fromScale, targetScale, t)
-        layoutCharacterSprite(entry, this.logicalWidth, this.charaTalkState)
+        this.syncEntry(entry)
       },
       onComplete: () => {
         if (entry.scaleTween === tween) {
@@ -386,11 +393,11 @@ export class CharacterLayer implements StageLayer {
         resolveEntryMoveTween(entry)
         entry.scaleTween?.cancel()
         entry.scaleTween = null
-        stopEntryShake(entry, this.logicalWidth)
+        stopEntryShake(entry)
         cancelSpecialEffectTween(entry)
         cancelChangeTween(entry)
       }
-      fromAlpha = entry.sprite.visible ? entry.sprite.alpha : 0
+      fromAlpha = entry.baseAlpha
       entry.sourceTexture = texture
       entry.svtScript = svtScript
       entry.face = resolvedFace
@@ -435,6 +442,11 @@ export class CharacterLayer implements StageLayer {
         isImage,
         isScene,
         overlay,
+        baseAlpha: 0,
+        effectAlpha: 1,
+        effectTint: null,
+        effectHighlight: false,
+        hiddenByChange: false,
         colorFilter: null,
         tween: null,
         moveTween: null,
@@ -451,12 +463,10 @@ export class CharacterLayer implements StageLayer {
     }
 
     composeCharacterTexture(entry, this.getRenderer())
-    layoutCharacterSprite(entry, this.logicalWidth, this.charaTalkState)
     applyEntryFilter(entry, this.getRenderer())
 
     if (instant || safeDuration <= 0) {
-      entry.sprite.alpha = targetAlpha
-      entry.sprite.visible = targetAlpha > 0
+      entry.baseAlpha = targetAlpha
       this.refreshCharaTalkEntries()
       return resolvedWaitHandle()
     }
@@ -468,6 +478,7 @@ export class CharacterLayer implements StageLayer {
       safeDuration,
       () => this.characterSprites.get(slot),
       (e) => this.hideEntryActiveEffects(e),
+      (e) => this.syncEntryByState(e),
     )
     this.refreshCharaTalkEntries()
     return handle
@@ -486,11 +497,10 @@ export class CharacterLayer implements StageLayer {
     const startAlpha =
       fromAlpha !== undefined
         ? Math.max(0, Math.min(1, fromAlpha))
-        : entry.sprite.alpha
+        : entry.baseAlpha
 
     if (instant || safeDuration <= 0 || startAlpha <= 0) {
-      entry.sprite.alpha = 0
-      entry.sprite.visible = false
+      entry.baseAlpha = 0
       this.hideEntryActiveEffects(entry)
       return resolvedWaitHandle()
     }
@@ -502,6 +512,7 @@ export class CharacterLayer implements StageLayer {
       safeDuration,
       () => this.characterSprites.get(slot),
       (e) => this.hideEntryActiveEffects(e),
+      (e) => this.syncEntryByState(e),
     )
     this.refreshCharaTalkEntries()
     return handle
@@ -528,7 +539,7 @@ export class CharacterLayer implements StageLayer {
     if (instant || safeDuration <= 0) {
       entry.x = returnToStart ? entry.x : toX
       entry.y = returnToStart ? entry.y : toY
-      layoutCharacterSprite(entry, this.logicalWidth, this.charaTalkState)
+      this.syncEntry(entry)
       return resolvedWaitHandle()
     }
 
@@ -537,8 +548,8 @@ export class CharacterLayer implements StageLayer {
       toX,
       toY,
       safeDuration,
-      () => this.logicalWidth,
       () => this.characterSprites.get(slot),
+      (e) => this.syncEntryByState(e),
       { easing, returnEasing, returnToStart },
     )
   }
@@ -548,7 +559,7 @@ export class CharacterLayer implements StageLayer {
     const entry = this.characterSprites.get(slot)
     if (!entry) return resolvedWaitHandle()
 
-    stopEntryShake(entry, this.logicalWidth)
+    stopEntryShake(entry)
 
     const safeCycle = Number.isFinite(cycleSec) && cycleSec > 0 ? cycleSec : 0.05
     const safeX = Number.isFinite(xAmp) ? Math.abs(xAmp) : 0
@@ -556,6 +567,7 @@ export class CharacterLayer implements StageLayer {
     const safeDur = Number.isFinite(durationSec) && durationSec > 0 ? durationSec : 0
 
     if (instant || (safeX === 0 && safeY === 0)) {
+      this.syncEntry(entry)
       return resolvedWaitHandle()
     }
 
@@ -565,19 +577,23 @@ export class CharacterLayer implements StageLayer {
       safeX,
       safeY,
       safeDur,
-      this.logicalWidth,
       () => this.characterSprites.get(slot),
+      (e) => this.syncEntryByState(e),
     )
   }
 
   stopCharacterShake(slot?: string): void {
     if (slot !== undefined) {
       const entry = this.characterSprites.get(slot)
-      if (entry) stopEntryShake(entry, this.logicalWidth)
+      if (entry) {
+        stopEntryShake(entry)
+        this.syncEntry(entry)
+      }
       return
     }
     for (const entry of this.characterSprites.values()) {
-      stopEntryShake(entry, this.logicalWidth)
+      stopEntryShake(entry)
+      this.syncEntry(entry)
     }
   }
 
@@ -594,14 +610,11 @@ export class CharacterLayer implements StageLayer {
     const safeDuration = Math.max(0, Number.isFinite(durationSec) ? durationSec : 0)
     if (instant || safeDuration <= 0) {
       if (mode === 'erase') {
-        stopEntryShake(entry, this.logicalWidth)
-        entry.sprite.alpha = 0
-        entry.sprite.visible = false
+        stopEntryShake(entry)
+        entry.baseAlpha = 0
       } else if (mode === 'appear') {
-        entry.sprite.alpha = 1
-        entry.sprite.visible = true
+        entry.baseAlpha = 1
       }
-      applyCharaTalkToEntry(entry, this.charaTalkState)
       this.refreshCharaTalkEntries()
       return resolvedWaitHandle()
     }
@@ -611,9 +624,9 @@ export class CharacterLayer implements StageLayer {
       effectType,
       mode,
       safeDuration,
-      this.charaTalkState,
       () => this.characterSprites.get(slot),
-      (e) => stopEntryShake(e, this.logicalWidth),
+      (e) => stopEntryShake(e),
+      (e) => this.syncEntryByState(e),
     )
   }
 
@@ -624,9 +637,8 @@ export class CharacterLayer implements StageLayer {
     if (effectType && effectType !== '0' && fx.effectType !== effectType) {
       return
     }
-    finishSpecialEffectTween(entry, fx, this.charaTalkState, (e) =>
-      stopEntryShake(e, this.logicalWidth),
-    )
+    finishSpecialEffectTween(entry, fx, (e) => stopEntryShake(e))
+    this.syncEntry(entry)
   }
 
   setCharacterFace(slot: string, face: number): void {
@@ -688,7 +700,7 @@ export class CharacterLayer implements StageLayer {
       entry.sprite.visible &&
       entry.sprite.alpha > 0
 
-    const applyUpdate = (e: CharacterSpriteEntry) => {
+    const applyUpdate = (e: CharacterSlotState) => {
       e.charaGraphId = charaGraphId
       e.sourceTexture = texture
       e.svtScript = svtScript
@@ -698,7 +710,7 @@ export class CharacterLayer implements StageLayer {
     if (!shouldAnimate) {
       applyUpdate(entry)
       composeCharacterTexture(entry, this.getRenderer())
-      layoutCharacterSprite(entry, this.logicalWidth, this.charaTalkState)
+      this.syncEntry(entry)
       return resolvedWaitHandle()
     }
 
@@ -712,6 +724,7 @@ export class CharacterLayer implements StageLayer {
       this.charaTalkState,
       () => this.characterSprites.get(slot),
       applyUpdate,
+      (e) => this.syncEntryByState(e),
     )
   }
 
@@ -720,7 +733,7 @@ export class CharacterLayer implements StageLayer {
     const entry = this.characterSprites.get(slot)
     if (entry && entry.shadow !== shadow) {
       entry.shadow = shadow
-      applyCharaTalkToEntry(entry, this.charaTalkState)
+      this.syncEntry(entry)
     }
   }
 
@@ -735,7 +748,7 @@ export class CharacterLayer implements StageLayer {
     if (entry) {
       entry.filter = normalized
       applyEntryFilter(entry, this.getRenderer())
-      applyCharaTalkToEntry(entry, this.charaTalkState)
+      this.syncEntry(entry)
     }
   }
 
@@ -750,8 +763,7 @@ export class CharacterLayer implements StageLayer {
   hideSlotImmediate(slot: string): void {
     const entry = this.characterSprites.get(slot)
     if (!entry) return
-    entry.sprite.alpha = 0
-    entry.sprite.visible = false
+    entry.baseAlpha = 0
     this.refreshCharaTalkEntries()
   }
 
@@ -773,7 +785,7 @@ export class CharacterLayer implements StageLayer {
 
   private refreshCharaTalkEntries(): void {
     for (const entry of this.characterSprites.values()) {
-      applyCharaTalkToEntry(entry, this.charaTalkState)
+      this.syncEntry(entry)
     }
   }
 
@@ -801,16 +813,15 @@ export class CharacterLayer implements StageLayer {
 
   update(dtSec: number): void {
     for (const entry of this.characterSprites.values()) {
-      stepEntryTransitions(
-        entry,
-        dtSec,
-        this.logicalWidth,
-        this.charaTalkState,
-        (e) => this.hideEntryActiveEffects(e),
+      const transitionsDirty = stepEntryTransitions(entry, dtSec, (e) =>
+        this.hideEntryActiveEffects(e),
       )
-      stepEntryLoops(entry, dtSec, this.logicalWidth, this.charaTalkState, (e) =>
+      const loopsDirty = stepEntryLoops(entry, dtSec, (e) =>
         this.persistRollState(e),
       )
+      if (transitionsDirty || loopsDirty) {
+        this.syncEntry(entry)
+      }
     }
   }
 
@@ -821,7 +832,7 @@ export class CharacterLayer implements StageLayer {
     const entry = this.characterSprites.get(slot)
     if (!entry || keyframes.length === 0) return resolvedWaitHandle()
 
-    cancelRelativeLoopMove(entry, true, this.logicalWidth, this.charaTalkState)
+    cancelRelativeLoopMove(entry, true)
     const safeLoopCount = Math.max(0, Math.floor(loopCount))
 
     if (instant) {
@@ -830,7 +841,7 @@ export class CharacterLayer implements StageLayer {
         entry.x += last.dx
         entry.y += last.dy
       }
-      layoutCharacterSprite(entry, this.logicalWidth, this.charaTalkState)
+      this.syncEntry(entry)
       return resolvedWaitHandle()
     }
 
@@ -839,16 +850,16 @@ export class CharacterLayer implements StageLayer {
       keyframes,
       safeLoopCount,
       easing,
-      () => this.logicalWidth,
-      () => this.charaTalkState,
       () => this.characterSprites.get(slot),
+      (e) => this.syncEntryByState(e),
     )
   }
 
   stopCharacterRelativeLoopMove(slot: string): void {
     const entry = this.characterSprites.get(slot)
     if (entry) {
-      cancelRelativeLoopMove(entry, true, this.logicalWidth, this.charaTalkState)
+      cancelRelativeLoopMove(entry, true)
+      this.syncEntry(entry)
     }
   }
 
@@ -864,9 +875,8 @@ export class CharacterLayer implements StageLayer {
 
     if (instant) {
       const last = steps[steps.length - 1]
-      const clamped = Math.max(0, Math.min(1, last.alpha))
-      entry.sprite.alpha = clamped
-      entry.sprite.visible = clamped > 0
+      entry.baseAlpha = Math.max(0, Math.min(1, last.alpha))
+      this.syncEntry(entry)
       return resolvedWaitHandle()
     }
 
@@ -875,6 +885,7 @@ export class CharacterLayer implements StageLayer {
       steps,
       safeLoopCount,
       () => this.characterSprites.get(slot),
+      (e) => this.syncEntryByState(e),
     )
   }
 
@@ -896,13 +907,13 @@ export class CharacterLayer implements StageLayer {
       entry.rollTween?.cancel()
       entry.rollTween = null
       entry.rollAxisLoop = null
-      stopEntryShake(entry, this.logicalWidth)
+      stopEntryShake(entry)
       cancelSpecialEffectTween(entry)
       cancelChangeTween(entry)
-      cancelRelativeLoopMove(entry, false, this.logicalWidth, this.charaTalkState)
+      cancelRelativeLoopMove(entry, false)
       cancelFadeTimeLoop(entry)
       if (entry.colorFilter) {
-        entry.sprite.filters = null
+        detachFilter(entry.sprite, entry.colorFilter)
         entry.colorFilter.destroy()
         entry.colorFilter = null
       }

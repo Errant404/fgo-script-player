@@ -2,6 +2,7 @@ import { type BlurFilter, type Container, Filter, GlProgram, Texture } from 'pix
 import { STAGE_WIDTH_STANDARD } from '../../core/constants.ts'
 import type { BlurType } from '../../core/types.ts'
 import type { Tween } from '../Tween.ts'
+import { attachFilter, detachFilter } from './stageFilter.ts'
 
 export interface SubRenderShakeState {
   cycleSec: number
@@ -193,7 +194,7 @@ function usesEdgeFilter(filterType: string): boolean {
  */
 export function destroyChannelFilter(ch: SubCameraChannelRuntime): void {
   if (ch.filter) {
-    ch.container.filters = null
+    detachFilter(ch.container, ch.filter)
     ch.filter.destroy()
     ch.filter = null
   }
@@ -251,11 +252,11 @@ export function syncChannelFilter(
         },
       },
     })
-    ch.container.filters = [ch.filter]
+    attachFilter(ch.container, ch.filter)
   } catch {
     // Headless unit-test environments without WebGL2 fall back cleanly to state tracking.
+    detachFilter(ch.container, ch.filter)
     ch.filter = null
-    ch.container.filters = null
   }
 }
 

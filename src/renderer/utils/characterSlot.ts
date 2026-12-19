@@ -28,6 +28,7 @@ import {
   composeCharaFigureTexture,
   layoutCharaFigureSprite,
 } from './figureComposite.ts'
+import { attachFilter, detachFilter } from './stageFilter.ts'
 
 export const CHARA_TALK_HIGHLIGHT_TINT = 0xffffff // Full brightness (neutral white tint) for active speakers
 export const CHARA_TALK_DIM_TINT = 0x808080 // 50% gray multiply tint for dimmed non-speaking characters
@@ -162,6 +163,11 @@ export interface CharacterSpriteEntry {
   isImage: boolean
   isScene: boolean
   overlay: boolean
+  baseAlpha: number
+  effectAlpha: number
+  effectTint: number | null
+  effectHighlight: boolean
+  hiddenByChange: boolean
   colorFilter: ColorMatrixFilter | null
   tween: ActiveCharaTween | null
   moveTween: ActiveCharaMoveTween | null
@@ -175,9 +181,16 @@ export interface CharacterSpriteEntry {
   fadeTimeLoop: ActiveCharaFadeTimeLoop | null
 }
 
+/**
+ * State-only view of a character slot without raw Pixi `Sprite` access.
+ * Transition and loop helpers operate on this type so they cannot bypass
+ * `syncCharacterSprite` and clobber sibling visual channels.
+ */
+export type CharacterSlotState = Omit<CharacterSpriteEntry, 'sprite'>
+
 /** Resolves the PixiJS Y coordinate for a character/image/scene slot. */
 export function resolveSpriteY(
-  entry: CharacterSpriteEntry,
+  entry: CharacterSlotState,
   y: number,
   shakeOffsetY = 0,
 ): number {
@@ -187,19 +200,23 @@ export function resolveSpriteY(
   return (entry.isImage ? STAGE_HEIGHT / 2 : 0) - y + shakeOffsetY
 }
 
-/** Applies Z-axis rotation, pivot offset, and X/Y axis card-flip scaling to `entry.sprite`. */
-export function applyRollTransform(entry: CharacterSpriteEntry): void {
+/** Purely computes Z-axis rotation, pivot offset, and X/Y card-flip scale from base coordinates. */
+export function computeRollTransform(
+  entry: CharacterSlotState,
+  baseX: number,
+  baseY: number,
+  baseScaleX: number,
+  baseScaleY: number,
+): { x: number; y: number; scaleX: number; scaleY: number; rotation: number } {
   // Unity Z-rotation is CCW-positive; PixiJS sprite.rotation is CW-positive in radians.
   const radZ = -(entry.rollDeg * Math.PI) / 180
-  entry.sprite.rotation = radZ
-
   const cosY = Math.cos((entry.rollAxisYDeg * Math.PI) / 180)
   const cosX = Math.cos((entry.rollAxisXDeg * Math.PI) / 180)
-  entry.sprite.scale.set(
-    Math.abs(entry.sprite.scale.x) * cosY,
-    Math.abs(entry.sprite.scale.y) * cosX,
-  )
+  const scaleX = Math.abs(baseScaleX) * cosY
+  const scaleY = Math.abs(baseScaleY) * cosX
 
+  let x = baseX
+  let y = baseY
   if (
     (entry.rollPivotX !== 0 || entry.rollPivotY !== 0) &&
     entry.rollDeg !== 0
@@ -208,9 +225,10 @@ export function applyRollTransform(entry: CharacterSpriteEntry): void {
     const py = -entry.rollPivotY
     const cosZ = Math.cos(radZ)
     const sinZ = Math.sin(radZ)
-    entry.sprite.x = entry.sprite.x + px - px * cosZ + py * sinZ
-    entry.sprite.y = entry.sprite.y + py - px * sinZ - py * cosZ
+    x = baseX + px - px * cosZ + py * sinZ
+    y = baseY + py - px * sinZ - py * cosZ
   }
+  return { x, y, scaleX, scaleY, rotation: radZ }
 }
 
 /** Computes highlight/dim tint and z-index for a slot under `[charaTalk]` state. */
@@ -235,27 +253,86 @@ export function computeCharaTalkVisual(
   }
 }
 
-/** Applies `[charaTalk]` highlight/dim tint and z-order to a single slot entry. */
-export function applyCharaTalkToEntry(
-  entry: CharacterSpriteEntry,
+/** Resolves the base RGB tint for a slot from its `shadow`, `isImage`/`isScene`, and `[charaTalk]` state. */
+export function resolveEntryBaseTint(
+  entry: CharacterSlotState,
   talkState: CharacterTalkState,
-): void {
-  if (entry.isImage || entry.isScene) {
-    entry.sprite.tint = entry.shadow ? CHARA_SHADOW_TINT : CHARA_TALK_HIGHLIGHT_TINT
-    entry.sprite.zIndex = entry.depth
-    return
-  }
-  const visual = computeCharaTalkVisual(talkState, entry.slot, entry.depth)
-  entry.sprite.tint = entry.shadow ? CHARA_SHADOW_TINT : visual.tint
-  entry.sprite.zIndex = visual.zIndex
+): number {
+  if (entry.shadow) return CHARA_SHADOW_TINT
+  if (entry.isImage || entry.isScene) return CHARA_TALK_HIGHLIGHT_TINT
+  return computeCharaTalkVisual(talkState, entry.slot, entry.depth).tint
 }
 
-/** Positions, scales, rotates, and tints a character/image/scene sprite on stage. */
-export function layoutCharacterSprite(
+/** Multiplies two 24-bit RGB tints channel-by-channel so effect tints never un-shadow or brighten dimmed slots. */
+export function multiplyRgbTint(baseTint: number, effectTint: number): number {
+  const r = Math.round(
+    (((baseTint >> 16) & 0xff) * ((effectTint >> 16) & 0xff)) / 255,
+  )
+  const g = Math.round(
+    (((baseTint >> 8) & 0xff) * ((effectTint >> 8) & 0xff)) / 255,
+  )
+  const b = Math.round(((baseTint & 0xff) * (effectTint & 0xff)) / 255)
+  return (r << 16) | (g << 8) | b
+}
+
+/** Resolves the final composed RGB tint from `shadow`, `[charaTalk]`, and active special-effect tint channels. */
+export function resolveEntryFinalTint(
+  entry: CharacterSlotState,
+  talkState: CharacterTalkState,
+): number {
+  if (entry.shadow) return CHARA_SHADOW_TINT
+  const base = entry.effectHighlight
+    ? CHARA_TALK_HIGHLIGHT_TINT
+    : resolveEntryBaseTint(entry, talkState)
+  return entry.effectTint !== null ? multiplyRgbTint(base, entry.effectTint) : base
+}
+
+/** Resolves the final composed alpha from `baseAlpha * effectAlpha`, clamped to `[0, 1]`. */
+export function resolveEntryFinalAlpha(entry: CharacterSlotState): number {
+  return Math.max(0, Math.min(1, entry.baseAlpha * entry.effectAlpha))
+}
+
+/** Resolves final visibility from `hiddenByChange`, composed alpha, and active reveal transitions. */
+export function resolveEntryVisibility(
+  entry: CharacterSlotState,
+  finalAlpha: number,
+): boolean {
+  if (entry.hiddenByChange) return false
+  if (finalAlpha > 0) return true
+  if (entry.tween && !entry.tween.settled && entry.tween.toAlpha > 0) return true
+  if (
+    entry.specialEffectTween &&
+    !entry.specialEffectTween.settled &&
+    entry.specialEffectTween.mode !== 'erase'
+  ) {
+    return true
+  }
+  if (
+    entry.changeTween &&
+    !entry.changeTween.settled &&
+    entry.changeTween.transition === 'fade' &&
+    entry.changeTween.targetAlpha > 0
+  ) {
+    return true
+  }
+  return false
+}
+
+/**
+ * Single-writer projection: computes and writes all visual properties
+ * (`x`, `y`, `scale`, `rotation`, `tint`, `zIndex`, `alpha`, `visible`) on
+ * `entry.sprite` from its orthogonal state channels.
+ */
+export function syncCharacterSprite(
   entry: CharacterSpriteEntry,
   logicalWidth: number,
   talkState: CharacterTalkState,
 ): void {
+  let baseX: number
+  let baseY: number
+  let baseScaleX: number
+  let baseScaleY: number
+
   if (entry.isScene) {
     const texW = entry.sprite.texture.width || logicalWidth
     const texH = entry.sprite.texture.height || SCENE_TEXTURE_HEIGHT
@@ -265,18 +342,13 @@ export function layoutCharacterSprite(
     )
     entry.sprite.anchor.set(0.5, 0.5)
     entry.sprite.pivot.set(0, 0)
-    const scaleX = coverScale * entry.scale
-    const scaleY = SOLID_BACKDROP_SCENE_IDS.has(entry.charaGraphId)
+    baseScaleX = coverScale * entry.scale
+    baseScaleY = SOLID_BACKDROP_SCENE_IDS.has(entry.charaGraphId)
       ? (Math.max(logicalWidth, STAGE_WIDTH_STANDARD) / texH) * entry.scale
-      : scaleX
-    entry.sprite.scale.set(scaleX, scaleY)
-    entry.sprite.x = logicalWidth / 2 + entry.x + entry.shakeOffsetX
-    entry.sprite.y = resolveSpriteY(entry, entry.y, entry.shakeOffsetY)
-    applyRollTransform(entry)
-    applyCharaTalkToEntry(entry, talkState)
-    return
-  }
-  if (entry.isImage) {
+      : baseScaleX
+    baseX = logicalWidth / 2 + entry.x + entry.shakeOffsetX
+    baseY = resolveSpriteY(entry, entry.y, entry.shakeOffsetY)
+  } else if (entry.isImage) {
     const texW = entry.sprite.texture.width || STAGE_WIDTH_STANDARD
     const texH = entry.sprite.texture.height || STAGE_WIDTH_STANDARD
     const maxDim = Math.max(texW, texH)
@@ -286,24 +358,41 @@ export function layoutCharacterSprite(
       maxDim > STAGE_WIDTH_STANDARD ? STAGE_WIDTH_STANDARD / maxDim : 1
     entry.sprite.anchor.set(0.5, 0.5)
     entry.sprite.pivot.set(0, 0)
-    entry.sprite.scale.set(baseScale * entry.scale)
-    entry.sprite.x = logicalWidth / 2 + entry.x + entry.shakeOffsetX
-    entry.sprite.y = resolveSpriteY(entry, entry.y, entry.shakeOffsetY)
-    applyRollTransform(entry)
-    applyCharaTalkToEntry(entry, talkState)
-    return
+    baseScaleX = baseScale * entry.scale
+    baseScaleY = baseScaleX
+    baseX = logicalWidth / 2 + entry.x + entry.shakeOffsetX
+    baseY = resolveSpriteY(entry, entry.y, entry.shakeOffsetY)
+  } else {
+    layoutCharaFigureSprite(entry.sprite, {
+      stageCenterX: logicalWidth / 2,
+      x: entry.x,
+      y: entry.y,
+      scale: entry.scale,
+      svtScript: entry.svtScript,
+      shakeOffsetX: entry.shakeOffsetX,
+      shakeOffsetY: entry.shakeOffsetY,
+    })
+    baseX = entry.sprite.x
+    baseY = entry.sprite.y
+    baseScaleX = entry.sprite.scale.x
+    baseScaleY = entry.sprite.scale.y
   }
-  layoutCharaFigureSprite(entry.sprite, {
-    stageCenterX: logicalWidth / 2,
-    x: entry.x,
-    y: entry.y,
-    scale: entry.scale,
-    svtScript: entry.svtScript,
-    shakeOffsetX: entry.shakeOffsetX,
-    shakeOffsetY: entry.shakeOffsetY,
-  })
-  applyRollTransform(entry)
-  applyCharaTalkToEntry(entry, talkState)
+
+  const rolled = computeRollTransform(entry, baseX, baseY, baseScaleX, baseScaleY)
+  entry.sprite.rotation = rolled.rotation
+  entry.sprite.scale.set(rolled.scaleX, rolled.scaleY)
+  entry.sprite.x = rolled.x
+  entry.sprite.y = rolled.y
+
+  entry.sprite.tint = resolveEntryFinalTint(entry, talkState)
+  entry.sprite.zIndex =
+    entry.isImage || entry.isScene
+      ? entry.depth
+      : computeCharaTalkVisual(talkState, entry.slot, entry.depth).zIndex
+
+  const finalAlpha = resolveEntryFinalAlpha(entry)
+  entry.sprite.alpha = finalAlpha
+  entry.sprite.visible = resolveEntryVisibility(entry, finalAlpha)
 }
 
 /** Composes or assigns the sprite texture for a character, image, or scene slot. */
@@ -332,7 +421,7 @@ export function applyEntryFilter(
   renderer: Renderer | null,
 ): void {
   if (entry.colorFilter) {
-    entry.sprite.filters = null
+    detachFilter(entry.sprite, entry.colorFilter)
     entry.colorFilter.destroy()
     entry.colorFilter = null
   }
@@ -363,7 +452,7 @@ export function applyEntryFilter(
   }
 
   entry.colorFilter = cm
-  entry.sprite.filters = [cm]
+  attachFilter(entry.sprite, cm)
 }
 
 /** Builds a serializable `StageCharacterSpriteState` snapshot for telemetry & E2E inspection. */
