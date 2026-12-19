@@ -290,19 +290,20 @@ export class InsertionAnimationLayer implements StageLayer {
     if (t <= 0) return
 
     const topY = -h * entry.anchorY
+    const visibleH = Math.min(h, this.logicalHeight)
     if (kind === 'wipeLtoR') {
-      mask.rect(-w / 2, topY, w * t, h).fill(0xffffff)
+      mask.rect(-w / 2, topY, w * t, visibleH).fill(0xffffff)
     } else if (kind === 'wipeRtoL') {
       const revealW = w * t
-      mask.rect(w / 2 - revealW, topY, revealW, h).fill(0xffffff)
+      mask.rect(w / 2 - revealW, topY, revealW, visibleH).fill(0xffffff)
     } else if (kind === 'wipeDtoU') {
-      const revealH = h * t
-      mask.rect(-w / 2, topY + h - revealH, w, revealH).fill(0xffffff)
+      const revealH = visibleH * t
+      mask.rect(-w / 2, topY + visibleH - revealH, w, revealH).fill(0xffffff)
     } else if (kind === 'wipeHOpenClose') {
       const revealW = w * t
-      mask.rect(-revealW / 2, topY, revealW, h).fill(0xffffff)
+      mask.rect(-revealW / 2, topY, revealW, visibleH).fill(0xffffff)
     } else {
-      mask.rect(-w / 2, topY, w, h * t).fill(0xffffff)
+      mask.rect(-w / 2, topY, w, visibleH * t).fill(0xffffff)
     }
   }
 

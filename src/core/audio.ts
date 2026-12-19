@@ -744,37 +744,47 @@ export class AudioEngine implements AudioController {
     await this.resumeAudioContext()
     if (this.playbackHeld) return
 
+    const tasks: Array<Promise<void>> = []
+
     const bgmTrack = this.activeBgm
     if (bgmTrack && bgmTrack.pendingAutoplay) {
       if (bgmTrack.pendingMaterialize) {
-        await this.startBgmTrack(bgmTrack, true)
+        tasks.push(this.startBgmTrack(bgmTrack, true))
       } else if (typeof Audio === 'undefined' || !bgmTrack.element) {
         bgmTrack.pendingAutoplay = false
       } else {
-        try {
-          await bgmTrack.element.play()
-          bgmTrack.pendingAutoplay = false
-        } catch (err) {
-          if (err instanceof DOMException && err.name === 'NotAllowedError') {
-            bgmTrack.pendingAutoplay = true
-          }
-        }
+        tasks.push(
+          bgmTrack.element
+            .play()
+            .then(() => {
+              bgmTrack.pendingAutoplay = false
+            })
+            .catch((err: unknown) => {
+              if (err instanceof DOMException && err.name === 'NotAllowedError') {
+                bgmTrack.pendingAutoplay = true
+              }
+            }),
+        )
       }
     }
 
     for (const seTrack of Array.from(this.activeSe)) {
       if (!seTrack.pendingPlay) continue
       if (seTrack.pendingMaterialize) {
-        void this.startSeTrack(seTrack, this.ensureAudioGraph(), true)
+        tasks.push(this.startSeTrack(seTrack, this.ensureAudioGraph(), true))
       } else if (typeof Audio === 'undefined' || !seTrack.element) {
         seTrack.pendingPlay = false
       } else {
-        try {
-          await seTrack.element.play()
-          seTrack.pendingPlay = false
-        } catch {
-          if (this.activeSe.has(seTrack)) this.teardownSeTrack(seTrack)
-        }
+        tasks.push(
+          seTrack.element
+            .play()
+            .then(() => {
+              seTrack.pendingPlay = false
+            })
+            .catch(() => {
+              if (this.activeSe.has(seTrack)) this.teardownSeTrack(seTrack)
+            }),
+        )
       }
     }
 
@@ -783,13 +793,21 @@ export class AudioEngine implements AudioController {
       if (typeof Audio === 'undefined' || !voiceTrack.element) {
         voiceTrack.pendingPlay = false
       } else {
-        try {
-          await voiceTrack.element.play()
-          voiceTrack.pendingPlay = false
-        } catch {
-          if (this.activeVoice === voiceTrack) this.stopVoice(0)
-        }
+        tasks.push(
+          voiceTrack.element
+            .play()
+            .then(() => {
+              voiceTrack.pendingPlay = false
+            })
+            .catch(() => {
+              if (this.activeVoice === voiceTrack) this.stopVoice(0)
+            }),
+        )
       }
+    }
+
+    if (tasks.length > 0) {
+      await Promise.all(tasks)
     }
   }
 

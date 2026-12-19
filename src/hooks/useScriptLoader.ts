@@ -80,13 +80,19 @@ export function useScriptLoader({
 
       services.audio.setDefaultRegion(sel.region)
       services.runtime.setLoading(true, null)
-      void services.loader.ensureAssetStorage?.(sel.region, controller.signal)
 
       const targetStep = Math.max(1, sel.resumeStep ?? 1)
 
-      void services.loader
-        .loadScript(sel.region, sel.scriptId, controller.signal, sel.scriptUrl)
-        .then(async (rawText) => {
+      void Promise.all([
+        services.loader.loadScript(
+          sel.region,
+          sel.scriptId,
+          controller.signal,
+          sel.scriptUrl,
+        ),
+        services.loader.ensureAssetStorage?.(sel.region, controller.signal),
+      ])
+        .then(async ([rawText]) => {
           if (controller.signal.aborted) return
           const parsed = parseScript(rawText, sel.region, sel.scriptId)
           setParsedScript(parsed)
@@ -150,13 +156,6 @@ export function useScriptLoader({
         .catch((err: unknown) => {
           if (controller.signal.aborted) return
           const msg = err instanceof Error ? err.message : String(err)
-          if (
-            (err instanceof DOMException && err.name === 'AbortError') ||
-            (err instanceof Error && err.name === 'AbortError') ||
-            /\baborted\b/i.test(msg)
-          ) {
-            return
-          }
           services.runtime.setLoading(false, msg)
         })
     },

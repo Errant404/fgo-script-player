@@ -155,4 +155,37 @@ describe('cmd/insertionAnimation', () => {
     expect(resolveInsertionAnimationKind('ac_fude_v_open_close_DtoU')).toBe('wipeDtoU')
     expect(resolveInsertionAnimationKind('ac_h_open_close')).toBe('wipeHOpenClose')
   })
+
+  it('constrains vertical wipe masks to logical stage height on square POT textures', () => {
+    const layer = new InsertionAnimationLayer(1344, 576)
+    const fakeTexture = {
+      width: 2048,
+      height: 2048,
+      destroy: vi.fn(),
+    } as unknown as Texture
+
+    layer.setInsertionAnimation('ac_fude_v_open_close_DtoU', 0, 0)
+    layer.startInsertionAnimation({
+      name: 'ac_fude_v_open_close_DtoU',
+      imageName: 'cut536_ugz2_03',
+      texture: fakeTexture,
+      instant: false,
+    })
+
+    const holder = layer.container.children[0]
+    const mask = holder?.children[1] as unknown as
+      | { rect: (...args: number[]) => unknown }
+      | undefined
+    expect(mask).toBeDefined()
+    const rectSpy = vi.spyOn(mask!, 'rect')
+
+    layer.update(0.175)
+    expect(rectSpy).toHaveBeenCalled()
+    const [, y, , rectH] = rectSpy.mock.calls[rectSpy.mock.calls.length - 1]
+    // Top of visible 576px band is -288, bottom is +288 (never +1056 POT padding).
+    expect(y + rectH).toBeCloseTo(288, 3)
+    expect(rectH).toBeLessThanOrEqual(576)
+
+    layer.destroy()
+  })
 })

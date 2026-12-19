@@ -470,4 +470,49 @@ describe('ScriptRuntime seek, cancellation & live inspector tracking', () => {
     runtime.dispose()
     audio.dispose()
   })
+
+  it('swallows AbortError from preempted commands cleanly without rejecting seekToStep', async () => {
+    const loader = new AssetLoader()
+    const audio = new AudioEngine(loader, 'JP')
+    const { stage } = createSpyStage()
+    let callCount = 0
+    vi.spyOn(loader, 'loadTexture').mockImplementation(
+      (_url: string, signal?: AbortSignal) => {
+        callCount += 1
+        if (callCount === 1) {
+          return new Promise<Texture>((_resolve, reject) => {
+            signal?.addEventListener('abort', () => {
+              reject(new DOMException('signal is aborted without reason', 'AbortError'))
+            })
+          })
+        }
+        return Promise.resolve(Texture.WHITE)
+      },
+    )
+
+    const runtime = new ScriptRuntime(audio, loader, stage)
+    const script = [
+      '[scene 10000]',
+      '＠マシュ',
+      'ステップ１',
+      '[k]',
+      '＠マシュ',
+      'ステップ２',
+      '[k]',
+    ].join('\n')
+
+    runtime.loadParsedScript(parseScript(script, 'JP', '0100000011'))
+    const firstSeek = runtime.seekToStep(1)
+    // Wait a microtask so `[scene 10000]` enters `loadTexture`.
+    await Promise.resolve()
+    const secondSeek = runtime.seekToStep(2, { instantTarget: true })
+
+    await expect(firstSeek).resolves.toBeDefined()
+    const finalState = await secondSeek
+    expect(finalState.step).toBe(2)
+    expect(finalState.error).toBeNull()
+
+    runtime.dispose()
+    audio.dispose()
+  })
 })

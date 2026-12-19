@@ -970,7 +970,15 @@ export class ScriptRuntime {
 
     const gapCountBefore = this.gaps.length
     const ctx = this.createCommandContext(instant, signal, runToken, inline)
-    await handler.execute(ctx, cmd.args, cmd.raw, cmd.line)
+    try {
+      await handler.execute(ctx, cmd.args, cmd.raw, cmd.line)
+    } catch (err) {
+      if (signal.aborted || runToken !== this.executionToken) {
+        return false
+      }
+      throw err
+    }
+    if (signal.aborted || runToken !== this.executionToken) return false
     if (this.gaps.length === gapCountBefore) {
       const declaredGap = resolveCommandGap(handler, cmd.args)
       if (declaredGap) {
