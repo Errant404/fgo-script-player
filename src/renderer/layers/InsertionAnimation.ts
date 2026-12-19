@@ -37,16 +37,7 @@ const INSERTION_ANIMATION_KINDS: Record<string, InsertionAnimationKind> = {
 export function resolveInsertionAnimationKind(
   name: string,
 ): InsertionAnimationKind {
-  const lower = name.trim().toLowerCase()
-  const exact = INSERTION_ANIMATION_KINDS[lower]
-  if (exact) return exact
-  if (lower.includes('slide_l')) return 'slideL'
-  if (lower.includes('slide_r')) return 'slideR'
-  if (lower.includes('rtol')) return 'wipeRtoL'
-  if (lower.includes('dtou')) return 'wipeDtoU'
-  if (lower.includes('utod')) return 'wipeUtoD'
-  if (lower.includes('h_open_close')) return 'wipeHOpenClose'
-  return 'wipeLtoR'
+  return INSERTION_ANIMATION_KINDS[name.trim().toLowerCase()] ?? 'wipeLtoR'
 }
 
 interface InsertionEntry {

@@ -14,11 +14,6 @@ export function collectPictureFramePreload(
   if (!parsed.imageName) return
   const resolved = c.fullScreen
     ? (c.loader.resolveFullScreenImageName?.(c.region, parsed.imageName) ??
-      (parsed.imageName === 'cut063_cinema'
-        ? 'cut063_cinema_fs'
-        : parsed.imageName === 'cut258_scope'
-          ? 'cut258_scope_fs'
-          : null) ??
       parsed.imageName)
     : parsed.imageName
   const url = c.loader.getImageUrl
@@ -51,14 +46,9 @@ export async function executePictureFrame(
 
   const isFullScreen =
     (ctx.stage?.logicalWidth ?? STAGE_WIDTH_STANDARD) > STAGE_WIDTH_STANDARD
-  // Resolve dedicated 21:9 `_fs` variant from asset_storage.json (fallback covers known `_fs` frames).
   const fullScreenVariant = isFullScreen
     ? (ctx.loader.resolveFullScreenImageName?.(ctx.region, parsed.imageName) ??
-      (parsed.imageName === 'cut063_cinema'
-        ? 'cut063_cinema_fs'
-        : parsed.imageName === 'cut258_scope'
-          ? 'cut258_scope_fs'
-          : null))
+      null)
     : null
   const isFullScreenAsset = fullScreenVariant !== null
   const fetchImageName = fullScreenVariant ?? parsed.imageName
