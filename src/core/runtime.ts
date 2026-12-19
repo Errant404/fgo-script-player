@@ -31,6 +31,10 @@ import type {
   WaitHandle,
   WarBoardState,
 } from './types.ts'
+import {
+  collectStepPreloadPlan,
+  runStepPreloadPlan,
+} from './stepPreloader.ts'
 import { WaitChannelRegistry } from './waitRegistry.ts'
 import { WorldConditionStore } from './worldState.ts'
 
@@ -118,6 +122,8 @@ export class ScriptRuntime {
   private inFlightStep: Promise<RuntimeState> | null = null
   private executionToken = 0
   private suppressEmit = false
+  private lookaheadSteps = 0
+  private lookaheadAbortController: AbortController | null = null
 
   constructor(
     audio: AudioController,
@@ -132,6 +138,50 @@ export class ScriptRuntime {
   attachStage(stage: StageController | null): void {
     this.stage = stage
     this.emit()
+  }
+
+  /** Sets how many upcoming steps to prefetch in the background after each settled step (`0` disables). */
+  setLookaheadSteps(steps: number): void {
+    this.lookaheadSteps = Math.max(0, Math.floor(steps))
+  }
+
+  /** Concurrently prefetches textures, `svtScript` metadata, and BGM for the next `maxSteps` steps. */
+  prefetchUpcomingSteps(maxSteps = this.lookaheadSteps): void {
+    const prevLookahead = this.lookaheadAbortController
+    if (!this.script || !this.stage || this.ended || maxSteps <= 0) {
+      this.cancelLookahead()
+      return
+    }
+    const plan = collectStepPreloadPlan(
+      this.script,
+      this.pc,
+      this.characters,
+      this.loader,
+      {
+        maxSteps,
+        fullScreen: this.fullScreen,
+        includeBgm: true,
+      },
+    )
+    const controller = new AbortController()
+    this.lookaheadAbortController = controller
+    // Join overlapping in-flight requests under the new controller BEFORE aborting
+    // the previous lookahead so still-needed downloads keep running uninterrupted.
+    runStepPreloadPlan(
+      plan,
+      this.script.region,
+      this.loader,
+      this.audio,
+      controller.signal,
+    )
+    prevLookahead?.abort()
+  }
+
+  private cancelLookahead(): void {
+    if (this.lookaheadAbortController) {
+      this.lookaheadAbortController.abort()
+      this.lookaheadAbortController = null
+    }
   }
 
   subscribe(listener: RuntimeListener): () => void {
@@ -426,6 +476,7 @@ export class ScriptRuntime {
   }
 
   private abortExecution(): void {
+    this.cancelLookahead()
     this.executionToken += 1
     this.abortController.abort()
     this.waits.settleAll()
@@ -644,6 +695,32 @@ export class ScriptRuntime {
     let stepEndLine: number | null = null
     const hasKCommand = commandRegistry.has('k')
 
+    // When a step displays multiple textures, fire them concurrently under the
+    // step's AbortSignal so sequential `await executeCommand(...)` calls join
+    // already-in-flight loads with zero duplicate fetches.
+    if (this.stage) {
+      const stepPlan = collectStepPreloadPlan(
+        this.script,
+        this.pc,
+        this.characters,
+        this.loader,
+        {
+          maxSteps: 1,
+          fullScreen: this.fullScreen,
+          includeBgm: false,
+        },
+      )
+      if (stepPlan.textureUrls.length >= 2) {
+        runStepPreloadPlan(
+          stepPlan,
+          this.script.region,
+          this.loader,
+          this.audio,
+          signal,
+        )
+      }
+    }
+
     while (!this.ended && this.pc < this.script.nodes.length) {
       if (isStale()) return this.getState()
 
@@ -767,6 +844,9 @@ export class ScriptRuntime {
     }
 
     this.emit()
+    if (!this.suppressEmit && !this.ended && this.lookaheadSteps > 0) {
+      this.prefetchUpcomingSteps(this.lookaheadSteps)
+    }
     return this.getState()
   }
 
@@ -839,6 +919,9 @@ export class ScriptRuntime {
       this.suppressEmit = false
       resumeRender()
       this.emit()
+      if (!this.ended && this.lookaheadSteps > 0) {
+        this.prefetchUpcomingSteps(this.lookaheadSteps)
+      }
       return this.getState()
     } finally {
       if (runToken === this.executionToken) {

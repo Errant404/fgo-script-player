@@ -112,6 +112,12 @@ export const charaSpecialEffectCommand = registerCommand({
       reason: `Degraded: [charaSpecialEffect ${parsed.effectType}] approximates Unity dissolve/wipe shader via tint + alpha tween`,
     }
   },
+  collectPreload(args, c) {
+    const parsed = parseCharaSpecialEffectArgs(args)
+    if (parsed?.mode === 'appear') {
+      c.addSlot(parsed.slot)
+    }
+  },
   async execute(ctx, args, raw, line) {
     const parsed = parseCharaSpecialEffectArgs(args)
     if (!parsed) {

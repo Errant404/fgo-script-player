@@ -163,6 +163,9 @@ export async function executeSlotFadeIn(
 export const charaFadeinCommand = registerCommand({
   name: 'charaFadein',
   description: 'Fades a registered character slot onto the PixiJS v8 characterLayer.',
+  collectPreload(args, c) {
+    c.addSlot(args[0])
+  },
   async execute(ctx, args, raw, line) {
     await executeSlotFadeIn(ctx, args, raw, line, {
       commandName: 'charaFadein',

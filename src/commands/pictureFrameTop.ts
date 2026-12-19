@@ -1,5 +1,8 @@
 import { registerCommand } from '../core/registry.ts'
-import { executePictureFrame } from './pictureFrame.ts'
+import {
+  collectPictureFramePreload,
+  executePictureFrame,
+} from './pictureFrame.ts'
 
 /**
  * Command: `[pictureFrameTop [imageName] [forceFullScreenSize]]`
@@ -42,6 +45,7 @@ export const pictureFrameTopCommand = registerCommand({
   name: 'pictureFrameTop',
   description:
     'Displays or clears a top-most full-stage picture frame overlay above fades and wipes.',
+  collectPreload: collectPictureFramePreload,
   async execute(ctx, args, raw, line) {
     await executePictureFrame(ctx, args, raw, line, {
       commandName: 'pictureFrameTop',

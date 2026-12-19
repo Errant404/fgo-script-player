@@ -68,6 +68,16 @@ export const sceneSetCommand = registerCommand({
   name: 'sceneSet',
   description:
     'Registers a Back/ background image in a character slot for layered display and animation.',
+  collectPreload(args, c) {
+    const parsed = parseSceneSetArgs(args)
+    if (parsed) {
+      c.slots.set(parsed.slot, {
+        charaGraphId: parsed.bgId,
+        isImage: true,
+        isScene: true,
+      })
+    }
+  },
   execute(ctx, args, raw, line) {
     const parsed = parseSceneSetArgs(args)
     if (!parsed) {

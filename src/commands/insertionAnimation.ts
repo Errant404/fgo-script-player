@@ -94,6 +94,12 @@ export const insertionAnimationStartCommand = registerCommand({
   gapLevel: 'degraded',
   gapReason:
     'Degraded: uses linear clip/slide PixiJS approximation instead of Unity InsertionAnimations brush prefab',
+  collectPreload(args, c) {
+    const imageName = args[1]?.trim()
+    if (imageName && c.loader.getImageUrl) {
+      c.addTexture(c.loader.getImageUrl(c.region, imageName))
+    }
+  },
   async execute(ctx, args, raw, line) {
     const name = args[0]?.trim()
     const imageName = args[1]?.trim()

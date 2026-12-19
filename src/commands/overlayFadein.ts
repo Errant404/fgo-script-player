@@ -48,6 +48,9 @@ export const overlayFadeinCommand = registerCommand({
   name: 'overlayFadein',
   description:
     'Fades a registered character/image slot onto the camera-independent characterOverlayLayer.',
+  collectPreload(args, c) {
+    c.addSlot(args[0])
+  },
   async execute(ctx, args, raw, line) {
     await executeSlotFadeIn(ctx, args, raw, line, {
       commandName: 'overlayFadein',

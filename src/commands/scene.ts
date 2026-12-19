@@ -89,6 +89,12 @@ export function parseSceneArgs(args: string[]): ParsedSceneArgs | null {
 export const sceneCommand = registerCommand({
   name: 'scene',
   description: 'Displays or crossfades the stage background texture on the PixiJS v8 background layer.',
+  collectPreload(args, c) {
+    const parsed = parseSceneArgs(args)
+    if (parsed) {
+      c.addTexture(c.loader.getBackgroundUrl(c.region, parsed.bgId))
+    }
+  },
   async execute(ctx, args, raw, line) {
     const parsed = parseSceneArgs(args)
     if (!parsed) {

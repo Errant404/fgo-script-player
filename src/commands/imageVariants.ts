@@ -60,6 +60,12 @@ function registerImageVariantSlot(
 export const verticalImageSetCommand = registerCommand({
   name: 'verticalImageSet',
   description: 'Registers a tall/vertical scrolling image overlay in a character slot (deferred texture load).',
+  collectPreload(args, c) {
+    const parsed = parseImageSetArgs(args)
+    if (parsed) {
+      c.slots.set(parsed.slot, { charaGraphId: parsed.imageName, isImage: true })
+    }
+  },
   execute(ctx, args, raw, line) {
     registerImageVariantSlot(ctx, args, raw, line, 'verticalImageSet')
   },
@@ -81,6 +87,12 @@ export const verticalImageSetCommand = registerCommand({
 export const horizontalImageSetCommand = registerCommand({
   name: 'horizontalImageSet',
   description: 'Registers a wide/horizontal panning image overlay in a character slot (deferred texture load).',
+  collectPreload(args, c) {
+    const parsed = parseImageSetArgs(args)
+    if (parsed) {
+      c.slots.set(parsed.slot, { charaGraphId: parsed.imageName, isImage: true })
+    }
+  },
   execute(ctx, args, raw, line) {
     registerImageVariantSlot(ctx, args, raw, line, 'horizontalImageSet')
   },
@@ -105,6 +117,16 @@ export const horizontalImageSetCommand = registerCommand({
 export const equipSetCommand = registerCommand({
   name: 'equipSet',
   description: 'Registers a Craft Essence portrait in a character slot (deferred CharaGraph texture load).',
+  collectPreload(args, c) {
+    const parsed = parseImageSetArgs(args)
+    if (parsed) {
+      c.slots.set(parsed.slot, {
+        charaGraphId: parsed.imageName,
+        isImage: true,
+        isEquip: true,
+      })
+    }
+  },
   execute(ctx, args, raw, line) {
     const parsed = parseImageSetArgs(args)
     if (!parsed) {

@@ -32,6 +32,9 @@ export const enableFullScreenCommand = registerCommand({
   name: 'enableFullScreen',
   description:
     'Enables 21:9 widescreen stage layout (1344x576) for the current script.',
+  collectPreload(_args, c) {
+    c.fullScreen = true
+  },
   execute(ctx) {
     ctx.setFullScreen(true)
   },

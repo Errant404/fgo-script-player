@@ -85,6 +85,10 @@ export function parseBgmArgs(args: string[]): ParsedBgmArgs | null {
 export const bgmCommand = registerCommand({
   name: 'bgm',
   description: 'Plays or ramps looping background music via streaming Web Audio.',
+  collectPreload(args, c) {
+    const parsed = parseBgmArgs(args)
+    if (parsed) c.addBgm(parsed.name)
+  },
   async execute(ctx, args, raw, line) {
     const parsed = parseBgmArgs(args)
     if (!parsed) {

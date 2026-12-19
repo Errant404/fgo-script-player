@@ -96,6 +96,15 @@ export const imageSetCommand = registerCommand({
   name: 'imageSet',
   description:
     'Registers a CG/image overlay in a character slot (deferred texture load, full-image rendering).',
+  collectPreload(args, c) {
+    const parsed = parseImageSetArgs(args)
+    if (parsed) {
+      c.slots.set(parsed.slot, {
+        charaGraphId: parsed.imageName,
+        isImage: true,
+      })
+    }
+  },
   execute(ctx, args, raw, line) {
     const parsed = parseImageSetArgs(args)
     if (!parsed) {

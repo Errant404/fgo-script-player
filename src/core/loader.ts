@@ -48,6 +48,88 @@ const MAX_CACHE_ENTRIES = 256
 // 60s negative-cache cooldown to prevent repeated Atlas Academy API 404 storms.
 const NEGATIVE_META_TTL_MS = 60_000
 
+interface SharedInflight<T> {
+  promise: Promise<T>
+  controller: AbortController
+  waiters: number
+}
+
+/**
+ * Deduplicates concurrent requests for the same key while preserving true HTTP
+ * cancellation: the shared `AbortController` is aborted only when *all* active
+ * callers have aborted (so aborting one caller never disrupts another).
+ */
+function joinInflight<T>(
+  map: Map<string, SharedInflight<T>>,
+  key: string,
+  factory: (sharedSignal: AbortSignal) => Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
+  if (signal?.aborted) {
+    return Promise.reject(new DOMException('Aborted', 'AbortError'))
+  }
+
+  let entry = map.get(key)
+  if (!entry) {
+    const controller = new AbortController()
+    const created: SharedInflight<T> = {
+      promise: Promise.resolve() as Promise<T>,
+      controller,
+      waiters: 0,
+    }
+    created.promise = factory(controller.signal).finally(() => {
+      if (map.get(key) === created) {
+        map.delete(key)
+      }
+    })
+    map.set(key, created)
+    entry = created
+  }
+
+  entry.waiters += 1
+  if (!signal) {
+    return entry.promise.finally(() => {
+      entry.waiters = Math.max(0, entry.waiters - 1)
+    })
+  }
+
+  return new Promise<T>((resolve, reject) => {
+    let settled = false
+    const releaseWaiter = () => {
+      entry.waiters = Math.max(0, entry.waiters - 1)
+      if (entry.waiters === 0 && !settled) {
+        entry.controller.abort()
+        if (map.get(key) === entry) {
+          map.delete(key)
+        }
+      }
+    }
+    const onAbort = () => {
+      if (settled) return
+      releaseWaiter()
+      settled = true
+      reject(new DOMException('Aborted', 'AbortError'))
+    }
+    signal.addEventListener('abort', onAbort, { once: true })
+    entry.promise.then(
+      (value) => {
+        if (settled) return
+        settled = true
+        signal.removeEventListener('abort', onAbort)
+        entry.waiters = Math.max(0, entry.waiters - 1)
+        resolve(value)
+      },
+      (err) => {
+        if (settled) return
+        settled = true
+        signal.removeEventListener('abort', onAbort)
+        entry.waiters = Math.max(0, entry.waiters - 1)
+        reject(err)
+      },
+    )
+  })
+}
+
 /**
  * Asset & script loader:
  * - Static binary assets (images) use Cache API + Blob URL + LRU eviction.
@@ -56,9 +138,14 @@ const NEGATIVE_META_TTL_MS = 60_000
  */
 export class AssetLoader implements AssetLoaderController {
   private readonly textureCache = new Map<string, Texture>()
+  private readonly inflightTextures = new Map<string, SharedInflight<Texture>>()
   private readonly blobUrlMap = new Map<string, string>()
   private readonly scriptMemoryCache = new Map<string, string>()
   private readonly svtScriptCache = new Map<string, SvtScriptMeta | null>()
+  private readonly inflightSvtScripts = new Map<
+    string,
+    SharedInflight<SvtScriptMeta | null>
+  >()
   private readonly svtScriptNegativeUntil = new Map<string, number>()
   private readonly lruKeys: string[] = []
   private readonly assetCatalog = new AssetStorageCatalog()
@@ -206,6 +293,9 @@ export class AssetLoader implements AssetLoaderController {
     charaGraphId: string,
     signal?: AbortSignal,
   ): Promise<SvtScriptMeta | null> {
+    if (signal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError')
+    }
     const key = `${region}:${charaGraphId}`
     if (this.svtScriptCache.has(key)) {
       return this.svtScriptCache.get(key) ?? null
@@ -215,71 +305,78 @@ export class AssetLoader implements AssetLoaderController {
       return null
     }
 
-    try {
-      const url = `${ATLAS_API_BASE}/raw/${region}/svtScript?charaId=${encodeURIComponent(charaGraphId)}`
-      const res = await fetch(url, { mode: 'cors', signal })
-      if (!res.ok) {
-        this.svtScriptNegativeUntil.set(key, Date.now() + NEGATIVE_META_TTL_MS)
-        return null
-      }
-      const list = (await res.json()) as Array<{
-        id?: number
-        form?: number
-        faceX?: number
-        faceY?: number
-        offsetX?: number
-        offsetY?: number
-        scale?: number
-        extendData?: {
-          faceSize?: number
-          faceSizeRect?: number[]
+    return joinInflight(
+      this.inflightSvtScripts,
+      key,
+      async (sharedSignal) => {
+        try {
+          const url = `${ATLAS_API_BASE}/raw/${region}/svtScript?charaId=${encodeURIComponent(charaGraphId)}`
+          const res = await fetch(url, { mode: 'cors', signal: sharedSignal })
+          if (!res.ok) {
+            this.svtScriptNegativeUntil.set(key, Date.now() + NEGATIVE_META_TTL_MS)
+            return null
+          }
+          const list = (await res.json()) as Array<{
+            id?: number
+            form?: number
+            faceX?: number
+            faceY?: number
+            offsetX?: number
+            offsetY?: number
+            scale?: number
+            extendData?: {
+              faceSize?: number
+              faceSizeRect?: number[]
+            }
+          }>
+          if (!Array.isArray(list) || list.length === 0) {
+            this.svtScriptCache.set(key, null)
+            return null
+          }
+          const entry = list.find((item) => item.form === 0) ?? list[0]
+          const defaultFaceSize =
+            typeof entry.extendData?.faceSize === 'number' &&
+            entry.extendData.faceSize > 0
+              ? entry.extendData.faceSize
+              : DEFAULT_FACE_SIZE
+          const rect = entry.extendData?.faceSizeRect
+          const faceWidth =
+            Array.isArray(rect) && typeof rect[0] === 'number' && rect[0] > 0
+              ? rect[0]
+              : defaultFaceSize
+          const faceHeight =
+            Array.isArray(rect) && typeof rect[1] === 'number' && rect[1] > 0
+              ? rect[1]
+              : defaultFaceSize
+          const meta: SvtScriptMeta = {
+            id: Number(entry.id ?? charaGraphId) || 0,
+            form: entry.form ?? 0,
+            faceX:
+              typeof entry.faceX === 'number' && Number.isFinite(entry.faceX)
+                ? entry.faceX
+                : undefined,
+            faceY:
+              typeof entry.faceY === 'number' && Number.isFinite(entry.faceY)
+                ? entry.faceY
+                : undefined,
+            faceSize: faceWidth,
+            faceWidth,
+            faceHeight,
+            offsetX: typeof entry.offsetX === 'number' ? entry.offsetX : 0,
+            offsetY: typeof entry.offsetY === 'number' ? entry.offsetY : 0,
+            scale:
+              typeof entry.scale === 'number' && entry.scale > 0 ? entry.scale : 1,
+          }
+          this.svtScriptCache.set(key, meta)
+          return meta
+        } catch (err) {
+          if (sharedSignal.aborted) throw err
+          this.svtScriptNegativeUntil.set(key, Date.now() + NEGATIVE_META_TTL_MS)
+          return null
         }
-      }>
-      if (!Array.isArray(list) || list.length === 0) {
-        this.svtScriptCache.set(key, null)
-        return null
-      }
-      const entry = list.find((item) => item.form === 0) ?? list[0]
-      const defaultFaceSize =
-        typeof entry.extendData?.faceSize === 'number' &&
-        entry.extendData.faceSize > 0
-          ? entry.extendData.faceSize
-          : DEFAULT_FACE_SIZE
-      const rect = entry.extendData?.faceSizeRect
-      const faceWidth =
-        Array.isArray(rect) && typeof rect[0] === 'number' && rect[0] > 0
-          ? rect[0]
-          : defaultFaceSize
-      const faceHeight =
-        Array.isArray(rect) && typeof rect[1] === 'number' && rect[1] > 0
-          ? rect[1]
-          : defaultFaceSize
-      const meta: SvtScriptMeta = {
-        id: Number(entry.id ?? charaGraphId) || 0,
-        form: entry.form ?? 0,
-        faceX:
-          typeof entry.faceX === 'number' && Number.isFinite(entry.faceX)
-            ? entry.faceX
-            : undefined,
-        faceY:
-          typeof entry.faceY === 'number' && Number.isFinite(entry.faceY)
-            ? entry.faceY
-            : undefined,
-        faceSize: faceWidth,
-        faceWidth,
-        faceHeight,
-        offsetX: typeof entry.offsetX === 'number' ? entry.offsetX : 0,
-        offsetY: typeof entry.offsetY === 'number' ? entry.offsetY : 0,
-        scale:
-          typeof entry.scale === 'number' && entry.scale > 0 ? entry.scale : 1,
-      }
-      this.svtScriptCache.set(key, meta)
-      return meta
-    } catch (err) {
-      if (signal?.aborted) throw err
-      this.svtScriptNegativeUntil.set(key, Date.now() + NEGATIVE_META_TTL_MS)
-      return null
-    }
+      },
+      signal,
+    )
   }
 
   getSeUrl(region: Region, seId: string): string {
@@ -330,26 +427,43 @@ export class AssetLoader implements AssetLoaderController {
   }
 
   async loadTexture(url: string, signal?: AbortSignal): Promise<Texture> {
+    if (signal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError')
+    }
     const existing = this.textureCache.get(url)
     if (existing) {
       this.touchLru(url)
       return existing
     }
 
-    const blob = await this.fetchBinaryCached(url, signal)
-    if (signal?.aborted) {
-      throw new DOMException('Aborted', 'AbortError')
-    }
-
-    const bitmap = await createImageBitmap(blob)
-    const texture = Texture.from(bitmap)
-    this.textureCache.set(url, texture)
-    this.touchLru(url)
-    this.evictIfNeeded()
-    return texture
+    return joinInflight(
+      this.inflightTextures,
+      url,
+      async (sharedSignal) => {
+        const blob = await this.fetchBinaryCached(url, sharedSignal)
+        if (sharedSignal.aborted) {
+          throw new DOMException('Aborted', 'AbortError')
+        }
+        const bitmap = await createImageBitmap(blob)
+        const texture = Texture.from(bitmap)
+        this.textureCache.set(url, texture)
+        this.touchLru(url)
+        this.evictIfNeeded()
+        return texture
+      },
+      signal,
+    )
   }
 
   async clearCache(): Promise<void> {
+    for (const entry of this.inflightTextures.values()) {
+      entry.controller.abort()
+    }
+    for (const entry of this.inflightSvtScripts.values()) {
+      entry.controller.abort()
+    }
+    this.inflightTextures.clear()
+    this.inflightSvtScripts.clear()
     for (const blobUrl of this.blobUrlMap.values()) {
       URL.revokeObjectURL(blobUrl)
     }

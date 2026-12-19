@@ -137,6 +137,12 @@ export const charaSetCommand = registerCommand({
   name: 'charaSet',
   description:
     'Registers or replaces a character slot definition (hidden until displayed, zero eager texture fetches).',
+  collectPreload(args, c) {
+    const parsed = parseCharaSetArgs(args)
+    if (parsed) {
+      c.slots.set(parsed.slot, { charaGraphId: parsed.charaGraphId })
+    }
+  },
   execute(ctx, args, raw, line) {
     const parsed = parseCharaSetArgs(args)
     if (!parsed) {

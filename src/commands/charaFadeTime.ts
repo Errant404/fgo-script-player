@@ -99,6 +99,12 @@ export const charaFadeTimeCommand = registerCommand({
   name: 'charaFadeTime',
   description:
     'Fades a registered character slot to a target opacity over the given duration.',
+  collectPreload(args, c) {
+    const parsed = parseCharaFadeTimeArgs(args)
+    if (parsed && parsed.targetAlpha > 0) {
+      c.addSlot(parsed.slot)
+    }
+  },
   async execute(ctx, args, raw, line) {
     const parsed = parseCharaFadeTimeArgs(args)
     if (!parsed) {

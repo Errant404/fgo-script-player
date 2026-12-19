@@ -61,6 +61,16 @@ export const charaCrossFadeCommand = registerCommand({
   name: 'charaCrossFade',
   description:
     'Smoothly crossfades a registered character slot to a new CharaFigure asset and expression over durationSec.',
+  collectPreload(args, c) {
+    const parsed = parseCharaCrossFadeArgs(args)
+    if (!parsed) return
+    const prev = c.slots.get(parsed.slot)
+    c.slots.set(parsed.slot, {
+      ...prev,
+      charaGraphId: parsed.charaGraphId,
+    })
+    c.addSlot(parsed.slot)
+  },
   async execute(ctx, args, raw, line) {
     const parsed = parseCharaCrossFadeArgs(args)
     if (!parsed) {

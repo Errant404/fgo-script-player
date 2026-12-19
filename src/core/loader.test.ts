@@ -149,4 +149,51 @@ describe('AssetLoader + asset_storage.json routing', () => {
     expect(loader.hasMovie('JP', 'talk_mov001')).toBe(true)
     expect(loader.hasMovie('JP', 'nonexistent_mov')).toBe(false)
   })
+
+  it('deduplicates concurrent in-flight loadSvtScript requests and aborts underlying fetch only when all waiters abort', async () => {
+    const seenSignals: Array<AbortSignal | undefined> = []
+    let resolveFetch: ((res: Response) => void) | null = null
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(
+      (_input, init) => {
+        seenSignals.push(init?.signal ?? undefined)
+        return new Promise<Response>((resolve, reject) => {
+          resolveFetch = resolve
+          init?.signal?.addEventListener('abort', () => {
+            reject(new DOMException('Aborted', 'AbortError'))
+          })
+        })
+      },
+    )
+
+    const loader = new AssetLoader()
+    const abortA = new AbortController()
+    const abortB = new AbortController()
+    const pA = loader.loadSvtScript('JP', '98002000', abortA.signal)
+    const pB = loader.loadSvtScript('JP', '98002000', abortB.signal)
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+
+    // Aborting caller A rejects only A; shared fetch stays active for caller B.
+    abortA.abort()
+    await expect(pA).rejects.toMatchObject({ name: 'AbortError' })
+    expect(seenSignals[0]?.aborted).toBe(false)
+
+    resolveFetch!(
+      new Response(JSON.stringify([{ id: 98002000, form: 0, scale: 1 }]), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+    const metaB = await pB
+    expect(metaB?.id).toBe(98002000)
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+
+    // When the sole caller aborts, the underlying HTTP fetch signal is aborted too.
+    const abortC = new AbortController()
+    const pC = loader.loadSvtScript('JP', '98003000', abortC.signal)
+    expect(fetchSpy).toHaveBeenCalledTimes(2)
+    abortC.abort()
+    await expect(pC).rejects.toMatchObject({ name: 'AbortError' })
+    expect(seenSignals[1]?.aborted).toBe(true)
+  })
 })

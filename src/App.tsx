@@ -103,6 +103,7 @@ export function App() {
     const audio = new AudioEngine(loader, initialUrl.region ?? settings.region)
     const runtime = new ScriptRuntime(audio, loader, null)
     runtime.setMasterGender(settings.masterGender)
+    runtime.setLookaheadSteps(2)
     return { loader, audio, runtime }
     // Create engine services once for the lifetime of the app.
     // eslint-disable-next-line react-hooks/exhaustive-deps

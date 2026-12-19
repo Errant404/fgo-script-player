@@ -263,6 +263,24 @@ export interface CommandGapDeclaration {
   reason: string
 }
 
+export interface PreloadSlotInfo {
+  charaGraphId: string
+  isImage?: boolean
+  isEquip?: boolean
+  isScene?: boolean
+}
+
+export interface CommandPreloadCollector {
+  readonly region: Region
+  readonly loader: AssetLoaderController
+  fullScreen: boolean
+  readonly slots: Map<string, PreloadSlotInfo>
+  addTexture(url: string): void
+  addSlot(slotName: string | undefined): void
+  addCharaFigure(charaGraphId: string): void
+  addBgm(bgmName: string): void
+}
+
 export interface CommandHandler {
   readonly name: string
   readonly description?: string
@@ -278,6 +296,11 @@ export interface CommandHandler {
    * depends on static arguments (e.g. `[cameraFilter aberration]`).
    */
   inspectGap?(args: string[]): CommandGapDeclaration | null
+  /**
+   * Optional declarative preload hook for projecting slot definitions or
+   * declaring textures, `svtScript` metadata, or BGM required by this command.
+   */
+  collectPreload?(args: string[], collector: CommandPreloadCollector): void
   execute(
     ctx: CommandContext,
     args: string[],

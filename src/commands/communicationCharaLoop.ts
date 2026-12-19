@@ -102,6 +102,10 @@ export const communicationCharaLoopCommand = registerCommand({
   gapLevel: 'degraded',
   gapReason:
     'Degraded: Chaldea communication hologram uses procedural scanline shader instead of Unity communication prefab',
+  collectPreload(args, c) {
+    const parsed = parseCommunicationCharaLoopArgs(args)
+    if (parsed) c.addCharaFigure(parsed.charaGraphId)
+  },
   async execute(ctx, args, raw, line) {
     const parsed = parseCommunicationCharaLoopArgs(args)
     if (!parsed) {

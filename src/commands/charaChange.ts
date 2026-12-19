@@ -178,6 +178,16 @@ export const charaChangeCommand = registerCommand({
   name: 'charaChange',
   description:
     'Swaps a registered character slot to a new CharaFigure asset and face expression with fade, normal, or blink transition.',
+  collectPreload(args, c) {
+    const parsed = parseCharaChangeArgs(args)
+    if (!parsed.ok) return
+    const prev = c.slots.get(parsed.value.slot)
+    c.slots.set(parsed.value.slot, {
+      ...prev,
+      charaGraphId: parsed.value.charaGraphId,
+    })
+    c.addSlot(parsed.value.slot)
+  },
   async execute(ctx, args, raw, line) {
     const parsed = parseCharaChangeArgs(args)
     if (!parsed.ok) {

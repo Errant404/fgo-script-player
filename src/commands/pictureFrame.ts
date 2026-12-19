@@ -1,7 +1,31 @@
 import { STAGE_WIDTH_STANDARD } from '../core/constants.ts'
 import { getImageUrl } from '../core/loader.ts'
 import { registerCommand } from '../core/registry.ts'
-import type { CommandContext } from '../core/types.ts'
+import type {
+  CommandContext,
+  CommandPreloadCollector,
+} from '../core/types.ts'
+
+export function collectPictureFramePreload(
+  args: string[],
+  c: CommandPreloadCollector,
+): void {
+  const parsed = parsePictureFrameArgs(args)
+  if (!parsed.imageName) return
+  const resolved = c.fullScreen
+    ? (c.loader.resolveFullScreenImageName?.(c.region, parsed.imageName) ??
+      (parsed.imageName === 'cut063_cinema'
+        ? 'cut063_cinema_fs'
+        : parsed.imageName === 'cut258_scope'
+          ? 'cut258_scope_fs'
+          : null) ??
+      parsed.imageName)
+    : parsed.imageName
+  const url = c.loader.getImageUrl
+    ? c.loader.getImageUrl(c.region, resolved)
+    : getImageUrl(c.region, resolved)
+  c.addTexture(url)
+}
 
 export interface ParsedPictureFrameArgs {
   imageName: string | null
@@ -113,6 +137,7 @@ export const pictureFrameCommand = registerCommand({
   name: 'pictureFrame',
   description:
     'Displays or clears a full-stage image frame / cinematic letterbox overlay via Atlas Academy Image CDN.',
+  collectPreload: collectPictureFramePreload,
   async execute(ctx, args, raw, line) {
     await executePictureFrame(ctx, args, raw, line, {
       commandName: 'pictureFrame',
