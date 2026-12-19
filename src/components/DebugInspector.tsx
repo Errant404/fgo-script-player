@@ -278,17 +278,20 @@ export const DebugInspector = memo(function DebugInspector({
     }
   }, [script, staticGaps, state.gaps])
 
+  const sourceRangeStart = state.sourceRange?.[0] ?? -1
+  const sourceRangeEnd = state.sourceRange?.[1] ?? -1
+
   const { activeLines, focusActiveLine } = useMemo(() => {
     const active = new Set<number>()
     let focus = -1
-    if (state.sourceRange) {
-      for (let ln = state.sourceRange[0]; ln <= state.sourceRange[1]; ln++) {
+    if (sourceRangeStart > 0 && sourceRangeEnd >= sourceRangeStart) {
+      for (let ln = sourceRangeStart; ln <= sourceRangeEnd; ln++) {
         active.add(ln)
         focus = ln
       }
     }
     return { activeLines: active, focusActiveLine: focus }
-  }, [state.sourceRange])
+  }, [sourceRangeStart, sourceRangeEnd])
 
   const totalLines = script?.lines.length ?? 0
   const isVirtualized = !onlyGaps && totalLines > VIRTUALIZE_LINE_THRESHOLD
@@ -333,26 +336,25 @@ export const DebugInspector = memo(function DebugInspector({
     const clickedLine = pendingClickedLineRef.current
     if (
       clickedLine !== null &&
-      state.sourceRange &&
-      clickedLine >= state.sourceRange[0] &&
-      clickedLine <= state.sourceRange[1]
+      sourceRangeStart > 0 &&
+      clickedLine >= sourceRangeStart &&
+      clickedLine <= sourceRangeEnd
     ) {
       pendingClickedLineRef.current = null
       return
     }
     const focusIdx = focusActiveLine - 1
-    if (
-      isVirtualized &&
-      (focusIdx < clampedWindowStart + 10 || focusIdx >= clampedWindowEnd - 10)
-    ) {
-      container.scrollTop = Math.max(
-        0,
-        focusIdx * ESTIMATED_LINE_HEIGHT - container.clientHeight / 2,
-      )
+    const el = activeLineRef.current
+    if (!el) {
+      if (isVirtualized) {
+        // Setting scrollTop triggers `onScroll` (`handleCodeListScroll`) to re-window cleanly.
+        container.scrollTop = Math.max(
+          0,
+          focusIdx * ESTIMATED_LINE_HEIGHT - container.clientHeight / 2,
+        )
+      }
       return
     }
-    const el = activeLineRef.current
-    if (!el) return
     const cRect = container.getBoundingClientRect()
     const eRect = el.getBoundingClientRect()
     const targetTop = Math.max(
@@ -370,11 +372,12 @@ export const DebugInspector = memo(function DebugInspector({
     })
   }, [
     tab,
+    script,
     focusActiveLine,
-    state.sourceRange,
+    sourceRangeStart,
+    sourceRangeEnd,
     isVirtualized,
-    clampedWindowStart,
-    clampedWindowEnd,
+    totalLines,
   ])
 
   const handleCopyReproUrl = () => {
