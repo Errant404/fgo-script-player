@@ -107,7 +107,9 @@ describe('[imageSet] command', () => {
     const runtime = new ScriptRuntime(createMockAudio(), loader)
     runtime.loadParsedScript(parseScript(raw, 'JP', 'test-imageSet-fs'))
     const s1 = await runtime.nextStep()
-    expect(s1.characters.D.scale).toBeCloseTo(1344 / 1024, 5)
+    expect(s1.characters.D.fullScreenScale).toBe(true)
+    expect(s1.characters.D.scale).toBe(1)
+    expect(s1.characters.E.fullScreenScale).toBeUndefined()
     expect(s1.characters.E.scale).toBe(1)
   })
 

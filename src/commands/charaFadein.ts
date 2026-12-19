@@ -150,6 +150,7 @@ export async function executeSlotFadeIn(
       svtScript,
       filter: slotState.filter ?? null,
       isImage: slotState.isImage ?? false,
+      fullScreenScale: slotState.fullScreenScale ?? false,
       isScene: slotState.isScene ?? false,
       overlay,
     })

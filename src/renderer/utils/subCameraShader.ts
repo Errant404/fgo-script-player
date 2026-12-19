@@ -201,6 +201,30 @@ export function destroyChannelFilter(ch: SubCameraChannelRuntime): void {
 }
 
 /**
+ * Normalizes HD `2048x2048` `Image/` mask textures (e.g. `cut359_mask02`,
+ * `cut359_mask06`) onto the active stage's logical width quad (`1344x1344` in
+ * fullscreen, `1024x1024` in standard) while leaving native `1024x1024` masks
+ * at `1024x1024`.
+ */
+export function resolveMaskLogicalSize(
+  maskTex: Texture | null,
+  logicalWidth = STAGE_WIDTH_STANDARD,
+): {
+  w: number
+  h: number
+} {
+  const rawW = maskTex?.width || STAGE_WIDTH_STANDARD
+  const rawH = maskTex?.height || STAGE_WIDTH_STANDARD
+  const maxDim = Math.max(rawW, rawH)
+  if (maxDim > STAGE_WIDTH_STANDARD) {
+    const targetDim = Math.max(STAGE_WIDTH_STANDARD, logicalWidth)
+    const norm = targetDim / maxDim
+    return { w: rawW * norm, h: rawH * norm }
+  }
+  return { w: rawW, h: rawH }
+}
+
+/**
  * Rebuilds the WebGL2 `SubCameraFilter` for `ch` when mask texture or filter
  * mode changes, or tears it down if neither masking nor color grading is active.
  */
@@ -221,6 +245,10 @@ export function syncChannelFilter(
   destroyChannelFilter(ch)
   try {
     const maskTex = hasMask && ch.maskTexture ? ch.maskTexture : Texture.WHITE
+    const maskSize = resolveMaskLogicalSize(
+      hasMask ? ch.maskTexture : null,
+      logicalWidth,
+    )
     const edgeWidth = usesEdgeFilter(ch.filterType) ? ch.edgeWidth : 0
     const glProgram = GlProgram.from({
       vertex: SUBCAMERA_VERTEX,
@@ -241,8 +269,8 @@ export function syncChannelFilter(
             value: logicalHeight * 0.5 - ch.y,
             type: 'f32',
           },
-          uMaskWidth: { value: maskTex.width || STAGE_WIDTH_STANDARD, type: 'f32' },
-          uMaskHeight: { value: maskTex.height || STAGE_WIDTH_STANDARD, type: 'f32' },
+          uMaskWidth: { value: maskSize.w * ch.scale, type: 'f32' },
+          uMaskHeight: { value: maskSize.h * ch.scale, type: 'f32' },
           uEdgeWidth: { value: edgeWidth, type: 'f32' },
           uEdgeR: { value: ch.edgeColor[0], type: 'f32' },
           uEdgeG: { value: ch.edgeColor[1], type: 'f32' },
@@ -273,6 +301,7 @@ export function syncChannelFilterUniforms(
   const uniforms = ch.filter.resources.subCameraUniforms.uniforms
   uniforms.uMaskCenterX = logicalWidth * 0.5 + ch.x + ch.shakeOffsetX
   uniforms.uMaskCenterY = logicalHeight * 0.5 - (ch.y + ch.shakeOffsetY)
-  uniforms.uMaskWidth = (ch.maskTexture?.width || STAGE_WIDTH_STANDARD) * ch.scale
-  uniforms.uMaskHeight = (ch.maskTexture?.height || STAGE_WIDTH_STANDARD) * ch.scale
+  const maskSize = resolveMaskLogicalSize(ch.maskTexture, logicalWidth)
+  uniforms.uMaskWidth = maskSize.w * ch.scale
+  uniforms.uMaskHeight = maskSize.h * ch.scale
 }

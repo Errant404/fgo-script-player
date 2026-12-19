@@ -1,7 +1,3 @@
-import {
-  STAGE_WIDTH_FULLSCREEN,
-  STAGE_WIDTH_STANDARD,
-} from '../core/constants.ts'
 import { registerCommand } from '../core/registry.ts'
 import type { CharacterSlotState } from '../core/types.ts'
 import { replaceCharacterSlotDefinition } from './charaSet.ts'
@@ -117,10 +113,7 @@ export const imageSetCommand = registerCommand({
       return
     }
 
-    const scale =
-      parsed.fullScreenScale && ctx.getState().fullScreen
-        ? STAGE_WIDTH_FULLSCREEN / STAGE_WIDTH_STANDARD
-        : 1
+    const fullScreenScale = parsed.fullScreenScale && ctx.getState().fullScreen
 
     const slotState: CharacterSlotState = {
       slot: parsed.slot,
@@ -131,8 +124,9 @@ export const imageSetCommand = registerCommand({
       alpha: 0,
       face: 0,
       depth: 0,
-      scale,
+      scale: 1,
       isImage: true,
+      ...(fullScreenScale ? { fullScreenScale: true } : {}),
       ...(parsed.x !== undefined ? { x: parsed.x } : {}),
       ...(parsed.y !== undefined ? { y: parsed.y } : {}),
     }

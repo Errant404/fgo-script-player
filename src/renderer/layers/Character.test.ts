@@ -18,6 +18,7 @@ import {
   CharacterLayer,
 } from './Character.ts'
 import { attachFilter, detachFilter } from '../utils/stageFilter.ts'
+import { resolveMaskLogicalSize } from '../utils/subCameraShader.ts'
 import { CommunicationLayer } from './Communication.ts'
 
 function createTrackingStage() {
@@ -580,5 +581,139 @@ describe('CharaFigure body+face compositing integration', () => {
     expect(sprite.filters).toBeNull()
 
     layer.clear()
+  })
+
+  it('composes 4-arg [imageSet ... 1] fullScreenScale orthogonally with [charaScale]', () => {
+    const layer = new CharacterLayer(1344, () => null)
+    const texSource = new TextureSource({ width: 1024, height: 1024 })
+    const tex = new Texture({
+      source: texSource,
+      frame: new Rectangle(0, 0, 1024, 1024),
+    })
+
+    layer.fadeInCharacter({
+      slot: 'Y',
+      charaGraphId: 'back10000',
+      texture: tex,
+      x: 0,
+      y: 757,
+      depth: 25,
+      scale: 1.05,
+      durationSec: 0,
+      face: 0,
+      isImage: true,
+      fullScreenScale: true,
+    })
+
+    const spriteY = layer.getSlotSprite('Y')!
+    expect(spriteY.scale.x).toBeCloseTo((1344 / 1024) * 1.05, 5)
+    expect(spriteY.scale.y).toBeCloseTo(1.05, 5)
+
+    layer.clear()
+    tex.destroy(true)
+  })
+
+  it('preserves full 2048x2048 body and native 1x scale for tall-canvas CharaFigures (1098312520)', () => {
+    const layer = new CharacterLayer(1024, () => null)
+    const tallSource = new TextureSource({ width: 2048, height: 2560 })
+    const tallTex = new Texture({
+      source: tallSource,
+      frame: new Rectangle(0, 0, 2048, 2560),
+    })
+
+    layer.fadeInCharacter({
+      slot: 'I',
+      charaGraphId: '1098312520',
+      texture: tallTex,
+      x: 0,
+      y: 0,
+      depth: 0,
+      scale: 1,
+      durationSec: 0,
+      face: 1,
+      svtScript: {
+        id: 1098312520,
+        form: 0,
+        faceX: 908,
+        faceY: 740,
+        faceSize: 256,
+        faceWidth: 256,
+        faceHeight: 256,
+        offsetX: -3,
+        offsetY: 562,
+        scale: 1,
+      },
+    })
+
+    const spriteI = layer.getSlotSprite('I')!
+    expect(spriteI.texture.width).toBe(2048)
+    expect(spriteI.texture.height).toBe(2048)
+    expect(spriteI.scale.x).toBe(1)
+    expect(spriteI.scale.y).toBe(1)
+    expect(spriteI.pivot.x).toBe(2048 / 2 - -3)
+    expect(spriteI.pivot.y).toBe(562)
+
+    layer.clear()
+    tallTex.destroy(true)
+  })
+
+  it('normalizes HD 2048x2048 SubCamera mask textures onto the 1024x1024 logical quad', () => {
+    const hdSource = new TextureSource({ width: 2048, height: 2048 })
+    const hdTex = new Texture({
+      source: hdSource,
+      frame: new Rectangle(0, 0, 2048, 2048),
+    })
+    const sdSource = new TextureSource({ width: 1024, height: 1024 })
+    const sdTex = new Texture({
+      source: sdSource,
+      frame: new Rectangle(0, 0, 1024, 1024),
+    })
+
+    expect(resolveMaskLogicalSize(hdTex, 1024)).toEqual({ w: 1024, h: 1024 })
+    expect(resolveMaskLogicalSize(hdTex, 1344)).toEqual({ w: 1344, h: 1344 })
+    expect(resolveMaskLogicalSize(sdTex, 1344)).toEqual({ w: 1024, h: 1024 })
+
+    hdTex.destroy(true)
+    sdTex.destroy(true)
+  })
+
+  it('preserves full 1024px body for oversized faceSizeRect sheets (Bastet 1098311000)', () => {
+    const layer = new CharacterLayer(1024, () => null)
+    const bastetSource = new TextureSource({ width: 1024, height: 4496 })
+    const bastetTex = new Texture({
+      source: bastetSource,
+      frame: new Rectangle(0, 0, 1024, 4496),
+    })
+
+    layer.fadeInCharacter({
+      slot: 'L',
+      charaGraphId: '1098311000',
+      texture: bastetTex,
+      x: 0,
+      y: 0,
+      depth: 0,
+      scale: 1,
+      durationSec: 0,
+      face: 4,
+      svtScript: {
+        id: 1098311000,
+        form: 0,
+        faceX: 284,
+        faceY: 130,
+        faceSize: 256,
+        faceWidth: 466,
+        faceHeight: 397,
+        offsetX: -1,
+        offsetY: 137,
+        scale: 1,
+      },
+    })
+
+    const spriteL = layer.getSlotSprite('L')!
+    expect(spriteL.texture.width).toBe(1024)
+    expect(spriteL.texture.height).toBe(1024)
+
+    layer.clear()
+    bastetTex.destroy(true)
   })
 })

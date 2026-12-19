@@ -201,6 +201,7 @@ export const charaFadeTimeCommand = registerCommand({
         toAlpha: parsed.targetAlpha,
         preserveMotion: true,
         isImage: slotState.isImage ?? false,
+        fullScreenScale: slotState.fullScreenScale ?? false,
         isScene: slotState.isScene ?? false,
       })
       if (!instant) {

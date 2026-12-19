@@ -368,6 +368,7 @@ export class CharacterLayer implements StageLayer {
       toAlpha = 1,
       preserveMotion = false,
       isImage = false,
+      fullScreenScale = false,
       isScene = false,
       overlay = false,
     } = options
@@ -409,6 +410,7 @@ export class CharacterLayer implements StageLayer {
       entry.shadow = resolvedShadow
       entry.filter = resolvedFilter
       entry.isImage = isImage
+      entry.fullScreenScale = fullScreenScale
       entry.isScene = isScene
       entry.overlay = overlay
       this.syncEntryParent(entry)
@@ -440,6 +442,7 @@ export class CharacterLayer implements StageLayer {
         shadow: resolvedShadow,
         filter: resolvedFilter,
         isImage,
+        fullScreenScale,
         isScene,
         overlay,
         baseAlpha: 0,

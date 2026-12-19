@@ -171,6 +171,7 @@ export const charaSpecialEffectCommand = registerCommand({
           svtScript: loaded.svtScript,
           filter: slotState.filter ?? null,
           isImage: slotState.isImage ?? false,
+          fullScreenScale: slotState.fullScreenScale ?? false,
           isEquip: slotState.isEquip ?? false,
           isScene: slotState.isScene ?? false,
           overlay: slotState.overlay ?? false,

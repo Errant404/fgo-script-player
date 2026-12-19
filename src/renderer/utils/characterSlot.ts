@@ -37,6 +37,8 @@ export const CHARA_SHADOW_TINT = 0x000000
 export const CHARA_TALK_DEPTH_BOOST = 1000 // Z-index lift above base depth (0..10) so active speakers render in front
 /** Solid-color FGO Back/ curtains (`10000` black, `10001` white) used as dimming/brightening overlays at both `y=-200` and `y=0`. */
 const SOLID_BACKDROP_SCENE_IDS = new Set(['10000', '10001'])
+/** Solid-color `Image/` curtains (`back10000`/`back10001`, 1024x1024) used as fullscreen letterbox bars at `y=±757`. */
+const SOLID_IMAGE_CURTAIN_IDS = new Set(['back10000', 'back10001'])
 
 export interface ActiveCharaTween {
   slot: string
@@ -161,6 +163,7 @@ export interface CharacterSpriteEntry {
   shadow: boolean
   filter: CharacterFilterSpec | null
   isImage: boolean
+  fullScreenScale: boolean
   isScene: boolean
   overlay: boolean
   baseAlpha: number
@@ -353,13 +356,21 @@ export function syncCharacterSprite(
     const texH = entry.sprite.texture.height || STAGE_WIDTH_STANDARD
     const maxDim = Math.max(texW, texH)
     // Non-strip Image/ assets are normalized onto a 1024x1024 logical quad;
-    // fullscreen-scaled 4-arg `[imageSet ... 1]` slots carry `entry.scale = 1344/1024`.
+    // 4-arg `[imageSet ... 1]` slots apply fullscreen scaling (`logicalWidth / 1024`)
+    // orthogonally to `[charaScale]`. Solid `back10000`/`back10001` letterbox bars
+    // placed at `y=±757` stretch horizontally to `logicalWidth` while keeping 1024px height.
+    const fsMul = entry.fullScreenScale
+      ? Math.max(1, logicalWidth / STAGE_WIDTH_STANDARD)
+      : 1
     const baseScale =
       maxDim > STAGE_WIDTH_STANDARD ? STAGE_WIDTH_STANDARD / maxDim : 1
     entry.sprite.anchor.set(0.5, 0.5)
     entry.sprite.pivot.set(0, 0)
-    baseScaleX = baseScale * entry.scale
-    baseScaleY = baseScaleX
+    baseScaleX = baseScale * fsMul * entry.scale
+    baseScaleY =
+      baseScale *
+      (SOLID_IMAGE_CURTAIN_IDS.has(entry.charaGraphId) ? 1 : fsMul) *
+      entry.scale
     baseX = logicalWidth / 2 + entry.x + entry.shakeOffsetX
     baseY = resolveSpriteY(entry, entry.y, entry.shakeOffsetY)
   } else {
