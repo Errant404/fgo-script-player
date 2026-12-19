@@ -12,7 +12,6 @@ dist
 dist-ssr
 *.local
 .corpus-cache/
-coverage/
 
 # Editor directories and files
 .vscode/*

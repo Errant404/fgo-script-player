@@ -14,8 +14,15 @@ body,
   overflow: hidden;
   background: #111;
   color: #eee;
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
-    'Noto Sans SC', 'Noto Sans JP', sans-serif;
+  font-family:
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    Roboto,
+    'Noto Sans SC',
+    'Noto Sans JP',
+    sans-serif;
   font-size: 14px;
   -webkit-tap-highlight-color: transparent;
 }
@@ -35,8 +42,13 @@ button {
   cursor: pointer;
 }
 
-button:hover {
+button:hover:not(:disabled) {
   background: #333;
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 button.active {

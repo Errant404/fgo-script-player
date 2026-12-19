@@ -1,34 +1,50 @@
-import type { HistoryEntry } from '../engine/types';
-import type { ExecutionContext } from '../engine/runtime';
-import { renderDialogueNodes } from './DialogueBox';
+import { useLayoutEffect, useRef } from 'react'
+import {
+  countRevealUnits,
+  parseDialogueTokens,
+  parseSpeakerTokens,
+} from '../core/dialogueText.ts'
+import type { HistoryEntry, Region } from '../core/types.ts'
+import { renderDialogueTokens } from './utils/dialogueRender.tsx'
 
 interface HistoryDrawerProps {
-  entries: HistoryEntry[];
-  ctx: ExecutionContext;
-  onRollback: (entry: HistoryEntry) => void;
-  onReplayVoice: (url: string) => void;
-  onClose: () => void;
+  entries: HistoryEntry[]
+  region?: Region
+  masterGender?: 'male' | 'female'
+  onRollback: (step: number) => void
+  onClose: () => void
   labels: {
-    history: string;
-    noHistory: string;
-    rollback: string;
-    close: string;
-    choiceSelected: string;
-    narration: string;
-    voice: string;
-  };
+    history: string
+    noHistory: string
+    rollback: string
+    close: string
+    narration: string
+    choiceSelected: string
+  }
 }
 
 export function HistoryDrawer({
   entries,
-  ctx,
+  region = 'JP',
+  masterGender = 'male',
   onRollback,
-  onReplayVoice,
   onClose,
   labels,
 }: HistoryDrawerProps) {
+  const listRef = useRef<HTMLDivElement | null>(null)
+
+  useLayoutEffect(() => {
+    const el = listRef.current
+    if (!el) return
+    el.scrollTop = el.scrollHeight
+  }, [entries.length])
+
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div
+      className="modal-backdrop"
+      data-testid="history-drawer"
+      onClick={onClose}
+    >
       <div
         className="modal-panel history-panel"
         onClick={(e) => e.stopPropagation()}
@@ -42,47 +58,54 @@ export function HistoryDrawer({
           </button>
         </div>
 
-        <div className="history-list">
+        <div ref={listRef} className="history-list">
           {entries.length === 0 ? (
             <div className="status-text">{labels.noHistory}</div>
           ) : (
-            entries.map((entry) => (
-              <div key={entry.id} className="history-item">
-                <div className="history-item-meta">
-                  <span className="history-speaker">
-                    {entry.kind === 'choice'
-                      ? `[${labels.choiceSelected}]`
-                      : entry.speakerName || labels.narration}
-                  </span>
-                  <div className="history-item-actions">
-                    {entry.voiceUrl && (
+            entries.map((entry, idx) => {
+              const speakerTokens = entry.isChoice
+                ? []
+                : parseSpeakerTokens(entry.speaker)
+              const bodyTokens = parseDialogueTokens(entry.rawText, {
+                gender: masterGender,
+              })
+              const renderedSpeaker = entry.isChoice
+                ? `[${labels.choiceSelected}]`
+                : speakerTokens.length > 0
+                  ? renderDialogueTokens(
+                      speakerTokens,
+                      countRevealUnits(speakerTokens),
+                      { region },
+                    )
+                  : labels.narration
+              const renderedBody = renderDialogueTokens(
+                bodyTokens,
+                countRevealUnits(bodyTokens),
+                { region },
+              )
+
+              return (
+                <div key={`${entry.step}-${idx}`} className="history-item">
+                  <div className="history-item-meta">
+                    <span className="history-speaker">{renderedSpeaker}</span>
+                    <div className="history-item-actions">
                       <button
                         type="button"
-                        onClick={() => onReplayVoice(entry.voiceUrl!)}
+                        onClick={() => onRollback(entry.step)}
                       >
-                        {labels.voice}
+                        {labels.rollback} (#{entry.step})
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => onRollback(entry)}
-                    >
-                      {labels.rollback} (#{entry.stepIndex})
-                    </button>
+                    </div>
+                  </div>
+                  <div className="history-item-body">
+                    {entry.isChoice ? <em>{renderedBody}</em> : renderedBody}
                   </div>
                 </div>
-                <div className="history-item-body">
-                  {entry.kind === 'choice' ? (
-                    <em>{entry.chosenText}</em>
-                  ) : entry.nodes ? (
-                    renderDialogueNodes(entry.nodes, ctx, `h-${entry.id}`)
-                  ) : null}
-                </div>
-              </div>
-            ))
+              )
+            })
           )}
         </div>
       </div>
     </div>
-  );
+  )
 }

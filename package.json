@@ -8,10 +8,8 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "test": "vitest run",
-    "test:corpus": "tsx scripts/test-corpus.ts",
-    "test:e2e": "tsx scripts/test-e2e.ts",
-    "scan:corpus": "tsx scripts/scan-corpus.ts"
+    "sync-corpus": "node scripts/sync-corpus.mjs",
+    "test": "vitest run"
   },
   "dependencies": {
     "pixi.js": "^8.23.0",

@@ -1,41 +1,46 @@
-import type { Region } from '../types/atlas';
+import type { Region } from '../types/atlas.ts'
 
-export type UILang = 'zh-CN' | 'zh-TW' | 'ja' | 'ko' | 'en';
+export type UILang = 'zh-CN' | 'zh-TW' | 'ja' | 'ko' | 'en'
 
 export function detectDefaultRegion(): Region {
   const langs =
     typeof navigator !== 'undefined'
       ? [...(navigator.languages || []), navigator.language].filter(Boolean)
-      : ['en'];
+      : ['en']
 
   for (const raw of langs) {
-    const lang = raw.toLowerCase();
+    const lang = raw.toLowerCase()
     if (lang.startsWith('zh')) {
-      if (lang.includes('tw') || lang.includes('hk') || lang.includes('mo') || lang.includes('hant')) {
-        return 'TW';
+      if (
+        lang.includes('tw') ||
+        lang.includes('hk') ||
+        lang.includes('mo') ||
+        lang.includes('hant')
+      ) {
+        return 'TW'
       }
-      return 'CN';
+      return 'CN'
     }
-    if (lang.startsWith('ja')) return 'JP';
-    if (lang.startsWith('ko')) return 'KR';
-    if (lang.startsWith('en')) return 'NA';
+    if (lang.startsWith('ja')) return 'JP'
+    if (lang.startsWith('ko')) return 'KR'
+    if (lang.startsWith('en')) return 'NA'
   }
-  return 'NA';
+  return 'NA'
 }
 
 export function regionToUILang(region: Region): UILang {
   switch (region) {
     case 'CN':
-      return 'zh-CN';
+      return 'zh-CN'
     case 'TW':
-      return 'zh-TW';
+      return 'zh-TW'
     case 'JP':
-      return 'ja';
+      return 'ja'
     case 'KR':
-      return 'ko';
+      return 'ko'
     case 'NA':
     default:
-      return 'en';
+      return 'en'
   }
 }
 
@@ -45,7 +50,7 @@ export const REGION_LABELS: Record<Region, string> = {
   JP: '日本語 (JP)',
   NA: 'English (NA)',
   KR: '한국어 (KR)',
-};
+}
 
 const MESSAGES = {
   'zh-CN': {
@@ -84,6 +89,8 @@ const MESSAGES = {
     scriptEnd: '—— 本节剧情结束 ——',
     nextScript: '下一节',
     prevScript: '上一节',
+    prevStep: '上一步',
+    nextStep: '下一步',
     replay: '重播本节',
     tapToContinue: '点击或按空格继续',
     choiceSelected: '选择',
@@ -139,6 +146,8 @@ const MESSAGES = {
     scriptEnd: '—— 本節劇情結束 ——',
     nextScript: '下一節',
     prevScript: '上一節',
+    prevStep: '上一步',
+    nextStep: '下一步',
     replay: '重播本節',
     tapToContinue: '點擊或按空白鍵繼續',
     choiceSelected: '選擇',
@@ -194,6 +203,8 @@ const MESSAGES = {
     scriptEnd: '—— シナリオ終了 ——',
     nextScript: '次へ',
     prevScript: '前へ',
+    prevStep: '前へ',
+    nextStep: '次へ',
     replay: '最初から',
     tapToContinue: 'クリック / Space で次へ',
     choiceSelected: '選択',
@@ -249,6 +260,8 @@ const MESSAGES = {
     scriptEnd: '—— 스토리 종료 ——',
     nextScript: '다음',
     prevScript: '이전',
+    prevStep: '이전',
+    nextStep: '다음',
     replay: '다시 보기',
     tapToContinue: '클릭 또는 Space로 진행',
     choiceSelected: '선택',
@@ -304,6 +317,8 @@ const MESSAGES = {
     scriptEnd: '—— End of Script ——',
     nextScript: 'Next',
     prevScript: 'Prev',
+    prevStep: 'Prev',
+    nextStep: 'Next',
     replay: 'Replay',
     tapToContinue: 'Click or press Space to continue',
     choiceSelected: 'Choice',
@@ -323,10 +338,10 @@ const MESSAGES = {
       autoExecute: 'Auto Execute',
     } as Record<string, string>,
   },
-} as const;
+} as const
 
-export type MessageKey = keyof (typeof MESSAGES)['en'];
+export type MessageKey = keyof (typeof MESSAGES)['en']
 
 export function getMessages(region: Region) {
-  return MESSAGES[regionToUILang(region)];
+  return MESSAGES[regionToUILang(region)]
 }
