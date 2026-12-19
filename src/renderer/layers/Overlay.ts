@@ -78,9 +78,11 @@ export class OverlayLayer implements StageLayer {
   }
   private pictureFrameFullScreenAsset = false
 
+  // FGO story scripts enter behind a closed black fade curtain until revealed
+  // by [fadein]/[fadeMove] (or cleared by [warBoardTalkScreen] for Grail Front).
   private fadeState: FadeState = {
     color: 0x000000,
-    alpha: 0,
+    alpha: 1,
     active: false,
     progress: 1,
     withFrameFade: false,
@@ -674,10 +676,10 @@ export class OverlayLayer implements StageLayer {
       active: false,
       progress: 1,
     }
-    this.applyFadeVisual(0x000000, 0)
+    this.applyFadeVisual(0x000000, 1)
     this.fadeState = {
       color: 0x000000,
-      alpha: 0,
+      alpha: 1,
       active: false,
       progress: 1,
       withFrameFade: false,

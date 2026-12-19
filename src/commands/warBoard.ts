@@ -148,6 +148,13 @@ export const warBoardTalkScreenCommand = registerCommand({
   gapLevel: 'unimplemented',
   gapReason: 'Unimplemented: state-only Grail Front WarBoard map overlay',
   execute(ctx) {
+    ctx.stage?.startFade?.({
+      color: 0x000000,
+      fromAlpha: 0,
+      toAlpha: 0,
+      durationSec: 0,
+      instant: true,
+    })
     ctx.updateWarBoard?.((prev) => ({
       ...prev,
       talkScreen: true,

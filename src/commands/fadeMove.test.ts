@@ -86,6 +86,7 @@ describe('[fadeMove] command', () => {
 
     const script = parseScript(
       [
+        '[fadein black 0]',
         '[fadeMove white 1.0 0.8]',
         '＠語り',
         'フェード開始。',
@@ -103,8 +104,9 @@ describe('[fadeMove] command', () => {
       '0100031430',
     )
     runtime.loadParsedScript(script)
+    expect(overlays.getFadeState().alpha).toBe(1)
 
-    // Step 1: starts ramping from 0 -> 0.8
+    // Step 1: opens curtain then ramps from 0 -> 0.8
     const s1 = await runtime.nextStep()
     expect(s1.gaps).toHaveLength(0)
     expect(s1.fade.color).toBe(0xffffff)
