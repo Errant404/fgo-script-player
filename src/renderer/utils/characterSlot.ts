@@ -34,6 +34,8 @@ export const CHARA_TALK_DIM_TINT = 0x808080 // 50% gray multiply tint for dimmed
 /** Pure black RGB tint (0, 0, 0) for `[charaShadow <slot> true]` silhouette rendering. */
 export const CHARA_SHADOW_TINT = 0x000000
 export const CHARA_TALK_DEPTH_BOOST = 1000 // Z-index lift above base depth (0..10) so active speakers render in front
+/** Solid-color FGO Back/ curtains (`10000` black, `10001` white) used as dimming/brightening overlays at both `y=-200` and `y=0`. */
+const SOLID_BACKDROP_SCENE_IDS = new Set(['10000', '10001'])
 
 export interface ActiveCharaTween {
   slot: string
@@ -263,7 +265,11 @@ export function layoutCharacterSprite(
     )
     entry.sprite.anchor.set(0.5, 0.5)
     entry.sprite.pivot.set(0, 0)
-    entry.sprite.scale.set(coverScale * entry.scale)
+    const scaleX = coverScale * entry.scale
+    const scaleY = SOLID_BACKDROP_SCENE_IDS.has(entry.charaGraphId)
+      ? (Math.max(logicalWidth, STAGE_WIDTH_STANDARD) / texH) * entry.scale
+      : scaleX
+    entry.sprite.scale.set(scaleX, scaleY)
     entry.sprite.x = logicalWidth / 2 + entry.x + entry.shakeOffsetX
     entry.sprite.y = resolveSpriteY(entry, entry.y, entry.shakeOffsetY)
     applyRollTransform(entry)

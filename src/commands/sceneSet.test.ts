@@ -202,6 +202,28 @@ describe('[sceneSet] command', () => {
     expect(spriteC.x).toBe(672)
     expect(spriteC.y).toBeCloseTo(418, 5)
     expect(spriteC.scale.x).toBeCloseTo(1.6, 5)
+    expect(spriteC.scale.y).toBeCloseTo(1.6, 5)
+
+    // Solid black/white sceneSet curtains (`10000`/`10001`) expand vertically to
+    // square coverage so `[charaPut P 1]` / `[charaPut K 0,0]` (`y = 0`) covers
+    // the full 576px stage without a 77px bottom gap.
+    layer.fadeInCharacter({
+      slot: 'P',
+      charaGraphId: '10000',
+      texture: texStandard,
+      x: 0,
+      y: 0,
+      depth: 1,
+      scale: 1,
+      durationSec: 0,
+      instant: true,
+      isImage: true,
+      isScene: true,
+    })
+    const spriteP = layer.container.children[2]
+    expect(spriteP.scale.x).toBeCloseTo(1344 / 1024, 5)
+    expect(spriteP.scale.y).toBeCloseTo(1344 / 626, 5)
+    expect(spriteP.y + (626 * spriteP.scale.y) / 2).toBeGreaterThanOrEqual(576)
 
     layer.clear()
     texStandard.destroy(false)
