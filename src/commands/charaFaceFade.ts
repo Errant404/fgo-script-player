@@ -1,5 +1,5 @@
 import { registerCommand } from '../core/registry.ts'
-import { parseNonNegativeFloat, parseNonNegativeInt } from './parseArgs.ts'
+import { parseNonNegativeFloat, parseNonNegativeInt } from './utils/parseArgs.ts'
 
 export interface ParsedCharaFaceFadeArgs {
   slot: string

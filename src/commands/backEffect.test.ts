@@ -131,7 +131,9 @@ describe('[backEffect] command', () => {
     await stepPromise
 
     expect(overlay.getActiveEffects()).toEqual([])
-    expect(runtime.getState().gaps).toEqual([])
+    expect(runtime.getState().gaps).toEqual([
+      expect.objectContaining({ command: 'backEffect', level: 'degraded' }),
+    ])
 
     overlay.destroy()
     runtime.dispose()

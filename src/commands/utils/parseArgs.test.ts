@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseFadeColor, parseHexRgba } from '../core/color.ts'
+import { parseFadeColor, parseHexRgba } from '../../core/color.ts'
 import {
   parseCoordPair,
   parseDurationToken,

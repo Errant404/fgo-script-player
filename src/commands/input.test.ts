@@ -149,11 +149,14 @@ describe('[input] command', () => {
     const s2 = await runtime.nextStep()
     expect(s2.dialogue.rawText).toBe('はじめまして。')
     expect(s2.characters.A?.baseName).toBe('マシュ')
-    expect(s2.gaps).toHaveLength(0)
+    expect(s2.gaps).toEqual([
+      expect.objectContaining({ command: 'input', level: 'unimplemented' }),
+    ])
 
     const s3 = await runtime.nextStep()
-    expect(s3.gaps).toHaveLength(1)
-    expect(s3.gaps[0].command).toBe('input')
+    expect(s3.gaps).toHaveLength(2)
+    expect(s3.gaps[0]).toMatchObject({ command: 'input', level: 'unimplemented' })
+    expect(s3.gaps[1]).toMatchObject({ command: 'input' })
 
     runtime.dispose()
     audio.dispose()

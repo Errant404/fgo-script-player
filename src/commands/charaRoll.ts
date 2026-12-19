@@ -1,6 +1,6 @@
 import { registerCommand } from '../core/registry.ts'
 import type { CharacterRollAxis, CommandContext } from '../core/types.ts'
-import { parseNonNegativeFloat } from './parseArgs.ts'
+import { parseNonNegativeFloat } from './utils/parseArgs.ts'
 
 export interface ParsedCharaRollArgs {
   slot: string
@@ -225,6 +225,16 @@ export const charaRollAxisCommand = registerCommand({
   name: 'charaRollAxis',
   description:
     'Rotates or flips a character slot around the x, y, or z axis with optional continuous loop.',
+  inspectGap(args) {
+    const parsed = parseCharaRollAxisArgs(args)
+    if (parsed && (parsed.axis === 'x' || parsed.axis === 'y')) {
+      return {
+        level: 'degraded',
+        reason: `Degraded: [charaRollAxis ${parsed.axis}] simulates 3D axis rotation using 2D scale squash`,
+      }
+    }
+    return null
+  },
   execute(ctx, args, raw, line) {
     const parsed = parseCharaRollAxisArgs(args)
     if (!parsed) {

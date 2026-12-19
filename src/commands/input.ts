@@ -84,6 +84,23 @@ export function parseInputArgs(args: string[]): ParsedInputArgs | null {
 export const inputCommand = registerCommand({
   name: 'input',
   description: 'Handles Master name prompt and skips skip-recovery blocks up to [label selectBranch].',
+  inspectGap(args) {
+    const parsed = parseInputArgs(args)
+    if (!parsed) return null
+    if (parsed.mode === 'name') {
+      return {
+        level: 'unimplemented',
+        reason: 'Unimplemented: Master name prompt dialog skipped',
+      }
+    }
+    if (parsed.skipStop) {
+      return {
+        level: 'unimplemented',
+        reason: 'Unimplemented: skipStop condition is ignored and bypassed unconditionally',
+      }
+    }
+    return null
+  },
   execute(ctx, args, raw, line) {
     const parsed = parseInputArgs(args)
     if (!parsed) {

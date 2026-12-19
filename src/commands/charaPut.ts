@@ -1,7 +1,7 @@
 import { POSITION_LIST } from '../core/positions.ts'
 import { registerCommand } from '../core/registry.ts'
 import type { CharacterSlotState } from '../core/types.ts'
-import { parsePositionToken } from './parseArgs.ts'
+import { parsePositionToken } from './utils/parseArgs.ts'
 
 export interface ParsedCharaPutArgs {
   slot: string

@@ -1,7 +1,7 @@
 import { registerCommand } from '../core/registry.ts'
 import { DEFAULT_SUB_CAMERA_CHANNEL } from '../renderer/layers/SubCamera.ts'
 import { type FsSide, resolveFsOffsetX } from './charaFSPositions.ts'
-import { parseNonNegativeFloat } from './parseArgs.ts'
+import { parseNonNegativeFloat } from './utils/parseArgs.ts'
 import { isChannelToken, parseCoordPair } from './subCameraCore.ts'
 
 /**

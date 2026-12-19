@@ -1,6 +1,7 @@
 import { registerCommand } from '../core/registry.ts'
 import type { BlurType } from '../core/types.ts'
-import { parseNonNegativeFloat } from './parseArgs.ts'
+import { inspectBlurGap } from './utils/gapInspectors.ts'
+import { parseNonNegativeFloat } from './utils/parseArgs.ts'
 
 export interface ParsedBlurArgs {
   type: BlurType
@@ -105,6 +106,7 @@ export const blurCommand = registerCommand({
   name: 'blur',
   description:
     'Applies or tweens a stage-wide PixiJS v8 BlurFilter across camera-managed layers.',
+  inspectGap: (args) => inspectBlurGap(args, 'blur'),
   execute(ctx, args, raw, line) {
     const parsed = parseBlurArgs(args)
     if (!parsed) {

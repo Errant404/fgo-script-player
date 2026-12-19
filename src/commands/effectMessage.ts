@@ -1,6 +1,7 @@
 import { registerCommand } from '../core/registry.ts'
 import { parseEffectArgs } from './effect.ts'
-import { parseNonNegativeFloat, parseNonNegativeInt } from './parseArgs.ts'
+import { inspectProceduralEffectGap } from './utils/gapInspectors.ts'
+import { parseNonNegativeFloat, parseNonNegativeInt } from './utils/parseArgs.ts'
 
 export interface ParsedEffectMessageArgs {
   name: string
@@ -67,6 +68,8 @@ export const effectmessageCommand = registerCommand({
   name: 'effectmessage',
   description:
     'Plays a foreground dialogue-region effect on EffectOverlay and registers an effectmessage wait handle.',
+  inspectGap: (args) =>
+    inspectProceduralEffectGap(parseEffectMessageArgs(args)?.name),
   execute(ctx, args, raw, line) {
     const parsed = parseEffectMessageArgs(args)
     if (!parsed) {

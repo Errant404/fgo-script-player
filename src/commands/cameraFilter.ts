@@ -81,6 +81,23 @@ export const cameraFilterCommand = registerCommand({
   name: 'cameraFilter',
   description:
     'Applies or clears a stage-wide PixiJS v8 ColorMatrixFilter across background and character camera layers.',
+  inspectGap(args) {
+    const parsed = parseCameraFilterArgs(args)
+    if (!parsed.ok) return null
+    if (parsed.value.type === 'aberration') {
+      return {
+        level: 'degraded',
+        reason: 'Degraded: [cameraFilter aberration] approximates RGB offset with contrast filter',
+      }
+    }
+    if (parsed.value.type === 'darkred') {
+      return {
+        level: 'degraded',
+        reason: 'Degraded: [cameraFilter darkred] uses approximate ColorMatrix wash',
+      }
+    }
+    return null
+  },
   execute(ctx, args, raw, line) {
     const parsed = parseCameraFilterArgs(args)
     if (!parsed.ok) {

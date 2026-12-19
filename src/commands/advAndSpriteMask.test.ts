@@ -38,7 +38,8 @@ describe('cmd/advAndSpriteMask', () => {
 
     runtime.loadParsedScript(script)
     const s1 = await runtime.nextStep({ instant: true })
-    expect(s1.gaps).toHaveLength(0)
+    expect(s1.gaps).toHaveLength(5)
+    expect(s1.gaps.every((g) => g.level === 'unimplemented')).toBe(true)
     expect(s1.adv).toEqual({
       active: true,
       sceneId: '1000000',
@@ -49,7 +50,8 @@ describe('cmd/advAndSpriteMask', () => {
     })
 
     const s2 = await runtime.nextStep({ instant: true })
-    expect(s2.gaps).toHaveLength(0)
+    expect(s2.gaps).toHaveLength(7)
+    expect(s2.gaps.every((g) => g.level === 'unimplemented')).toBe(true)
     expect(s2.adv).toBeNull()
 
     const rb = await runtime.prevStep()
@@ -108,7 +110,8 @@ describe('cmd/advAndSpriteMask', () => {
 
     runtime.loadParsedScript(script)
     const s1 = await runtime.nextStep({ instant: true })
-    expect(s1.gaps).toHaveLength(0)
+    expect(s1.gaps).toHaveLength(3)
+    expect(s1.gaps.every((g) => g.level === 'degraded')).toBe(true)
     expect(maskLayer.getState()).toEqual({
       activeMaskId: '0001',
       slotModes: { E: 'inside', F: 'outside' },
@@ -117,7 +120,7 @@ describe('cmd/advAndSpriteMask', () => {
     expect(spriteF.mask).not.toBeNull()
 
     const s2 = await runtime.nextStep({ instant: true })
-    expect(s2.gaps).toHaveLength(0)
+    expect(s2.gaps).toHaveLength(3)
     expect(maskLayer.getState()).toEqual({
       activeMaskId: null,
       slotModes: {},

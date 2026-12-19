@@ -5,7 +5,7 @@ export interface ParsedCueSeStopArgs {
   fadeOutSec: number
 }
 
-import { parseNonNegativeFloat } from './parseArgs.ts'
+import { parseNonNegativeFloat } from './utils/parseArgs.ts'
 
 /**
  * Parses `[cueSeStop ...]` arguments across all 3 JP-corpus forms:

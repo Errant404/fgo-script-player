@@ -1,5 +1,6 @@
 import { POSITION_LIST } from '../core/positions.ts'
 import { registerCommand } from '../core/registry.ts'
+import { inspectProceduralEffectGap } from './utils/gapInspectors.ts'
 
 export interface ParsedEffectArgs {
   name: string
@@ -123,6 +124,7 @@ export function parseEffectArgs(args: string[]): ParsedEffectArgs | null {
 export const effectCommand = registerCommand({
   name: 'effect',
   description: 'Plays a visual particle or screen effect on the PixiJS v8 effect layer.',
+  inspectGap: (args) => inspectProceduralEffectGap(parseEffectArgs(args)?.name),
   execute(ctx, args, raw, line) {
     const parsed = parseEffectArgs(args)
     if (!parsed) {

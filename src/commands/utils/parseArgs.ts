@@ -1,4 +1,4 @@
-import { POSITION_LIST } from '../core/positions.ts'
+import { POSITION_LIST } from '../../core/positions.ts'
 
 /**
  * Shared strict numeric and coordinate argument parsers for script commands.

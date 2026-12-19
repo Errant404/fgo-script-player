@@ -187,8 +187,44 @@ describe('[charaSpecialEffect] command', () => {
     expect(charLayer.getCharacterSprites().D.visible).toBe(true)
     charLayer.update(0.5)
     expect(charLayer.getCharacterSprites().D.alpha).toBe(1)
-    expect(st.gaps.filter((g) => g.command === 'charaSpecialEffect')).toHaveLength(2)
+    expect(st.gaps.filter((g) => g.command === 'charaSpecialEffect')).toHaveLength(3)
+    expect(
+      st.gaps.some(
+        (g) => g.command === 'charaSpecialEffect' && g.line === 2 && g.level === 'degraded',
+      ),
+    ).toBe(true)
 
+    runtime.dispose()
+    audio.dispose()
+  })
+
+  it('forwards isImage, isScene, filter, and overlay when auto-mounting for appear effects', async () => {
+    const loader = new AssetLoader()
+    vi.spyOn(loader, 'loadTexture').mockResolvedValue(Texture.WHITE)
+    vi.spyOn(loader, 'loadSvtScript').mockResolvedValue(null)
+    const audio = new AudioEngine(loader, 'JP')
+    const { stage, charLayer } = createRealCharacterStage()
+    const fadeInSpy = vi.spyOn(stage, 'fadeInCharacter')
+    const runtime = new ScriptRuntime(audio, loader, stage)
+
+    const script = [
+      '[imageSet E cut123_card 1]',
+      '[charaSpecialEffect E appearance 0 0.2]',
+      '＠',
+      'カットイン表示。[k]',
+    ].join('\n')
+
+    runtime.loadParsedScript(parseScript(script, 'JP', '0400000010'))
+    await runtime.nextStep({ instant: true })
+    expect(fadeInSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        slot: 'E',
+        isImage: true,
+        isScene: false,
+        overlay: false,
+      }),
+    )
+    expect(charLayer.getCharacterSprites().E.visible).toBe(true)
     runtime.dispose()
     audio.dispose()
   })

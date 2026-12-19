@@ -1,6 +1,7 @@
 import { registerCommand } from '../core/registry.ts'
 import { charaFadeinCommand } from './charaFadein.ts'
-import { parseNonNegativeFloat } from './parseArgs.ts'
+import { parseNonNegativeFloat } from './utils/parseArgs.ts'
+import { inspectWipeGap } from './utils/gapInspectors.ts'
 
 export interface ParsedCharaCutinArgs {
   slot: string
@@ -85,6 +86,7 @@ export const charaCutinCommand = registerCommand({
   name: 'charaCutin',
   description:
     'Reveals a registered character or image slot using a directional/radial wipe-mask cut-in.',
+  inspectGap: (args) => inspectWipeGap(parseCharaCutinArgs(args)?.pattern),
   async execute(ctx, args, raw, line) {
     const parsed = parseCharaCutinArgs(args)
     if (!parsed) {

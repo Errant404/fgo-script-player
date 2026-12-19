@@ -148,7 +148,12 @@ describe('[charaEffectEdgeBlur*] command family & EdgeBlurLayer', () => {
 
     runtime.loadParsedScript(parsed)
     await runtime.nextStep()
-    expect(runtime.getState().gaps).toHaveLength(0)
+    expect(runtime.getState().gaps).toEqual([
+      expect.objectContaining({
+        command: 'charaEffectEdgeBlurPause',
+        level: 'degraded',
+      }),
+    ])
     expect(edgeBlur.getState('A')?.paused).toBe(true)
 
     await runtime.nextStep()

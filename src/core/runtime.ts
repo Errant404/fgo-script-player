@@ -4,7 +4,7 @@ import {
   resolveSpeakerTalkState,
 } from './dialogueSession.ts'
 import { extractInlineCommands } from './parser.ts'
-import { commandRegistry } from './registry.ts'
+import { commandRegistry, resolveCommandGap } from './registry.ts'
 import {
   buildScriptIndex,
   findLabelTargetPc,
@@ -22,6 +22,7 @@ import type {
   CommandContext,
   FsmObjectState,
   GapRecord,
+  GapLevel,
   ParsedCommand,
   ParsedScript,
   RuntimeState,
@@ -31,6 +32,7 @@ import type {
   WarBoardState,
 } from './types.ts'
 import { WaitChannelRegistry } from './waitRegistry.ts'
+import { WorldConditionStore } from './worldState.ts'
 
 export type RuntimeListener = (state: RuntimeState) => void
 
@@ -93,18 +95,7 @@ export class ScriptRuntime {
   private autoAndBackLogEnabled = true
   private characters: Record<string, CharacterSlotState> = {}
   private fsmObjects: Record<string, FsmObjectState> = {}
-  private flags: Record<string, string> = {}
-  private masterGender: 'male' | 'female' = 'male'
-  private defaultQuestCleared = true
-  private questClearOverrides: Record<string, boolean> = {}
-  private ifClearMatched = false
-  private materialReplay = true
-  private defaultRouteSelected = false
-  private routeSelectOverrides: Record<string, boolean> = {}
-  private revivalEvent = false
-  private defaultOwnSvtEquip = true
-  private svtEquipOverrides: Record<string, boolean> = {}
-  private grandSvtCount = 1
+  private readonly world = new WorldConditionStore()
   private stepJumpCount = 0
   private charaTalk: CharacterTalkState = createDefaultCharaTalk()
   private readonly dialogueSession = new DialogueSession()
@@ -113,11 +104,11 @@ export class ScriptRuntime {
   private activeChoiceEndPc: number | null = null
   private activeChoiceBlockRange: [number, number] | null = null
   private recordedChoices: Record<number, number> = {}
-  private choiceRouteKeys = new Set<string>()
   private backlogOnly = false
   private warBoard: WarBoardState = createEmptyWarBoard()
   private gaps: GapRecord[] = []
   private loading = false
+  private seekAudioHeld = false
   private error: string | null = null
   private adv: AdvCutsceneState | null = null
 
@@ -175,79 +166,48 @@ export class ScriptRuntime {
   }
 
   setMasterGender(gender: 'male' | 'female'): void {
-    this.masterGender = gender
+    this.world.masterGender = gender
   }
 
   getMasterGender(): 'male' | 'female' {
-    return this.masterGender
+    return this.world.masterGender
   }
 
   setDefaultQuestCleared(cleared: boolean): void {
-    this.defaultQuestCleared = Boolean(cleared)
+    this.world.defaultQuestCleared = Boolean(cleared)
     this.emit()
   }
 
   getDefaultQuestCleared(): boolean {
-    return this.defaultQuestCleared
-  }
-
-  private normalizeQuestId(questId: string): string {
-    return questId.trim().replace(/^0+(?=\d)/, '')
-  }
-
-  private routeKey(questId: string, routeId: string): string {
-    const q = this.normalizeQuestId(questId)
-    const r = this.normalizeQuestId(routeId)
-    return q && r ? `${q}:${r}` : ''
+    return this.world.defaultQuestCleared
   }
 
   setQuestCleared(questId: string, cleared: boolean | null): void {
-    const key = this.normalizeQuestId(questId)
-    if (!key) return
-    if (cleared === null) {
-      delete this.questClearOverrides[key]
-    } else {
-      this.questClearOverrides[key] = Boolean(cleared)
+    if (this.world.setQuestCleared(questId, cleared)) {
+      this.emit()
     }
-    this.emit()
   }
 
   setClearedQuests(questIds: Iterable<string>): void {
-    for (const key of Object.keys(this.questClearOverrides)) {
-      if (this.questClearOverrides[key] === true) {
-        delete this.questClearOverrides[key]
-      }
-    }
-    for (const rawId of questIds) {
-      const key = this.normalizeQuestId(rawId)
-      if (key) {
-        this.questClearOverrides[key] = true
-      }
-    }
+    this.world.setClearedQuests(questIds)
     this.emit()
   }
 
   getClearedQuests(): string[] {
-    return Object.keys(this.questClearOverrides).filter(
-      (key) => this.questClearOverrides[key] === true,
-    )
+    return this.world.getClearedQuests()
   }
 
   isQuestCleared(questId: string): boolean {
-    const key = this.normalizeQuestId(questId)
-    if (key in this.questClearOverrides) {
-      return this.questClearOverrides[key]
-    }
-    return this.defaultQuestCleared
+    return this.world.isQuestCleared(questId)
   }
 
   setDefaultRouteSelected(selected: boolean): void {
-    this.defaultRouteSelected = Boolean(selected)
+    this.world.defaultRouteSelected = Boolean(selected)
     this.emit()
   }
 
   getDefaultRouteSelected(): boolean {
-    return this.defaultRouteSelected
+    return this.world.defaultRouteSelected
   }
 
   setRouteSelected(
@@ -255,69 +215,55 @@ export class ScriptRuntime {
     routeId: string,
     selected: boolean | null,
   ): void {
-    const key = this.routeKey(questId, routeId)
-    if (!key) return
-    if (selected === null) {
-      delete this.routeSelectOverrides[key]
-    } else {
-      this.routeSelectOverrides[key] = Boolean(selected)
+    if (this.world.setRouteSelected(questId, routeId, selected)) {
+      this.emit()
     }
-    this.emit()
   }
 
   isRouteSelected(questId: string, routeId: string): boolean {
-    const key = this.routeKey(questId, routeId)
-    if (key && key in this.routeSelectOverrides) {
-      return this.routeSelectOverrides[key]
-    }
-    return this.defaultRouteSelected
+    return this.world.isRouteSelected(questId, routeId)
   }
 
   setRevivalEvent(enabled: boolean): void {
-    this.revivalEvent = Boolean(enabled)
+    this.world.revivalEvent = Boolean(enabled)
     this.emit()
   }
 
   getRevivalEvent(): boolean {
-    return this.revivalEvent
+    return this.world.revivalEvent
   }
 
   setMaterialReplay(enabled: boolean): void {
-    this.materialReplay = Boolean(enabled)
+    this.world.materialReplay = Boolean(enabled)
     this.emit()
   }
 
   getMaterialReplay(): boolean {
-    return this.materialReplay
+    return this.world.materialReplay
   }
 
   setDefaultOwnSvtEquip(owned: boolean): void {
-    this.defaultOwnSvtEquip = Boolean(owned)
+    this.world.defaultOwnSvtEquip = Boolean(owned)
     this.emit()
   }
 
   setOwnedSvtEquip(svtEquipId: string, owned: boolean): void {
-    const key = svtEquipId.trim().replace(/^0+(?=\d)/, '')
-    if (!key) return
-    this.svtEquipOverrides[key] = Boolean(owned)
-    this.emit()
+    if (this.world.setOwnedSvtEquip(svtEquipId, owned)) {
+      this.emit()
+    }
   }
 
   hasSvtEquip(svtEquipId: string): boolean {
-    const key = svtEquipId.trim().replace(/^0+(?=\d)/, '')
-    if (key in this.svtEquipOverrides) {
-      return this.svtEquipOverrides[key]
-    }
-    return this.defaultOwnSvtEquip
+    return this.world.hasSvtEquip(svtEquipId)
   }
 
   setGrandSvtCount(count: number): void {
-    this.grandSvtCount = Math.max(0, Math.floor(Number.isFinite(count) ? count : 0))
+    this.world.setGrandSvtCount(count)
     this.emit()
   }
 
   getGrandSvtCount(): number {
-    return this.grandSvtCount
+    return this.world.grandSvtCount
   }
 
   getState(): RuntimeState {
@@ -334,8 +280,8 @@ export class ScriptRuntime {
       skipEnabled: this.skipEnabled,
       tapSkip: { ...this.tapSkip },
       autoAndBackLogEnabled: this.autoAndBackLogEnabled,
-      defaultQuestCleared: this.defaultQuestCleared,
-      questClearOverrides: { ...this.questClearOverrides },
+      defaultQuestCleared: this.world.defaultQuestCleared,
+      questClearOverrides: this.world.getQuestClearOverridesSnapshot(),
       background: this.stage?.getBackgroundState() ?? {
         bgId: null,
         fullWidth: false,
@@ -394,8 +340,8 @@ export class ScriptRuntime {
           { ...v, floats: { ...v.floats }, strings: { ...v.strings } },
         ]),
       ),
-      flags: { ...this.flags },
-      masterGender: this.masterGender,
+      flags: this.world.getFlagsSnapshot(),
+      masterGender: this.world.masterGender,
       charaTalk: {
         ...this.charaTalk,
         activeSlots: [...this.charaTalk.activeSlots],
@@ -448,9 +394,14 @@ export class ScriptRuntime {
     }
   }
 
+  private syncAudioPlaybackHold(): void {
+    this.audio.setPlaybackHeld?.(this.loading || this.seekAudioHeld)
+  }
+
   setLoading(loading: boolean, error: string | null = null): void {
     this.loading = loading
     this.error = error
+    this.syncAudioPlaybackHold()
     const prevSuppress = this.suppressEmit
     this.suppressEmit = false
     try {
@@ -465,9 +416,11 @@ export class ScriptRuntime {
     this.script = script
     this.scriptIndex = buildScriptIndex(script.nodes)
     this.recordedChoices = {}
-    this.clearChoiceRouteOverrides()
+    this.world.clearChoiceRouteOverrides()
     this.resetInternalState()
     this.stage?.setRenderPaused?.(false)
+    this.seekAudioHeld = false
+    this.syncAudioPlaybackHold()
     this.suppressEmit = false
     this.emit()
   }
@@ -495,8 +448,7 @@ export class ScriptRuntime {
     this.autoAndBackLogEnabled = true
     this.characters = {}
     this.fsmObjects = {}
-    this.flags = {}
-    this.ifClearMatched = false
+    this.world.resetPerRun()
     this.stepJumpCount = 0
     this.charaTalk = createDefaultCharaTalk()
     this.dialogueSession.reset()
@@ -598,13 +550,6 @@ export class ScriptRuntime {
     return this.nextStep()
   }
 
-  private clearChoiceRouteOverrides(): void {
-    for (const key of this.choiceRouteKeys) {
-      delete this.routeSelectOverrides[key]
-    }
-    this.choiceRouteKeys.clear()
-  }
-
   private applyChoiceBranchInternal(
     block: ChoicePromptState,
     chosen: ChoiceOption,
@@ -616,10 +561,11 @@ export class ScriptRuntime {
 
     for (const opt of block.options) {
       if (!opt.routeId || !questIdPrefix) continue
-      const key = this.routeKey(questIdPrefix, opt.routeId)
-      if (!key) continue
-      this.choiceRouteKeys.add(key)
-      this.routeSelectOverrides[key] = opt.routeId === chosen.routeId
+      this.world.recordChoiceRoute(
+        questIdPrefix,
+        opt.routeId,
+        opt.routeId === chosen.routeId,
+      )
     }
 
     this.dialogueSession.pushChoiceHistory(this.step, chosen.rawText, chosen.line)
@@ -640,11 +586,8 @@ export class ScriptRuntime {
     const indexed = this.scriptIndex?.choiceBlocksByPc.get(firstHeaderPc)
     if (!indexed) return null
 
-    const isFlagTruthy = (value: string | undefined): boolean =>
-      value !== undefined && value !== '' && value !== 'false' && value !== '0'
-
     const visibleOptions = indexed.options.filter(
-      (o) => !o.isTimeoutFallback && !(o.hideFlag && isFlagTruthy(this.flags[o.hideFlag])),
+      (o) => !o.isTimeoutFallback && !(o.hideFlag && this.world.isFlagTruthy(o.hideFlag)),
     )
     const options =
       visibleOptions.length > 0
@@ -870,10 +813,14 @@ export class ScriptRuntime {
       if (!renderResumed) {
         renderResumed = true
         this.stage?.setRenderPaused?.(false)
+        this.seekAudioHeld = false
+        this.syncAudioPlaybackHold()
       }
     }
 
     this.stage?.setRenderPaused?.(true)
+    this.seekAudioHeld = true
+    this.syncAudioPlaybackHold()
     try {
       await execute({
         isAborted,
@@ -1016,12 +963,26 @@ export class ScriptRuntime {
         cmd.name,
         cmd.raw,
         'Unimplemented command',
+        'unimplemented',
       )
       return false
     }
 
+    const gapCountBefore = this.gaps.length
     const ctx = this.createCommandContext(instant, signal, runToken, inline)
     await handler.execute(ctx, cmd.args, cmd.raw, cmd.line)
+    if (this.gaps.length === gapCountBefore) {
+      const declaredGap = resolveCommandGap(handler, cmd.args)
+      if (declaredGap) {
+        this.recordGapInternal(
+          cmd.line,
+          cmd.name,
+          cmd.raw,
+          declaredGap.reason,
+          declaredGap.level,
+        )
+      }
+    }
     return true
   }
 
@@ -1069,7 +1030,7 @@ export class ScriptRuntime {
     return {
       region: script?.region ?? 'JP',
       scriptId: script?.scriptId ?? '',
-      masterGender: this.masterGender,
+      masterGender: this.world.masterGender,
       instant,
       signal,
       stage: guardedStage,
@@ -1145,16 +1106,16 @@ export class ScriptRuntime {
         }
       }),
       isQuestCleared: (questId) => this.isQuestCleared(questId),
-      isMaterialReplay: () => this.materialReplay,
+      isMaterialReplay: () => this.world.materialReplay,
       isRouteSelected: (questId, routeId) =>
         this.isRouteSelected(questId, routeId),
-      isRevivalEvent: () => this.revivalEvent,
+      isRevivalEvent: () => this.world.revivalEvent,
       skipNextSelectionBlock: guardedBool(() => this.skipNextSelectionBlockInternal()),
       setSelectionCentered: whenLive((centered) => {
         this.selectionCentered = centered
       }),
       hasSvtEquip: (svtEquipId) => this.hasSvtEquip(svtEquipId),
-      getGrandSvtCount: () => this.grandSvtCount,
+      getGrandSvtCount: () => this.world.grandSvtCount,
       setAdvState: whenLive((state) => {
         this.adv = state
           ? {
@@ -1228,9 +1189,9 @@ export class ScriptRuntime {
         this.jumpToNextLabelInternal(labelName),
       ),
       setFlag: whenLive((key, value) => {
-        this.flags[key] = value
+        this.world.setFlag(key, value)
       }),
-      getFlag: (key) => this.flags[key],
+      getFlag: (key) => this.world.getFlag(key),
       setFsmObject: whenLive((slot, state) => {
         this.fsmObjects[slot] = {
           ...state,
@@ -1300,8 +1261,8 @@ export class ScriptRuntime {
           }
         }
       },
-      recordGap: whenLive((line, command, raw, reason) => {
-        this.recordGapInternal(line, command, raw, reason)
+      recordGap: whenLive((line, command, raw, reason, level) => {
+        this.recordGapInternal(line, command, raw, reason, level)
       }),
     }
   }
@@ -1320,9 +1281,8 @@ export class ScriptRuntime {
   }
 
   private enterIfClearInternal(questId: string): boolean {
-    const key = questId.trim().replace(/^0+(?=\d)/, '')
-    if (key && this.questClearOverrides[key] === true) {
-      this.ifClearMatched = true
+    if (this.world.hasExplicitQuestCleared(questId)) {
+      this.world.ifClearMatched = true
       return true
     }
     if (!this.script) return false
@@ -1332,7 +1292,7 @@ export class ScriptRuntime {
   }
 
   private enterElseInternal(): boolean {
-    if (!this.ifClearMatched) {
+    if (!this.world.ifClearMatched) {
       return true
     }
     if (!this.script) return false
@@ -1342,7 +1302,7 @@ export class ScriptRuntime {
   }
 
   private exitIfClearInternal(): void {
-    this.ifClearMatched = false
+    this.world.ifClearMatched = false
   }
 
   private recordGapInternal(
@@ -1350,12 +1310,19 @@ export class ScriptRuntime {
     command: string,
     raw: string,
     reason: string,
+    level?: GapLevel,
   ): void {
     const exists = this.gaps.some(
       (g) => g.line === line && g.command === command && g.raw === raw,
     )
     if (!exists) {
-      this.gaps.push({ line, command, raw, reason })
+      this.gaps.push({
+        line,
+        command,
+        raw,
+        reason,
+        ...(level ? { level } : {}),
+      })
     }
   }
 

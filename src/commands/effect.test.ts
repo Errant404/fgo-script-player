@@ -170,6 +170,30 @@ describe('[effect] command', () => {
       family: 'explosion',
       looping: false,
     })
+    expect(classifyEffectFamily('bit_talk_quickmove')).toMatchObject({
+      family: 'speedlines',
+      looping: false,
+    })
+    expect(classifyEffectFamily('bit_talk_43h_fs')).toMatchObject({
+      family: 'speedlines',
+      looping: true,
+    })
+    expect(classifyEffectFamily('bit_talk_charge_red')).toMatchObject({
+      family: 'aura',
+      looping: true,
+    })
+    expect(classifyEffectFamily('bit_talk_white_fog01')).toMatchObject({
+      family: 'smoke',
+      looping: true,
+    })
+    expect(classifyEffectFamily('bit_talk_radiallight01')).toMatchObject({
+      family: 'light',
+      looping: true,
+    })
+    expect(classifyEffectFamily('bit_talk_atomization')).toMatchObject({
+      family: 'impact',
+      looping: false,
+    })
   })
 
   it('tracks active effects through runtime, supports inline [effect], and resets on rollback', async () => {

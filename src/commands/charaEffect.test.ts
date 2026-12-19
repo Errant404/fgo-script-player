@@ -129,7 +129,9 @@ describe('[charaEffect] command', () => {
       y: 60,
       looping: true,
     })
-    expect(s2.gaps.filter((g) => g.command === 'charaEffect')).toHaveLength(0)
+    expect(s2.gaps.filter((g) => g.command === 'charaEffect')).toEqual([
+      expect.objectContaining({ level: 'degraded' }),
+    ])
 
     // Slot-scoped stop clears only slot A
     effects.stop('bit_talk_06', undefined, 'A')
@@ -172,7 +174,9 @@ describe('[charaEffect] command', () => {
     })
 
     const s2 = await runtime.nextStep()
-    expect(s2.gaps.filter((g) => g.command === 'charaEffect')).toHaveLength(1)
+    expect(s2.gaps.filter((g) => g.command === 'charaEffect')).toHaveLength(2)
+    expect(s2.gaps.some((g) => g.line === 1 && g.level === 'degraded')).toBe(true)
+    expect(s2.gaps.some((g) => g.line === 3 && g.level === undefined)).toBe(true)
 
     runtime.dispose()
     audio.dispose()

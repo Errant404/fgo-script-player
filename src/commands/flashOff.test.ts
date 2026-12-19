@@ -110,9 +110,9 @@ describe('[flashOff] command', () => {
         '＠語り',
         'フラッシュ無しでも安全。',
         '[k]',
-        '[flashin once 0 0 FF0000FF FF000080]',
+        '[flashin loop 0.6 0.5 FFFFFFAF FFFFFF00]',
         '＠語り',
-        '残留赤フラッシュ。',
+        '点滅中。',
         '[k]',
         '[flashOff 0.4]',
         '＠語り',
@@ -129,7 +129,9 @@ describe('[flashOff] command', () => {
     expect(s1.flash?.alpha).toBe(0)
 
     const s2 = await runtime.nextStep()
-    expect(s2.flash?.alpha).toBeGreaterThan(0.4)
+    expect(s2.flash?.active).toBe(true)
+    overlays.update(0.6)
+    expect(overlays.getFlashState().alpha).toBeGreaterThan(0.4)
 
     const s3 = await runtime.nextStep()
     expect(s3.gaps).toHaveLength(0)

@@ -191,6 +191,72 @@ export function extractInlineCommands(
 }
 
 /**
+ * Finds unimplemented or degraded inline bracket tags embedded in a dialogue line
+ * (including unregistered inline commands, `[scrollStop]`, `[%5]`, and `[tRaidShortName]`).
+ */
+export function findInlineGapTags(
+  rawText: string,
+  line: number,
+  isRegisteredCommand: (name: string) => boolean,
+): Array<{
+  level: 'unimplemented' | 'degraded'
+  name: string
+  reason: string
+  line: number
+}> {
+  const gaps: Array<{
+    level: 'unimplemented' | 'degraded'
+    name: string
+    reason: string
+    line: number
+  }> = []
+  const matches = rawText.match(/\[[^[\]]+\]/g) ?? []
+  for (const tag of matches) {
+    const parsed = parseCommandTag(tag, line, true)
+    if (!parsed) continue
+    if (parsed.name === '%5') {
+      gaps.push({
+        level: 'degraded',
+        name: '%5',
+        reason: 'Degraded: dynamic [%5] count placeholder outputs literal "？"',
+        line,
+      })
+      continue
+    }
+    if (parsed.name === 'tRaidShortName') {
+      gaps.push({
+        level: 'degraded',
+        name: 'tRaidShortName',
+        reason:
+          'Degraded: [tRaidShortName] outputs synthetic placeholder "標的N"',
+        line,
+      })
+      continue
+    }
+    if (parsed.name === 'scrollStop') {
+      gaps.push({
+        level: 'unimplemented',
+        name: 'scrollStop',
+        reason: 'Unimplemented [scrollStop] dialogue scroll pause',
+        line,
+      })
+      continue
+    }
+    if (INLINE_FORMAT_PREFIX_RE.test(parsed.name)) continue
+    if (isInlineTextOnlyCommand(parsed.name)) continue
+    if (!isRegisteredCommand(parsed.name)) {
+      gaps.push({
+        level: 'unimplemented',
+        name: parsed.name,
+        reason: 'Unimplemented inline command',
+        line,
+      })
+    }
+  }
+  return gaps
+}
+
+/**
  * Parses an FGO script text file into an ordered list of ScriptNodes.
  * Line numbers are 1-based to match raw `.txt` files (`JP/<id>:L<line>`).
  */

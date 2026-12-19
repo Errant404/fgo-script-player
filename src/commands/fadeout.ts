@@ -47,6 +47,15 @@ import { registerCommand } from '../core/registry.ts'
 export const fadeoutCommand = registerCommand({
   name: 'fadeout',
   description: 'Fades the PixiJS v8 stage overlay out to a target color and alpha.',
+  inspectGap(args) {
+    if (args[2]?.trim() === 'withFrameFadeout') {
+      return {
+        level: 'unimplemented',
+        reason: 'Unimplemented: withFrameFadeout is not supported on web FadeLayer',
+      }
+    }
+    return null
+  },
   execute(ctx, args, raw, line) {
     const parsedColor = parseFadeColor(args[0])
     if (!parsedColor.valid) {

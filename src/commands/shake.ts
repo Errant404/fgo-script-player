@@ -7,7 +7,7 @@ export interface ParsedShakeArgs {
   durationSec: number
 }
 
-import { parseNonNegativeFloat } from './parseArgs.ts'
+import { parseNonNegativeFloat } from './utils/parseArgs.ts'
 
 /**
  * Parses `[shake <cycleSec> <xAmp> <yAmp> <durationSec>]` arguments.

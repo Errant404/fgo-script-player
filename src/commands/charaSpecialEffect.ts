@@ -1,7 +1,8 @@
 import { POSITION_LIST } from '../core/positions.ts'
 import { registerCommand } from '../core/registry.ts'
 import type { CharacterSpecialEffectMode } from '../core/types.ts'
-import { parseDurationToken } from './parseArgs.ts'
+import { parseDurationToken } from './utils/parseArgs.ts'
+import { loadSlotTexture } from './utils/slotTexture.ts'
 
 // Default duration when 2-arg/3-arg `[charaSpecialEffect]` omits an explicit duration token.
 const DEFAULT_SPECIAL_EFFECT_DURATION_SEC = 1.0
@@ -103,6 +104,14 @@ export const charaSpecialEffectCommand = registerCommand({
   name: 'charaSpecialEffect',
   description:
     'Plays a character materialization, dissolve/erasure, wipe, or flash special effect on a registered slot.',
+  inspectGap(args) {
+    const parsed = parseCharaSpecialEffectArgs(args)
+    if (!parsed) return null
+    return {
+      level: 'degraded',
+      reason: `Degraded: [charaSpecialEffect ${parsed.effectType}] approximates Unity dissolve/wipe shader via tint + alpha tween`,
+    }
+  },
   async execute(ctx, args, raw, line) {
     const parsed = parseCharaSpecialEffectArgs(args)
     if (!parsed) {
@@ -132,60 +141,33 @@ export const charaSpecialEffectCommand = registerCommand({
     if (mode === 'appear' && ctx.stage?.fadeInCharacter) {
       const existingSprites = ctx.stage.getCharacterSprites?.() ?? {}
       if (!existingSprites[slot]) {
-        const mergedUrl = ctx.loader.getCharaFigureMergedUrl
-          ? ctx.loader.getCharaFigureMergedUrl(ctx.region, slotState.charaGraphId)
-          : `https://static.atlasacademy.io/${ctx.region}/CharaFigure/${slotState.charaGraphId}/${slotState.charaGraphId}_merged.png`
-        const fallbackUrl = ctx.loader.getCharaFigureUrl
-          ? ctx.loader.getCharaFigureUrl(ctx.region, slotState.charaGraphId)
-          : `https://static.atlasacademy.io/${ctx.region}/CharaFigure/${slotState.charaGraphId}/${slotState.charaGraphId}.png`
-
-        const loadFigure = async () => {
-          try {
-            return await ctx.loader.loadTexture(mergedUrl, ctx.signal)
-          } catch (mergedErr) {
-            if (ctx.signal.aborted) throw mergedErr
-            return await ctx.loader.loadTexture(fallbackUrl, ctx.signal)
-          }
-        }
-        const loadMeta = async () =>
-          ctx.loader.loadSvtScript
-            ? await ctx.loader.loadSvtScript(
-                ctx.region,
-                slotState.charaGraphId,
-                ctx.signal,
-              )
-            : null
-
-        try {
-          const [texture, svtScript] = await Promise.all([
-            loadFigure(),
-            loadMeta(),
-          ])
-          if (ctx.signal.aborted) return
-          const x = slotState.x ?? POSITION_LIST[slotState.basePosition] ?? 0
-          const y = slotState.y ?? 0
-          ctx.stage.fadeInCharacter({
-            slot,
-            charaGraphId: slotState.charaGraphId,
-            texture,
-            x,
-            y,
-            depth: slotState.depth,
-            scale: slotState.scale,
-            durationSec: 0,
-            instant: true,
-            face: slotState.face,
-            svtScript,
-          })
-        } catch (err) {
-          if (ctx.signal.aborted) return
-          ctx.recordGap(
-            line,
-            'charaSpecialEffect',
-            raw,
-            `Failed to load CharaFigure texture ${slotState.charaGraphId}: ${err instanceof Error ? err.message : String(err)}`,
-          )
-        }
+        const loaded = await loadSlotTexture(
+          ctx,
+          slotState,
+          'charaSpecialEffect',
+          raw,
+          line,
+        )
+        if (loaded.aborted || !loaded.texture) return
+        const x = slotState.x ?? POSITION_LIST[slotState.basePosition] ?? 0
+        const y = slotState.y ?? 0
+        ctx.stage.fadeInCharacter({
+          slot,
+          charaGraphId: slotState.charaGraphId,
+          texture: loaded.texture,
+          x,
+          y,
+          depth: slotState.depth,
+          scale: slotState.scale,
+          durationSec: 0,
+          instant: true,
+          face: slotState.face,
+          svtScript: loaded.svtScript,
+          filter: slotState.filter ?? null,
+          isImage: slotState.isImage ?? false,
+          isScene: slotState.isScene ?? false,
+          overlay: slotState.overlay ?? false,
+        })
       }
     }
 

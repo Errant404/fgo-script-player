@@ -430,4 +430,44 @@ describe('ScriptRuntime seek, cancellation & live inspector tracking', () => {
     runtime.dispose()
     audio.dispose()
   })
+
+  it('holds audio playback while loading or fast-forwarding seekToStep and releases once loading finishes', async () => {
+    const loader = new AssetLoader()
+    const audio = new AudioEngine(loader, 'JP')
+    const holdCalls: boolean[] = []
+    const origSetHeld = audio.setPlaybackHeld.bind(audio)
+    audio.setPlaybackHeld = (held: boolean) => {
+      holdCalls.push(held)
+      origSetHeld(held)
+    }
+    const runtime = new ScriptRuntime(audio, loader)
+
+    const script = [
+      '[bgm BGM_EVENT_2 0.1]',
+      '＠マシュ',
+      'ステップ１',
+      '[k]',
+      '＠マシュ',
+      'ステップ２',
+      '[k]',
+    ].join('\n')
+
+    runtime.setLoading(true, null)
+    runtime.loadParsedScript(parseScript(script, 'JP', '0100000010'))
+
+    await runtime.seekToStep(2, { instantTarget: true, silent: true })
+    // While loading overlay is still up, BGM is queued but held (not playing yet).
+    expect(audio.getBgmState()?.name).toBe('BGM_EVENT_2')
+    expect(audio.getBgmState()?.playing).toBe(false)
+    expect(holdCalls[0]).toBe(true)
+
+    // Clearing loading releases the hold and starts BGM playback.
+    runtime.setLoading(false, null)
+    await Promise.resolve()
+    expect(audio.getBgmState()?.playing).toBe(true)
+    expect(holdCalls[holdCalls.length - 1]).toBe(false)
+
+    runtime.dispose()
+    audio.dispose()
+  })
 })

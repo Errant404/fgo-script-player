@@ -143,7 +143,17 @@ describe('[cameraFilter] command', () => {
     expect(camera.getCameraState().filter).toBeNull()
 
     const s3 = await runtime.nextStep()
-    expect(s3.gaps.filter((g) => g.command === 'cameraFilter')).toHaveLength(1)
+    expect(s3.gaps).toEqual([
+      expect.objectContaining({
+        command: 'cameraFilter',
+        line: 1,
+        level: 'degraded',
+      }),
+      expect.objectContaining({
+        command: 'cameraFilter',
+        line: 5,
+      }),
+    ])
 
     runtime.dispose()
     audio.dispose()

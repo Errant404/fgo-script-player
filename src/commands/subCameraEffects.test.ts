@@ -141,7 +141,12 @@ describe('[subCameraEffects] command family (11 commands)', () => {
 
     await runtime.nextStep()
     expect(runtime.getState().step).toBe(2)
-    expect(runtime.getState().gaps).toHaveLength(0)
+    expect(runtime.getState().gaps.map((g) => [g.command, g.level])).toEqual([
+      ['subBlur', 'degraded'],
+      ['subBlur2', 'degraded'],
+      ['subStretch', 'degraded'],
+      ['subStretchout', 'degraded'],
+    ])
 
     const st2 = subCamera.getSubCameraState()
     expect(st2.subStretchEnabled).toBe(true)

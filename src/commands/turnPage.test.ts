@@ -58,7 +58,9 @@ describe('[turnPageOff] / [turnPageOn]', () => {
       s5.gaps.filter(
         (g) => g.command === 'turnPageOff' || g.command === 'turnPageOn',
       ),
-    ).toHaveLength(0)
+    ).toEqual([
+      expect.objectContaining({ command: 'turnPageOn', line: 16, level: 'unimplemented' }),
+    ])
 
     // Rollback to step 3 restores turnPageEnabled = false
     const rb3 = await runtime.seekToStep(3)

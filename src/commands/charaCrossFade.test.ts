@@ -97,12 +97,70 @@ describe('[charaCrossFade]', () => {
         face: 2,
         transition: 'fade',
         durationSec: 0.4,
+        continueSilhouette: false,
       }),
     )
 
     // Rollback restores original charaGraphId
     st = await runtime.prevStep()
     expect(st.characters.A?.charaGraphId).toBe('1098204400')
+
+    audio.dispose()
+  })
+
+  it('forwards continueSilhouette: true through stage.changeCharacter', async () => {
+    const scriptText = [
+      '[charaSet F 7054000 1 Silhouette]',
+      '[charaFadein F 0 1]',
+      '[charaCrossFade F 7054001 0 0.5 continueSilhouette]',
+      '[wait charaCrossFade F]',
+      'After[k]',
+    ].join('\n')
+
+    const changeCharacter = vi.fn(() => ({
+      promise: Promise.resolve(),
+      settleNow: () => {},
+    }))
+    const stage: Partial<StageController> = {
+      logicalWidth: 1024,
+      logicalHeight: 576,
+      getBackgroundState: () => ({
+        bgId: null,
+        fullWidth: false,
+        transitioning: false,
+        progress: 1,
+      }),
+      getFadeState: () => ({
+        active: false,
+        color: 0x000000,
+        alpha: 0,
+        withFrameFade: false,
+        transitioning: false,
+        progress: 1,
+      }),
+      fadeInCharacter: vi.fn(() => ({
+        promise: Promise.resolve(),
+        settleNow: () => {},
+      })),
+      changeCharacter,
+      clearSceneAndOverlays: vi.fn(),
+    }
+
+    const loader = new AssetLoader()
+    vi.spyOn(loader, 'loadTexture').mockResolvedValue(Texture.WHITE)
+    vi.spyOn(loader, 'loadSvtScript').mockResolvedValue(null)
+    const audio = new AudioEngine(loader)
+    const runtime = new ScriptRuntime(audio, loader, stage as StageController)
+    runtime.loadParsedScript(parseScript(scriptText))
+
+    await runtime.nextStep()
+    expect(changeCharacter).toHaveBeenCalledWith(
+      expect.objectContaining({
+        slot: 'F',
+        charaGraphId: '7054001',
+        continueSilhouette: true,
+      }),
+    )
 
     audio.dispose()
   })

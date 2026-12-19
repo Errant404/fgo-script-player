@@ -1,5 +1,5 @@
 import { registerCommand } from '../core/registry.ts'
-import { parseNonNegativeFloat } from './parseArgs.ts'
+import { parseNonNegativeFloat } from './utils/parseArgs.ts'
 
 export interface ParsedFlashOutArgs {
   durationSec: number

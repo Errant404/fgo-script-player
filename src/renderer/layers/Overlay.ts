@@ -380,18 +380,7 @@ export class OverlayLayer implements StageLayer {
     this.cancelFlashTween()
 
     if (mode === 'once' && (instant || safeIn + safeOut <= 0)) {
-      const clearOnFinish = safeIn + safeOut > 0
-      const finalColor = clearOnFinish ? 0x000000 : endColor
-      const finalAlpha = clearOnFinish ? 0 : clampedEndAlpha
-      this.applyFlashVisual(finalColor, finalAlpha)
-      this.flashState = {
-        active: false,
-        mode: clearOnFinish ? null : 'once',
-        color: finalColor,
-        alpha: finalAlpha,
-        phase: clearOnFinish ? 'idle' : 'settled',
-        progress: 1,
-      }
+      this.resetFlashState()
       return { promise: Promise.resolve(), settleNow: () => {} }
     }
 
@@ -473,15 +462,7 @@ export class OverlayLayer implements StageLayer {
     }
 
     this.cancelFlashTween()
-    this.applyFlashVisual(0x000000, 0)
-    this.flashState = {
-      active: false,
-      mode: null,
-      color: 0x000000,
-      alpha: 0,
-      phase: 'idle',
-      progress: 1,
-    }
+    this.resetFlashState()
     return { promise: Promise.resolve(), settleNow: () => {} }
   }
 
@@ -557,20 +538,21 @@ export class OverlayLayer implements StageLayer {
     if (tween.settled) return
     tween.settled = true
     this.activeFlashTween = null
-    const clearOnFinish =
-      tween.mode === 'once' && tween.inSec + tween.outSec > 0
-    const finalColor = clearOnFinish ? 0x000000 : tween.endColor
-    const finalAlpha = clearOnFinish ? 0 : tween.endAlpha
-    this.applyFlashVisual(finalColor, finalAlpha)
+    this.resetFlashState()
+    tween.resolve()
+  }
+
+  /** Clears the flash sprite and resets `flashState` to idle (`alpha = 0`). */
+  private resetFlashState(): void {
+    this.applyFlashVisual(0x000000, 0)
     this.flashState = {
       active: false,
-      mode: clearOnFinish ? null : tween.mode,
-      color: finalColor,
-      alpha: finalAlpha,
-      phase: clearOnFinish ? 'idle' : 'settled',
+      mode: null,
+      color: 0x000000,
+      alpha: 0,
+      phase: 'idle',
       progress: 1,
     }
-    tween.resolve()
   }
 
   private cancelFlashTween(): void {

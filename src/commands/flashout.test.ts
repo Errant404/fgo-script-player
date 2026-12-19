@@ -23,18 +23,18 @@ describe('[flashout] command', () => {
     expect(parseFlashOutArgs(['invalid'])).toBeNull()
   })
 
-  it('smoothly fades persistent [flashin] alpha to 0 without initial-frame blink and settles wait handle', async () => {
+  it('smoothly fades active [flashin] alpha to 0 without initial-frame blink and settles wait handle', async () => {
     const stage = new PixiStage()
-    // Start zero-duration persistent red flash (settled at alpha = 0xAA/255 ≈ 0.667)
+    // Start active looping red flash pulsing between 0xAA/255 and 0xFF/255
     stage.startFlash({
-      mode: 'once',
-      inSec: 0,
-      outSec: 0,
+      mode: 'loop',
+      inSec: 1.0,
+      outSec: 1.0,
       peakColor: 0xff0000,
-      peakAlpha: 0x50 / 255,
+      peakAlpha: 1,
       endColor: 0xff0000,
       endAlpha: 0xaa / 255,
-      instant: true,
+      instant: false,
     })
     const startAlpha = stage.getFlashState().alpha
     expect(startAlpha).toBeCloseTo(0xaa / 255, 3)

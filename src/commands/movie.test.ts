@@ -144,7 +144,9 @@ describe('[movie] and [criMovie] commands', () => {
     await step2Promise
     expect(s2.step).toBe(2)
     expect(s2.dialogue.rawText).toBe('ムービー後')
-    expect(s2.gaps).toEqual([])
+    expect(s2.gaps).toEqual([
+      expect.objectContaining({ command: 'criMovie', level: 'degraded' }),
+    ])
 
     // Seeking past the movie (to step 3) runs step 2 with instant: true and never blocks
     const s3Seek = await runtime.seekToStep(3)

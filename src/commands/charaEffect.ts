@@ -1,5 +1,6 @@
 import { POSITION_LIST } from '../core/positions.ts'
 import { registerCommand } from '../core/registry.ts'
+import { inspectProceduralEffectGap } from './utils/gapInspectors.ts'
 
 export interface ParsedCharaEffectArgs {
   slot: string
@@ -110,6 +111,8 @@ export function parseCharaEffectArgs(args: string[]): ParsedCharaEffectArgs | nu
 export const charaEffectCommand = registerCommand({
   name: 'charaEffect',
   description: 'Plays a visual effect anchored to a character slot on the PixiJS v8 effect layer.',
+  inspectGap: (args) =>
+    inspectProceduralEffectGap(parseCharaEffectArgs(args)?.name, true),
   execute(ctx, args, raw, line) {
     const parsed = parseCharaEffectArgs(args)
     if (!parsed) {

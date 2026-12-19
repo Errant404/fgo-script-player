@@ -142,7 +142,10 @@ describe('[distortionstart], [distortionstop], [stretchin], [stretchout]', () =>
     await runtime.nextStep() // step 2: Active
     expect(camera.getDistortionState().active).toBe(true)
     expect(camera.getStretchState().scale).toBe(2)
-    expect(runtime.getState().gaps).toHaveLength(0)
+    expect(runtime.getState().gaps.map((g) => [g.command, g.level])).toEqual([
+      ['distortionstart', 'degraded'],
+      ['stretchout', 'degraded'],
+    ])
 
     await runtime.nextStep() // step 3: Cleared
     expect(camera.getDistortionState().active).toBe(false)

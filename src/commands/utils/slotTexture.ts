@@ -1,10 +1,10 @@
 import type { Texture } from 'pixi.js'
-import { ATLAS_STATIC_BASE } from '../core/constants.ts'
+import { ATLAS_STATIC_BASE } from '../../core/constants.ts'
 import type {
   CharacterSlotState,
   CommandContext,
   SvtScriptMeta,
-} from '../core/types.ts'
+} from '../../core/types.ts'
 
 export interface LoadedSlotTexture {
   texture: Texture | null

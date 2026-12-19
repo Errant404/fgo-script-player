@@ -1,8 +1,8 @@
 import { POSITION_LIST } from '../core/positions.ts'
 import { registerCommand } from '../core/registry.ts'
 import type { CharacterSlotState, CommandContext } from '../core/types.ts'
-import { parsePositionToken } from './parseArgs.ts'
-import { loadSlotTexture } from './slotTexture.ts'
+import { parsePositionToken } from './utils/parseArgs.ts'
+import { loadSlotTexture } from './utils/slotTexture.ts'
 
 export interface ParsedCharaFadeinArgs {
   slot: string

@@ -3,7 +3,7 @@ import type {
   CharacterChangeTransition,
   CommandContext,
 } from '../core/types.ts'
-import { loadSlotTexture } from './slotTexture.ts'
+import { loadSlotTexture } from './utils/slotTexture.ts'
 
 export interface ParsedCharaChangeArgs {
   slot: string
@@ -11,6 +11,7 @@ export interface ParsedCharaChangeArgs {
   face: number
   transition: CharacterChangeTransition
   durationSec: number
+  continueSilhouette?: boolean
 }
 
 /**
@@ -112,6 +113,7 @@ export interface CharaSwapOptions {
   face: number
   transition: CharacterChangeTransition
   durationSec: number
+  continueSilhouette?: boolean
 }
 
 /**
@@ -134,6 +136,7 @@ export async function executeCharaSwap(
     face,
     transition,
     durationSec,
+    continueSilhouette = false,
   } = options
   const existing = ctx.getState().characters[slot]
   if (!existing) {
@@ -166,6 +169,7 @@ export async function executeCharaSwap(
     transition,
     durationSec,
     instant: ctx.instant,
+    continueSilhouette,
   })
   ctx.registerWait(waitChannel, handle, slot)
 }

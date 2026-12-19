@@ -2,7 +2,7 @@ import { ATLAS_STATIC_BASE } from '../core/constants.ts'
 import { registerCommand } from '../core/registry.ts'
 import type { CommandContext, CommandHandler } from '../core/types.ts'
 import { type FsSide, resolveFsOffsetX } from './charaFSPositions.ts'
-import { parseCoordPair } from './parseArgs.ts'
+import { parseCoordPair } from './utils/parseArgs.ts'
 
 function registerInsertionSet(
   commandName: string,
@@ -91,6 +91,9 @@ async function loadInsertionImage(
 export const insertionAnimationStartCommand = registerCommand({
   name: 'insertionAnimationStart',
   description: 'Loads a cut-in image and starts the configured insertion animation.',
+  gapLevel: 'degraded',
+  gapReason:
+    'Degraded: uses linear clip/slide PixiJS approximation instead of Unity InsertionAnimations brush prefab',
   async execute(ctx, args, raw, line) {
     const name = args[0]?.trim()
     const imageName = args[1]?.trim()

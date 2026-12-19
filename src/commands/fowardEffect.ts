@@ -1,5 +1,6 @@
 import { registerCommand } from '../core/registry.ts'
 import { parseEffectArgs } from './effect.ts'
+import { inspectProceduralEffectGap } from './utils/gapInspectors.ts'
 
 /**
  * Command: `[fowardEffect <effectName> [x,y | posIndex] [H|V|F | scale]]`
@@ -43,6 +44,7 @@ export const fowardEffectCommand = registerCommand({
   name: 'fowardEffect',
   description:
     'Plays a foreground visual particle or screen effect above characters and wipes.',
+  inspectGap: (args) => inspectProceduralEffectGap(parseEffectArgs(args)?.name),
   execute(ctx, args, raw, line) {
     const parsed = parseEffectArgs(args)
     if (!parsed) {

@@ -97,11 +97,14 @@ export interface HistoryEntry {
   isChoice?: boolean
 }
 
+export type GapLevel = 'unparsed' | 'unimplemented' | 'degraded'
+
 export interface GapRecord {
   line: number
   command: string
   raw: string
   reason: string
+  level?: GapLevel
 }
 
 export interface AdvCutsceneState {

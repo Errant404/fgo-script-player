@@ -1,5 +1,6 @@
 import { registerCommand } from '../core/registry.ts'
 import { parseEffectArgs } from './effect.ts'
+import { inspectProceduralEffectGap } from './utils/gapInspectors.ts'
 
 /**
  * Command: `[backEffect <effectName> [x,y | posIndex] [H|V|F | scale]]`
@@ -42,6 +43,7 @@ export const backEffectCommand = registerCommand({
   name: 'backEffect',
   description:
     'Plays a background-plane visual effect above the background and behind characters.',
+  inspectGap: (args) => inspectProceduralEffectGap(parseEffectArgs(args)?.name),
   execute(ctx, args, raw, line) {
     const parsed = parseEffectArgs(args)
     if (!parsed) {

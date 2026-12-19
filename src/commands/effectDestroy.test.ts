@@ -141,7 +141,8 @@ describe('*EffectDestroy command family', () => {
 
     const s5 = await runtime.nextStep()
     expect(s5.effects).toHaveLength(0)
-    expect(s5.gaps).toEqual([])
+    expect(s5.gaps).toHaveLength(5)
+    expect(s5.gaps.every((g) => g.level === 'degraded')).toBe(true)
 
     // Rollback restores effects cleanly
     const rb = await runtime.prevStep()

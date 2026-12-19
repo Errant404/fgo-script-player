@@ -3,7 +3,7 @@ import type { CharacterSlotState, CommandContext } from '../core/types.ts'
 import { parseCharaChangeArgs } from './charaChange.ts'
 import { replaceCharacterSlotDefinition } from './charaSet.ts'
 import { parseImageSetArgs } from './imageSet.ts'
-import { loadSlotTexture } from './slotTexture.ts'
+import { loadSlotTexture } from './utils/slotTexture.ts'
 
 function registerImageVariantSlot(
   ctx: CommandContext,

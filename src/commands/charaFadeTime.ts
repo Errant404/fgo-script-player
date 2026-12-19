@@ -1,6 +1,6 @@
 import { POSITION_LIST } from '../core/positions.ts'
 import { registerCommand } from '../core/registry.ts'
-import { loadSlotTexture } from './slotTexture.ts'
+import { loadSlotTexture } from './utils/slotTexture.ts'
 
 export interface ParsedCharaFadeTimeArgs {
   slot: string

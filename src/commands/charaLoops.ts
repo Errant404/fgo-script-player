@@ -5,7 +5,7 @@ import type {
   CharacterRelativeLoopKeyframe,
   CommandContext,
 } from '../core/types.ts'
-import { parseNonNegativeFloat, parseNonNegativeInt } from './parseArgs.ts'
+import { parseNonNegativeFloat, parseNonNegativeInt } from './utils/parseArgs.ts'
 
 export interface ParsedCharaAttackArgs {
   slot: string

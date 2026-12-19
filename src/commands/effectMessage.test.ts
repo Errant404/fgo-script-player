@@ -89,7 +89,9 @@ describe('[effectmessage] and [effectmessageStop]', () => {
 
     runtime.loadParsedScript(parsed)
     await runtime.nextStep()
-    expect(runtime.getState().gaps).toHaveLength(0)
+    expect(runtime.getState().gaps).toEqual([
+      expect.objectContaining({ command: 'effectmessage', level: 'degraded' }),
+    ])
     expect(playCalls).toHaveLength(1)
     expect(playCalls[0]).toMatchObject({
       name: 'bit_talk_hknf_text',
@@ -99,13 +101,13 @@ describe('[effectmessage] and [effectmessageStop]', () => {
     })
 
     await runtime.nextStep()
-    expect(runtime.getState().gaps).toHaveLength(0)
+    expect(runtime.getState().gaps).toHaveLength(1)
     expect(stopCalls).toEqual([{ name: 'bit_talk_hknf_text', foreground: true }])
 
     // Rollback to step 1 replays effectmessage cleanly
     await runtime.prevStep()
     expect(runtime.getState().step).toBe(1)
-    expect(runtime.getState().gaps).toHaveLength(0)
+    expect(runtime.getState().gaps).toHaveLength(1)
   })
 
   it('records a non-fatal gap when [effectmessage] is called with no arguments', async () => {

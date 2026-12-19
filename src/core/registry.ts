@@ -1,4 +1,5 @@
-import type { CommandHandler } from './types.ts'
+import type { CommandGapDeclaration, CommandHandler } from './types.ts'
+export type { CommandGapDeclaration }
 
 /**
  * Plugin registry for FGO script commands.
@@ -37,4 +38,24 @@ export const commandRegistry = new CommandRegistry()
 export function registerCommand(handler: CommandHandler): CommandHandler {
   commandRegistry.register(handler)
   return handler
+}
+
+/**
+ * Resolves a command handler's declared per-command gap (unimplemented / degraded)
+ * for either static script analysis or runtime execution fallback.
+ */
+export function resolveCommandGap(
+  handler: CommandHandler,
+  args: string[] = [],
+): CommandGapDeclaration | null {
+  const inspected = handler.inspectGap?.(args)
+  if (inspected) return inspected
+  if (!handler.gapLevel) return null
+  return {
+    level: handler.gapLevel,
+    reason:
+      handler.gapReason ??
+      handler.description ??
+      `[${handler.name}] is ${handler.gapLevel}`,
+  }
 }

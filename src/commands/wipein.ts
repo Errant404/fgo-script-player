@@ -1,4 +1,5 @@
 import { registerCommand } from '../core/registry.ts'
+import { inspectWipeGap } from './utils/gapInspectors.ts'
 
 export interface ParsedWipeInArgs {
   pattern: string
@@ -84,6 +85,7 @@ export function parseWipeInArgs(args: string[]): ParsedWipeInArgs | null {
 export const wipeinCommand = registerCommand({
   name: 'wipein',
   description: 'Runs a GPU wipe-from-black reveal transition on the stage effectLayer.',
+  inspectGap: (args) => inspectWipeGap(parseWipeInArgs(args)?.pattern),
   execute(ctx, args, raw, line) {
     const parsed = parseWipeInArgs(args)
     if (!parsed) {

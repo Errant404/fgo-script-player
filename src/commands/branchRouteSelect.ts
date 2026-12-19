@@ -1,6 +1,6 @@
 import { registerCommand } from '../core/registry.ts'
 import type { CommandContext } from '../core/types.ts'
-import { parseNonNegativeInt } from './parseArgs.ts'
+import { parseNonNegativeInt } from './utils/parseArgs.ts'
 
 export interface ParsedBranchRouteSelectArgs {
   label: string

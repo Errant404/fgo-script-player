@@ -1,5 +1,5 @@
 import { registerCommand } from '../core/registry.ts'
-import { parseCoordPair, parseNonNegativeFloat } from './parseArgs.ts'
+import { parseCoordPair, parseNonNegativeFloat } from './utils/parseArgs.ts'
 
 export interface ParsedCameraMoveEaseArgs {
   x: number

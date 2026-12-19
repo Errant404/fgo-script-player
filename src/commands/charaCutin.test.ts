@@ -183,13 +183,17 @@ describe('[charaCutin], [charaCutout], and [charaCutStop]', () => {
     expect(runtime.getState().step).toBe(1)
     expect(runtime.getState().characters.G?.visible).toBe(true)
     expect(cutin.getState('G')).toMatchObject({ active: false, progress: 1 })
-    expect(runtime.getState().gaps).toHaveLength(0)
+    expect(runtime.getState().gaps).toEqual([
+      expect.objectContaining({ command: 'charaCutin', level: 'degraded' }),
+    ])
 
     await runtime.nextStep()
     expect(runtime.getState().step).toBe(2)
     expect(runtime.getState().characters.G?.visible).toBe(false)
     expect(cutin.getState('G')).toMatchObject({ active: false, progress: 0 })
-    expect(runtime.getState().gaps).toHaveLength(0)
+    expect(runtime.getState().gaps).toEqual([
+      expect.objectContaining({ command: 'charaCutin', level: 'degraded' }),
+    ])
 
     // Rollback to step 1 restores G visible via cutin
     const rbPromise = runtime.prevStep()

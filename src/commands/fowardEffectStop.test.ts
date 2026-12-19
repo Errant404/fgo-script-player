@@ -83,7 +83,8 @@ describe('[fowardEffectStop] command', () => {
     expect(overlay.getActiveEffects().map((e) => `${e.name}:${e.foreground}`)).toEqual([
       'bit_sepia01:false',
     ])
-    expect(runtime.getState().gaps).toEqual([])
+    expect(runtime.getState().gaps).toHaveLength(3)
+    expect(runtime.getState().gaps.every((g) => g.level === 'degraded')).toBe(true)
 
     // Rollback restores foreground effects deterministically.
     await runtime.prevStep()
@@ -125,7 +126,8 @@ describe('[fowardEffectStop] command', () => {
 
     await runtime.nextStep()
     expect(overlay.foregroundContainer.children).toHaveLength(0)
-    expect(runtime.getState().gaps).toEqual([])
+    expect(runtime.getState().gaps).toHaveLength(2)
+    expect(runtime.getState().gaps.every((g) => g.level === 'degraded')).toBe(true)
 
     overlay.destroy()
     runtime.dispose()

@@ -75,7 +75,8 @@ describe('effectControl commands ([charaBackEffectStop], [effectForceStop], *Eff
     // Advancing ticker while paused does NOT advance one-shot progress
     effects.update(0.5)
     expect(effects.getActiveEffects()).toHaveLength(4)
-    expect(runtime.getState().gaps).toHaveLength(0)
+    expect(runtime.getState().gaps).toHaveLength(4)
+    expect(runtime.getState().gaps.every((g) => g.level === 'degraded')).toBe(true)
 
     await runtime.nextStep()
     const resumed = effects.getActiveEffects()
@@ -136,7 +137,8 @@ describe('effectControl commands ([charaBackEffectStop], [effectForceStop], *Eff
     expect(afterStop.some((fx) => fx.slot === 'E')).toBe(false)
     expect(afterStop.some((fx) => fx.slot === 'F' && fx.background)).toBe(true)
     expect(afterStop.some((fx) => fx.name === 'bit_talk_41')).toBe(false)
-    expect(runtime.getState().gaps).toHaveLength(0)
+    expect(runtime.getState().gaps).toHaveLength(4)
+    expect(runtime.getState().gaps.every((g) => g.level === 'degraded')).toBe(true)
 
     await runtime.prevStep()
     expect(runtime.getState().step).toBe(1)

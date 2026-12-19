@@ -89,7 +89,8 @@ describe('[effectStop] command', () => {
 
     await runtime.nextStep()
     expect(overlay.getActiveEffects()).toEqual([])
-    expect(runtime.getState().gaps).toEqual([])
+    expect(runtime.getState().gaps).toHaveLength(2)
+    expect(runtime.getState().gaps.every((g) => g.level === 'degraded')).toBe(true)
 
     // Rollback to step 1 restores both active looping effects deterministically.
     await runtime.prevStep()
@@ -131,7 +132,8 @@ describe('[effectStop] command', () => {
 
     await runtime.nextStep()
     expect(overlay.getActiveEffects()).toEqual([])
-    expect(runtime.getState().gaps).toEqual([])
+    expect(runtime.getState().gaps).toHaveLength(3)
+    expect(runtime.getState().gaps.every((g) => g.level === 'degraded')).toBe(true)
 
     overlay.destroy()
     runtime.dispose()

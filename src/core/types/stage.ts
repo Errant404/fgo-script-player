@@ -659,6 +659,7 @@ export interface StageCharacterChangeOptions {
   transition: CharacterChangeTransition
   durationSec: number
   instant?: boolean
+  continueSilhouette?: boolean
 }
 
 export interface StageCharacterSpriteState {

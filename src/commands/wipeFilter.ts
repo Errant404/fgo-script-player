@@ -1,4 +1,5 @@
 import { registerCommand } from '../core/registry.ts'
+import { inspectWipeGap } from './utils/gapInspectors.ts'
 
 export const WIPE_FILTER_PATTERNS = [
   'cinema',
@@ -88,6 +89,7 @@ export function parseWipeFilterArgs(args: string[]): ParsedWipeFilterArgs | null
 export const wipeFilterCommand = registerCommand({
   name: 'wipeFilter',
   description: 'Applies a persistent wipe-mask overlay on the PixiJS v8 effect layer.',
+  inspectGap: (args) => inspectWipeGap(parseWipeFilterArgs(args)?.pattern),
   execute(ctx, args, raw, line) {
     const parsed = parseWipeFilterArgs(args)
     if (!parsed) {

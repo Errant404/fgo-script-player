@@ -35,7 +35,7 @@ export function computeMessageShakeOffset(
   }
 }
 
-import { parseNonNegativeFloat } from './parseArgs.ts'
+import { parseNonNegativeFloat } from './utils/parseArgs.ts'
 
 /**
  * Parses `[messageShake <cycleSec> <xAmp> <yAmp> <durationSec>]` arguments.

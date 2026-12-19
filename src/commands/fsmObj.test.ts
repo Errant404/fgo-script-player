@@ -58,7 +58,8 @@ describe('[fsmObj*] command family', () => {
 
     await runtime.nextStep()
     expect(runtime.getState().step).toBe(2)
-    expect(runtime.getState().gaps).toHaveLength(0)
+    expect(runtime.getState().gaps).toHaveLength(7)
+    expect(runtime.getState().gaps.every((g) => g.level === 'unimplemented')).toBe(true)
     expect(runtime.getState().fsmObjects?.L).toEqual({
       slot: 'L',
       assetPath: 'ScriptUI/Wipe/Roll',
@@ -109,7 +110,8 @@ describe('[fsmObj*] command family', () => {
     await runtime.seekToStep(2)
     expect(Date.now() - t0).toBeLessThan(500)
     expect(runtime.getState().step).toBe(2)
-    expect(runtime.getState().gaps).toHaveLength(0)
+    expect(runtime.getState().gaps).toHaveLength(3)
+    expect(runtime.getState().gaps.every((g) => g.level === 'unimplemented')).toBe(true)
     expect(runtime.getState().fsmObjects?.L?.state).toBe('ROLL_RIGHT')
   })
 

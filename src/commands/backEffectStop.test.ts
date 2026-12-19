@@ -83,7 +83,12 @@ describe('[backEffectStop]', () => {
     ])
     expect(step2Fx.filter((e) => !e.background && !e.foreground)).toHaveLength(1)
     expect(step2Fx.filter((e) => e.foreground)).toHaveLength(1)
-    expect(runtime.getState().gaps).toHaveLength(0)
+    expect(
+      runtime
+        .getState()
+        .gaps.every((g) => g.level === 'degraded'),
+    ).toBe(true)
+    expect(runtime.getState().gaps).toHaveLength(4)
 
     // Rollback to step 1 restores both background effects deterministically
     await runtime.prevStep()

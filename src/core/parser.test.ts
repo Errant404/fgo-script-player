@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { parseFadeColor } from './color.ts'
-import { extractInlineCommands, parseScript } from './parser.ts'
+import {
+  extractInlineCommands,
+  findInlineGapTags,
+  parseScript,
+} from './parser.ts'
 
 describe('parser & color utilities', () => {
   it('parses standalone commands, speakers, dialogue, and inline [k]', () => {
@@ -118,5 +122,19 @@ describe('parser & color utilities', () => {
       isTimeoutFallback: false,
       line: 7,
     })
+  })
+
+  it('detects degraded and unimplemented inline bracket tags via findInlineGapTags', () => {
+    const gaps = findInlineGapTags(
+      'マスター名[%5]、イベント[tRaidShortName]開始[scrollStop][unknownInline foo]',
+      42,
+      (name) => name === 'bgm',
+    )
+    expect(gaps).toEqual([
+      expect.objectContaining({ name: '%5', level: 'degraded', line: 42 }),
+      expect.objectContaining({ name: 'tRaidShortName', level: 'degraded', line: 42 }),
+      expect.objectContaining({ name: 'scrollStop', level: 'unimplemented', line: 42 }),
+      expect.objectContaining({ name: 'unknownInline', level: 'unimplemented', line: 42 }),
+    ])
   })
 })

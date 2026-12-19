@@ -1,6 +1,10 @@
 import { Texture } from 'pixi.js'
 import { fetchScriptMeta } from '../services/atlasApi.ts'
 import {
+  AssetStorageCatalog,
+  type RawAssetStorageEntry,
+} from './assetStorage.ts'
+import {
   ATLAS_API_BASE,
   ATLAS_STATIC_BASE,
   DEFAULT_FACE_SIZE,
@@ -57,13 +61,33 @@ export class AssetLoader implements AssetLoaderController {
   private readonly svtScriptCache = new Map<string, SvtScriptMeta | null>()
   private readonly svtScriptNegativeUntil = new Map<string, number>()
   private readonly lruKeys: string[] = []
+  private readonly assetCatalog = new AssetStorageCatalog()
+
+  async ensureAssetStorage(region: Region, signal?: AbortSignal): Promise<void> {
+    await this.assetCatalog.ensureLoaded(region, signal)
+  }
+
+  /** Seeds the region's `asset_storage.json` index directly (useful in tests). */
+  seedAssetStorage(region: Region, entries: readonly RawAssetStorageEntry[]): void {
+    this.assetCatalog.setEntries(region, entries)
+  }
 
   getBackgroundUrl(region: Region, bgId: string): string {
+    const index = this.assetCatalog.getIndex(region)
+    if (index) {
+      const exact = index.backs.get(bgId.trim().toLowerCase())
+      if (exact) {
+        return `${ATLAS_STATIC_BASE}/${region}/Back/${encodeURIComponent(exact)}.png`
+      }
+    }
     return `${ATLAS_STATIC_BASE}/${region}/Back/back${bgId}.png`
   }
 
   getBgmUrl(region: Region, bgmName: string): string {
-    return `${ATLAS_STATIC_BASE}/${region}/Audio/Bgm/${bgmName}/${bgmName}.mp3`
+    return (
+      this.assetCatalog.resolveBgmUrl(region, bgmName) ??
+      `${ATLAS_STATIC_BASE}/${region}/Audio/Bgm/${bgmName}/${bgmName}.mp3`
+    )
   }
 
   /**
@@ -82,6 +106,9 @@ export class AssetLoader implements AssetLoaderController {
    * - `<svtId>_<form>_M|X|S<...>` (story/MyRoom/event/summon cues) -> `Audio/ChrVoice_<svtId>/<form>_<cue>.mp3`
    */
   getVoiceUrl(region: Region, voiceId: string): string {
+    const resolved = this.assetCatalog.resolveVoiceUrls(region, voiceId)
+    if (resolved) return resolved.primary
+
     const trimmed = voiceId.trim()
     const npMatch = /^NP_(\d+)_(.+)$/i.exec(trimmed)
     if (npMatch) {
@@ -99,9 +126,15 @@ export class AssetLoader implements AssetLoaderController {
   }
 
   /**
-   * Alternate voice bank URL (`Servants_` <-> `ChrVoice_`) used if the primary bank returns 404.
+   * Alternate voice bank URL (`Servants_` <-> `ChrVoice_` / `ValVoice_`) used if
+   * the primary bank returns 404. When `asset_storage.json` is loaded, skips banks
+   * absent from that region's manifest.
    */
   getVoiceFallbackUrl(region: Region, voiceId: string): string | null {
+    if (this.assetCatalog.hasIndex(region)) {
+      return this.assetCatalog.resolveVoiceUrls(region, voiceId)?.fallback ?? null
+    }
+
     const trimmed = voiceId.trim()
     if (/^NP_\d+_/i.test(trimmed)) return null
     const splitIdx = trimmed.indexOf('_')
@@ -118,7 +151,11 @@ export class AssetLoader implements AssetLoaderController {
   }
 
   getImageUrl(region: Region, imageName: string): string {
-    return getImageUrl(region, imageName)
+    return this.assetCatalog.resolveImageUrl(region, imageName) ?? getImageUrl(region, imageName)
+  }
+
+  resolveFullScreenImageName(region: Region, imageName: string): string | null {
+    return this.assetCatalog.resolveFullScreenImageName(region, imageName)
   }
 
   getEquipGraphUrl(region: Region, equipId: string): string {
@@ -130,7 +167,14 @@ export class AssetLoader implements AssetLoaderController {
    * (verified HTTP 200 `video/mp4` on `talk_mov001`, `talk_mov010`, `talk_mov043`).
    */
   getMovieUrl(region: Region, movieName: string): string {
+    const resolved = this.assetCatalog.resolveMovieUrl(region, movieName)
+    if (resolved?.url) return resolved.url
     return `${ATLAS_STATIC_BASE}/${region}/Movie/${encodeURIComponent(movieName.trim())}.mp4`
+  }
+
+  hasMovie(region: Region, movieName: string): boolean | null {
+    const resolved = this.assetCatalog.resolveMovieUrl(region, movieName)
+    return resolved ? resolved.exists : null
   }
 
   /**

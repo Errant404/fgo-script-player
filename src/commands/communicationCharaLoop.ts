@@ -99,6 +99,9 @@ export const communicationCharaLoopCommand = registerCommand({
   name: 'communicationCharaLoop',
   description:
     'Displays a hologram communication character portrait directly in steady-state scanline loop mode.',
+  gapLevel: 'degraded',
+  gapReason:
+    'Degraded: Chaldea communication hologram uses procedural scanline shader instead of Unity communication prefab',
   async execute(ctx, args, raw, line) {
     const parsed = parseCommunicationCharaLoopArgs(args)
     if (!parsed) {

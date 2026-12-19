@@ -1,7 +1,12 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
-import { extractInlineCommands } from '../core/parser.ts'
-import { commandRegistry } from '../core/registry.ts'
-import type { AudioTelemetry, ParsedScript, RuntimeState } from '../core/types.ts'
+import { extractInlineCommands, findInlineGapTags } from '../core/parser.ts'
+import { commandRegistry, resolveCommandGap } from '../core/registry.ts'
+import type {
+  AudioTelemetry,
+  GapLevel,
+  ParsedScript,
+  RuntimeState,
+} from '../core/types.ts'
 
 interface DebugInspectorProps {
   script: ParsedScript | null
@@ -19,7 +24,6 @@ const WINDOW_OVERSCAN = 60
 const WINDOW_SIZE = 180
 
 type InspectorTab = 'source' | 'state' | 'gaps'
-type GapLevel = 'unparsed' | 'unimplemented' | 'degraded'
 type GapFilter = 'all' | GapLevel
 
 interface LineGap {
@@ -151,29 +155,49 @@ export const DebugInspector = memo(function DebugInspector({
     if (!script) return entries
     for (const node of script.nodes) {
       if (node.kind === 'command') {
-        if (!commandRegistry.has(node.command.name)) {
+        const handler = commandRegistry.get(node.command.name)
+        if (!handler) {
           entries.push({
             level: 'unimplemented',
             name: node.command.name,
             reason: 'Unimplemented command',
             line: node.command.line,
           })
+        } else {
+          const declared = resolveCommandGap(handler, node.command.args)
+          if (declared) {
+            entries.push({
+              level: declared.level,
+              name: node.command.name,
+              reason: declared.reason,
+              line: node.command.line,
+            })
+          }
         }
       } else if (node.kind === 'text') {
-        const { commands } = extractInlineCommands(
+        const { commands: inlineCommands } = extractInlineCommands(
           node.raw,
           node.line,
           (name) => commandRegistry.has(name),
         )
-        for (const cmd of commands) {
-          if (!commandRegistry.has(cmd.name)) {
+        for (const cmd of inlineCommands) {
+          const handler = commandRegistry.get(cmd.name)
+          const declared = handler ? resolveCommandGap(handler, cmd.args) : null
+          if (declared) {
             entries.push({
-              level: 'unimplemented',
+              level: declared.level,
               name: cmd.name,
-              reason: 'Unimplemented command',
+              reason: declared.reason,
               line: cmd.line,
             })
           }
+        }
+        for (const inlineGap of findInlineGapTags(
+          node.raw,
+          node.line,
+          (name) => commandRegistry.has(name),
+        )) {
+          entries.push(inlineGap)
         }
       }
     }
@@ -232,15 +256,14 @@ export const DebugInspector = memo(function DebugInspector({
       groups.set(key, g)
     }
 
-    for (const g of staticGaps) {
-      recordGap(g.level, g.name, g.reason, g.line)
+    for (const g of state.gaps) {
+      const level: GapLevel =
+        g.level ?? (commandRegistry.has(g.command) ? 'degraded' : 'unimplemented')
+      recordGap(level, g.command, g.reason, g.line)
     }
 
-    for (const g of state.gaps) {
-      const level: GapLevel = commandRegistry.has(g.command)
-        ? 'degraded'
-        : 'unimplemented'
-      recordGap(level, g.command, g.reason, g.line)
+    for (const g of staticGaps) {
+      recordGap(g.level, g.name, g.reason, g.line)
     }
 
     const sortedGroups = Array.from(groups.values()).sort(
@@ -565,6 +588,52 @@ export const DebugInspector = memo(function DebugInspector({
                   : 'hidden'}
               </code>
             </div>
+            <div>
+              <span>Wipe</span>
+              <code>
+                {state.wipe.active
+                  ? `${state.wipe.pattern ?? 'wipe'} (r:${state.wipe.range.toFixed(2)})`
+                  : 'none'}
+              </code>
+            </div>
+            <div>
+              <span>Effects</span>
+              <code>
+                {state.effects && state.effects.length > 0
+                  ? `${state.effects.length} (${state.effects.map((e) => e.name).slice(0, 3).join(', ')})`
+                  : 'none'}
+              </code>
+            </div>
+            <div>
+              <span>Skip / Flags</span>
+              <code>
+                skip:{String(state.skipEnabled)} flags:{Object.keys(state.flags ?? {}).length}
+              </code>
+            </div>
+            {state.fsmObjects && Object.keys(state.fsmObjects).length > 0 && (
+              <div>
+                <span>FSM Objects</span>
+                <code>
+                  {Object.entries(state.fsmObjects)
+                    .map(([k, v]) => `${k}:${v.assetPath}#${v.state ?? '-'}`)
+                    .join(', ')}
+                </code>
+              </div>
+            )}
+            {state.adv?.active && (
+              <div>
+                <span>ADV 3D</span>
+                <code>scene:{state.adv.sceneId ?? '-'}</code>
+              </div>
+            )}
+            {state.warBoard?.talkScreen && (
+              <div>
+                <span>WarBoard</span>
+                <code>
+                  fx:{Object.keys(state.warBoard.activePieceEffects).length} cam:{state.warBoard.lastCameraMove?.mode ?? '-'}
+                </code>
+              </div>
+            )}
           </div>
 
           <div className="inspector-section-title">

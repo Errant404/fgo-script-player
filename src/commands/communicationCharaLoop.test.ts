@@ -122,7 +122,9 @@ describe('[communicationCharaLoop] command', () => {
     expect(s2.communicationChara?.transitioning).toBe(false)
     expect(s2.communicationChara?.progress).toBe(1)
     expect(s2.communicationChara?.alpha).toBeGreaterThan(0.8)
-    expect(s2.gaps.filter((g) => g.command === 'communicationCharaLoop')).toHaveLength(0)
+    expect(s2.gaps.filter((g) => g.command === 'communicationCharaLoop')).toEqual([
+      expect.objectContaining({ level: 'degraded' }),
+    ])
 
     const s3 = await runtime.nextStep()
     expect(s3.communicationChara?.active).toBe(false)

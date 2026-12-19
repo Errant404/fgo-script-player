@@ -1,5 +1,8 @@
 import { ATLAS_STATIC_BASE } from '../core/constants.ts'
-import { registerCommand } from '../core/registry.ts'
+import {
+  registerCommand,
+  type CommandGapDeclaration,
+} from '../core/registry.ts'
 import type { CommandContext } from '../core/types.ts'
 
 export type MovieAudioMode = 'bgmPlay' | 'bgmStop' | 'seStop'
@@ -46,6 +49,15 @@ export function parseMovieArgs(args: string[]): ParsedMovieArgs | null {
   return { movieName, audioMode, skippable }
 }
 
+function inspectMovieGap(args: string[]): CommandGapDeclaration | null {
+  const parsed = parseMovieArgs(args)
+  if (!parsed || parsed.skippable) return null
+  return {
+    level: 'degraded',
+    reason: 'Degraded: skippable=false lock is not enforced during playback',
+  }
+}
+
 async function executeMoviePlayback(
   ctx: CommandContext,
   commandName: 'movie' | 'criMovie',
@@ -74,6 +86,16 @@ async function executeMoviePlayback(
 
   if (ctx.instant || ctx.signal.aborted) {
     ctx.stage?.stopMovie?.()
+    return
+  }
+
+  if (ctx.loader.hasMovie?.(ctx.region, parsed.movieName) === false) {
+    ctx.recordGap(
+      line,
+      commandName,
+      raw,
+      `Movie "${parsed.movieName}" is not present in ${ctx.region} asset_storage.json`,
+    )
     return
   }
 
@@ -124,6 +146,7 @@ async function executeMoviePlayback(
 export const movieCommand = registerCommand({
   name: 'movie',
   description: 'Plays an in-story MP4 video on MovieLayer.',
+  inspectGap: inspectMovieGap,
   async execute(ctx, args, raw, line) {
     await executeMoviePlayback(ctx, 'movie', args, raw, line)
   },
@@ -151,6 +174,7 @@ export const criMovieCommand = registerCommand({
   name: 'criMovie',
   description:
     'Plays a CRI Sofdec2 in-story MP4 video on MovieLayer with optional BGM/SE stop handling.',
+  inspectGap: inspectMovieGap,
   async execute(ctx, args, raw, line) {
     await executeMoviePlayback(ctx, 'criMovie', args, raw, line)
   },

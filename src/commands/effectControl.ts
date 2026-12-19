@@ -2,6 +2,7 @@ import { registerCommand } from '../core/registry.ts'
 import type { CommandContext } from '../core/types.ts'
 import { parseEffectArgs } from './effect.ts'
 import { parseEffectStopArgs } from './effectStop.ts'
+import { inspectProceduralEffectGap } from './utils/gapInspectors.ts'
 
 function executeEffectPause(
   ctx: CommandContext,
@@ -170,6 +171,8 @@ export const effectForceStopCommand = registerCommand({
 export const effectPauseCommand = registerCommand({
   name: 'effectPause',
   description: 'Preloads a normal-plane effect in a paused state until [effectStart].',
+  inspectGap: (args) =>
+    inspectProceduralEffectGap(parseEffectArgs(args)?.name, false, true),
   execute(ctx, args, raw, line) {
     executeEffectPause(ctx, args, raw, line, {
       commandName: 'effectPause',
@@ -204,6 +207,8 @@ export const effectStartCommand = registerCommand({
 export const fowardEffectPauseCommand = registerCommand({
   name: 'fowardEffectPause',
   description: 'Preloads a foreground-plane effect in a paused state until [fowardEffectStart].',
+  inspectGap: (args) =>
+    inspectProceduralEffectGap(parseEffectArgs(args)?.name, false, true),
   execute(ctx, args, raw, line) {
     executeEffectPause(ctx, args, raw, line, {
       commandName: 'fowardEffectPause',
@@ -238,6 +243,10 @@ export const fowardEffectStartCommand = registerCommand({
 export const charaEffectPauseCommand = registerCommand({
   name: 'charaEffectPause',
   description: 'Preloads a character-bound effect in a paused state until [charaEffectStart].',
+  inspectGap: (args) =>
+    args[0]?.trim()
+      ? inspectProceduralEffectGap(parseEffectArgs(args.slice(1))?.name, true, true)
+      : null,
   execute(ctx, args, raw, line) {
     executeEffectPause(ctx, args, raw, line, {
       commandName: 'charaEffectPause',
@@ -272,6 +281,8 @@ export const charaEffectStartCommand = registerCommand({
 export const backEffectPauseCommand = registerCommand({
   name: 'backEffectPause',
   description: 'Preloads a background-plane effect in a paused state until [backEffectStart].',
+  inspectGap: (args) =>
+    inspectProceduralEffectGap(parseEffectArgs(args)?.name, false, true),
   execute(ctx, args, raw, line) {
     executeEffectPause(ctx, args, raw, line, {
       commandName: 'backEffectPause',

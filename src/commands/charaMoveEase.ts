@@ -7,7 +7,7 @@ import {
   charaMoveScaleCommand,
   parseCharaMoveScaleArgs,
 } from './charaMoveScale.ts'
-import { parseNonNegativeFloat } from './parseArgs.ts'
+import { parseNonNegativeFloat } from './utils/parseArgs.ts'
 
 /**
  * Normalizes `[charaMoveEase]` arguments, including the single corpus 5-arg

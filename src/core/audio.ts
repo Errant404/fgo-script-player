@@ -1,3 +1,17 @@
+import {
+  ANALYSER_FFT_SIZE,
+  attachMediaGraph,
+  createHeadlessAudioMock,
+  flushFadingOutMap,
+  MAX_BUS_VOLUME,
+  type ManagedMediaTrack,
+  rampGainNode,
+  sampleAnalyser,
+  settleTrackHandle,
+  stopOrFadeTrack,
+  teardownMediaTrack,
+  waitMediaReady,
+} from './audioTrack.ts'
 import type {
   AssetLoaderController,
   AudioController,
@@ -7,109 +21,45 @@ import type {
   WaitHandle,
 } from './types.ts'
 
-interface ActiveBgmTrack {
+interface ActiveBgmTrack extends ManagedMediaTrack {
   name: string
-  src: string
-  element: HTMLAudioElement
-  sourceNode: MediaElementAudioSourceNode | null
-  gainNode: GainNode | null
-  analyserNode: AnalyserNode | null
+  region: Region
   targetGain: number
+  fadeSec: number
   pendingAutoplay: boolean
+  pendingMaterialize: boolean
 }
 
-interface ActiveSeTrack {
+interface ActiveSeTrack extends ManagedMediaTrack {
   id: string
-  element: HTMLAudioElement
-  sourceNode: MediaElementAudioSourceNode | null
-  gainNode: GainNode | null
   volume: number
+  fadeSec: number
   loop: boolean
-  resolveEnded: () => void
-  endedSettled: boolean
+  pendingPlay: boolean
+  pendingMaterialize: boolean
 }
 
-interface ActiveVoiceTrack {
+interface ActiveVoiceTrack extends ManagedMediaTrack {
   id: string
-  element: HTMLAudioElement
-  sourceNode: MediaElementAudioSourceNode | null
-  gainNode: GainNode | null
-  resolveEnded: () => void
-  endedSettled: boolean
+  volume: number
+  pendingPlay: boolean
 }
 
-function createHeadlessAudioMock(src: string): HTMLAudioElement {
-  const mock = {
-    paused: false,
-    currentTime: 0,
-    duration: 0,
-    src,
-    pause() {
-      mock.paused = true
-    },
-  }
-  return mock as unknown as HTMLAudioElement
+function clampDuration(sec: number | undefined): number {
+  return Math.max(0, Number.isFinite(sec) ? (sec as number) : 0)
 }
 
-function sampleAnalyser(
-  analyser: AnalyserNode | null,
-  buffer: Float32Array<ArrayBuffer>,
-): { rms: number; peak: number } {
-  if (!analyser) {
-    return { rms: 0, peak: 0 }
-  }
-  analyser.getFloatTimeDomainData(buffer)
-  let sumSq = 0
-  let peak = 0
-  for (let i = 0; i < buffer.length; i++) {
-    const sample = buffer[i]
-    const abs = Math.abs(sample)
-    if (abs > peak) peak = abs
-    sumSq += sample * sample
-  }
-  const rms = Math.sqrt(sumSq / buffer.length)
-  return { rms, peak }
-}
-
-// Web Audio AnalyserNode standard 2048-sample Float32 PCM time-domain window.
-const ANALYSER_FFT_SIZE = 2048
-// HTMLMediaElement.HAVE_FUTURE_DATA (readyState === 3) without requiring DOM globals in Node.
-const MEDIA_HAVE_FUTURE_DATA = 3
-// Standard normalized Web Audio user bus gain upper bound [0, 1].
-const MAX_BUS_VOLUME = 1
-
-/**
- * Waits until an HTMLAudioElement is ready to play (HAVE_FUTURE_DATA / canplay),
- * treating media `error` or `abort` as settled so loading never deadlocks.
- */
-function waitMediaReady(el: HTMLAudioElement): Promise<void> {
-  if (el.readyState >= MEDIA_HAVE_FUTURE_DATA || el.error) {
-    return Promise.resolve()
-  }
-  return new Promise<void>((resolve) => {
-    const done = () => {
-      el.removeEventListener('canplay', done)
-      el.removeEventListener('loadeddata', done)
-      el.removeEventListener('error', done)
-      el.removeEventListener('abort', done)
-      resolve()
-    }
-    el.addEventListener('canplay', done, { once: true })
-    el.addEventListener('loadeddata', done, { once: true })
-    el.addEventListener('error', done, { once: true })
-    el.addEventListener('abort', done, { once: true })
-  })
+function clampVolume(vol: number | undefined, fallback = 1): number {
+  return Math.max(0, Number.isFinite(vol) ? (vol as number) : fallback)
 }
 
 /**
  * Web Audio API + streaming `<audio>` engine:
  * - Streaming `<audio crossOrigin="anonymous" loop>` routed through
  *   `MediaElementAudioSourceNode -> GainNode -> AnalyserNode -> masterGain -> masterAnalyser -> destination`.
- * - Real-time PCM RMS & peak telemetry via `AnalyserNode.getFloatTimeDomainData`.
- * - Same-BGM re-trigger ramps `GainNode` without restarting or refetching.
- * - Opening `[soundStopAll]` stops all active playback without discarding
- *   silently prefetched BGM buffers.
- * - Catches `NotAllowedError` on autoplay block and resumes cleanly on first user gesture.
+ * - Shares `ManagedMediaTrack` / gain / teardown helpers from `./audioTrack.ts` across BGM, SE, and Voice.
+ * - Defers `<audio>` creation and playback while `playbackHeld` is active (loading / seek fast-forward)
+ *   so intermediate skipped cues never emit network bursts or sound before the landing frame renders.
  */
 export class AudioEngine implements AudioController {
   private readonly loader: AssetLoaderController
@@ -155,6 +105,7 @@ export class AudioEngine implements AudioController {
   >()
 
   private muted = false
+  private playbackHeld = false
   private masterVolume = 1.0
   private bgmVolume = 1.0
   private seVolume = 1.0
@@ -171,19 +122,14 @@ export class AudioEngine implements AudioController {
   }
 
   private ensureAudioGraph(): AudioContext | null {
-    if (this.audioCtx) {
-      return this.audioCtx
-    }
-    if (typeof window === 'undefined') {
-      return null
-    }
+    if (this.audioCtx) return this.audioCtx
+    if (typeof window === 'undefined') return null
+
     const Ctor =
       window.AudioContext ??
       (window as unknown as { webkitAudioContext?: typeof AudioContext })
         .webkitAudioContext
-    if (!Ctor) {
-      return null
-    }
+    if (!Ctor) return null
 
     const ctx = new Ctor()
     const masterGain = ctx.createGain()
@@ -223,20 +169,22 @@ export class AudioEngine implements AudioController {
     const ctx = this.audioCtx
     if (!ctx) return
     const now = ctx.currentTime
-    if (this.masterGain) {
-      this.masterGain.gain.setValueAtTime(
-        this.muted ? 0 : this.masterVolume,
-        now,
-      )
-    }
-    if (this.bgmBus) {
-      this.bgmBus.gain.setValueAtTime(this.bgmVolume, now)
-    }
-    if (this.seBus) {
-      this.seBus.gain.setValueAtTime(this.seVolume, now)
-    }
-    if (this.voiceBus) {
-      this.voiceBus.gain.setValueAtTime(this.voiceVolume, now)
+    this.masterGain?.gain.setValueAtTime(
+      this.muted || this.playbackHeld ? 0 : this.masterVolume,
+      now,
+    )
+    this.bgmBus?.gain.setValueAtTime(this.bgmVolume, now)
+    this.seBus?.gain.setValueAtTime(this.seVolume, now)
+    this.voiceBus?.gain.setValueAtTime(this.voiceVolume, now)
+  }
+
+  private async resumeAudioContext(): Promise<void> {
+    if (this.audioCtx && this.audioCtx.state === 'suspended') {
+      try {
+        await this.audioCtx.resume()
+      } catch {
+        // Autoplay policy may block resume until user interaction.
+      }
     }
   }
 
@@ -263,105 +211,113 @@ export class AudioEngine implements AudioController {
   ): Promise<void> {
     const region = opts?.region ?? this.defaultRegion
     const instant = opts?.instant ?? false
-    const safeFadeSec = Math.max(0, Number.isFinite(fadeSec) ? fadeSec : 0)
-    const safeVolume = Math.max(0, Number.isFinite(volume) ? volume : 1)
+    const safeFadeSec = clampDuration(fadeSec)
+    const safeVolume = clampVolume(volume)
     const ctx = this.ensureAudioGraph()
 
-    // Same-BGM re-trigger: smooth GainNode ramp without restarting or refetching.
+    // Same-BGM re-trigger: update gain smoothly without restarting or refetching.
     if (this.activeBgm && this.activeBgm.name === name) {
       this.activeBgm.targetGain = safeVolume
-      const gainNode = this.activeBgm.gainNode
-      if (ctx && gainNode) {
-        const now = ctx.currentTime
-        const currentVal = gainNode.gain.value
-        gainNode.gain.cancelScheduledValues(now)
-        gainNode.gain.setValueAtTime(currentVal, now)
-        if (instant || safeFadeSec <= 0) {
-          gainNode.gain.setValueAtTime(safeVolume, now)
-        } else {
-          gainNode.gain.linearRampToValueAtTime(safeVolume, now + safeFadeSec)
-        }
-      }
+      this.activeBgm.fadeSec = instant ? 0 : safeFadeSec
+      rampGainNode(ctx, this.activeBgm.gainNode, safeVolume, safeFadeSec, instant)
       return
     }
 
-    // Switching to a different BGM: stop previous track cleanly first.
     this.stopBgm(0)
-
     const src = this.loader.getBgmUrl(region, name)
+
     if (typeof Audio === 'undefined') {
-      // Headless Node unit-test fallback (no DOM Audio element).
       this.activeBgm = {
         name,
+        region,
         src,
         element: createHeadlessAudioMock(src),
         sourceNode: null,
         gainNode: null,
         analyserNode: null,
         targetGain: safeVolume,
-        pendingAutoplay: false,
+        fadeSec: instant ? 0 : safeFadeSec,
+        pendingAutoplay: this.playbackHeld,
+        pendingMaterialize: false,
       }
       return
     }
 
-    const prefetchKey = `${region}:${name}`
-    const prefetched = this.prefetchedBgm.get(prefetchKey)
-    let element: HTMLAudioElement
-    if (prefetched) {
-      this.prefetchedBgm.delete(prefetchKey)
-      element = prefetched
-      element.loop = true
-    } else {
-      element = new Audio()
-      element.crossOrigin = 'anonymous'
-      element.loop = true
-      element.preload = 'auto'
-      element.src = src
-    }
-
-    let sourceNode: MediaElementAudioSourceNode | null = null
-    let gainNode: GainNode | null = null
-    let analyserNode: AnalyserNode | null = null
-
-    if (ctx && this.bgmBus) {
-      sourceNode = ctx.createMediaElementSource(element)
-      gainNode = ctx.createGain()
-      analyserNode = ctx.createAnalyser()
-      analyserNode.fftSize = ANALYSER_FFT_SIZE
-
-      const now = ctx.currentTime
-      const startGain = instant || safeFadeSec <= 0 ? safeVolume : 0
-      gainNode.gain.setValueAtTime(startGain, now)
-
-      sourceNode.connect(gainNode)
-      gainNode.connect(analyserNode)
-      analyserNode.connect(this.bgmBus)
+    // While loading / seeking with instant=true, defer creating `<audio>` and firing
+    // HTTP requests until the surviving track is committed at landing step.
+    if (this.playbackHeld && instant) {
+      this.activeBgm = {
+        name,
+        region,
+        src,
+        element: null,
+        sourceNode: null,
+        gainNode: null,
+        analyserNode: null,
+        targetGain: safeVolume,
+        fadeSec: 0,
+        pendingAutoplay: true,
+        pendingMaterialize: true,
+      }
+      return
     }
 
     const track: ActiveBgmTrack = {
       name,
+      region,
       src,
-      element,
-      sourceNode,
-      gainNode,
-      analyserNode,
+      element: null,
+      sourceNode: null,
+      gainNode: null,
+      analyserNode: null,
       targetGain: safeVolume,
-      pendingAutoplay: false,
+      fadeSec: instant ? 0 : safeFadeSec,
+      pendingAutoplay: this.playbackHeld,
+      pendingMaterialize: false,
     }
     this.activeBgm = track
+    await this.startBgmTrack(track, instant)
+  }
+
+  private async startBgmTrack(
+    track: ActiveBgmTrack,
+    instant: boolean,
+  ): Promise<void> {
+    const ctx = this.ensureAudioGraph()
+    const prefetchKey = `${track.region}:${track.name}`
+    const prefetched = this.prefetchedBgm.get(prefetchKey)
+    const element = prefetched ?? new Audio()
+    if (prefetched) {
+      this.prefetchedBgm.delete(prefetchKey)
+    } else {
+      element.crossOrigin = 'anonymous'
+      element.preload = 'auto'
+      element.src = track.src
+    }
+    element.loop = true
+
+    const startGain = instant || track.fadeSec <= 0 ? track.targetGain : 0
+    const nodes = attachMediaGraph(ctx, this.bgmBus, element, startGain, true)
+    track.element = element
+    track.sourceNode = nodes.sourceNode
+    track.gainNode = nodes.gainNode
+    track.analyserNode = nodes.analyserNode
+    track.pendingMaterialize = false
 
     await waitMediaReady(element)
-    // Abort if stopAll() or another playBgm() superseded this track while loading.
     if (this.activeBgm !== track) {
+      teardownMediaTrack(ctx, track)
+      return
+    }
+    if (this.playbackHeld) {
+      track.pendingAutoplay = true
       return
     }
 
-    if (ctx && ctx.state === 'suspended') {
-      try {
-        await ctx.resume()
-      } catch {
-        // Autoplay policy may block resume until user interaction.
-      }
+    await this.resumeAudioContext()
+    if (this.activeBgm !== track || this.playbackHeld) {
+      if (this.activeBgm === track) track.pendingAutoplay = true
+      return
     }
 
     try {
@@ -373,78 +329,31 @@ export class AudioEngine implements AudioController {
       }
     }
 
-    if (this.activeBgm !== track) {
-      return
-    }
-
-    if (ctx && gainNode) {
-      const now = ctx.currentTime
-      gainNode.gain.cancelScheduledValues(now)
-      if (instant || safeFadeSec <= 0) {
-        gainNode.gain.setValueAtTime(safeVolume, now)
-      } else {
-        gainNode.gain.setValueAtTime(0, now)
-        gainNode.gain.linearRampToValueAtTime(safeVolume, now + safeFadeSec)
-      }
+    if (this.activeBgm === track) {
+      rampGainNode(
+        ctx,
+        track.gainNode,
+        track.targetGain,
+        track.fadeSec,
+        instant,
+        !instant && track.fadeSec > 0,
+      )
     }
   }
 
   stopBgm(fadeOutSec = 0): void {
-    const safeFade = Math.max(0, Number.isFinite(fadeOutSec) ? fadeOutSec : 0)
-
+    const safeFade = clampDuration(fadeOutSec)
     if (safeFade <= 0) {
-      this.flushFadingOutBgm()
+      flushFadingOutMap(this.fadingOutBgm, (t) => teardownMediaTrack(this.audioCtx, t))
     }
 
     const track = this.activeBgm
     if (!track) return
     this.activeBgm = null
 
-    const ctx = this.audioCtx
-
-    if (ctx && track.gainNode && safeFade > 0) {
-      const now = ctx.currentTime
-      track.gainNode.gain.cancelScheduledValues(now)
-      track.gainNode.gain.setValueAtTime(track.gainNode.gain.value, now)
-      track.gainNode.gain.linearRampToValueAtTime(0, now + safeFade)
-      const timer = setTimeout(() => {
-        this.fadingOutBgm.delete(track)
-        this.teardownBgmTrack(track)
-      }, Math.ceil(safeFade * 1000))
-      this.fadingOutBgm.set(track, timer)
-      return
-    }
-
-    this.teardownBgmTrack(track)
-  }
-
-  private flushFadingOutBgm(): void {
-    for (const [track, timer] of this.fadingOutBgm) {
-      clearTimeout(timer)
-      this.teardownBgmTrack(track)
-    }
-    this.fadingOutBgm.clear()
-  }
-
-  private teardownBgmTrack(track: ActiveBgmTrack): void {
-    if (this.audioCtx && track.gainNode) {
-      const now = this.audioCtx.currentTime
-      track.gainNode.gain.cancelScheduledValues(now)
-      track.gainNode.gain.setValueAtTime(0, now)
-    }
-    try {
-      track.element.pause()
-      track.element.currentTime = 0
-    } catch {
-      // Ignore if element is a mock or uninitialized.
-    }
-    try {
-      track.sourceNode?.disconnect()
-      track.gainNode?.disconnect()
-      track.analyserNode?.disconnect()
-    } catch {
-      // Ignore disconnect errors on already-disconnected nodes.
-    }
+    stopOrFadeTrack(this.audioCtx, track, safeFade, this.fadingOutBgm, (t) =>
+      teardownMediaTrack(this.audioCtx, t),
+    )
   }
 
   async playSe(
@@ -452,8 +361,8 @@ export class AudioEngine implements AudioController {
     url: string,
     opts?: { volume?: number; fadeSec?: number; loop?: boolean; instant?: boolean },
   ): Promise<WaitHandle> {
-    const volume = Math.max(0, Number.isFinite(opts?.volume) ? (opts?.volume as number) : 1)
-    const fadeSec = Math.max(0, Number.isFinite(opts?.fadeSec) ? (opts?.fadeSec as number) : 0)
+    const volume = clampVolume(opts?.volume)
+    const fadeSec = clampDuration(opts?.fadeSec)
     const loop = opts?.loop ?? false
     const instant = opts?.instant ?? false
     const ctx = this.ensureAudioGraph()
@@ -463,69 +372,58 @@ export class AudioEngine implements AudioController {
       resolveEnded = resolve
     })
 
-    if (typeof Audio === 'undefined') {
-      const mockTrack: ActiveSeTrack = {
-        id,
-        element: createHeadlessAudioMock(url),
-        sourceNode: null,
-        gainNode: null,
-        volume,
-        loop,
-        resolveEnded: () => {
-          if (!mockTrack.endedSettled) {
-            mockTrack.endedSettled = true
-            resolveEnded()
-          }
-        },
-        endedSettled: false,
-      }
-      this.activeSe.add(mockTrack)
-      return {
-        promise: endedPromise,
-        settleNow: () => mockTrack.resolveEnded(),
-      }
-    }
-
-    const element = new Audio()
-    element.crossOrigin = 'anonymous'
-    element.loop = loop
-    element.preload = 'auto'
-    element.src = url
-
-    let sourceNode: MediaElementAudioSourceNode | null = null
-    let gainNode: GainNode | null = null
-
-    if (ctx && this.seBus) {
-      sourceNode = ctx.createMediaElementSource(element)
-      gainNode = ctx.createGain()
-      const now = ctx.currentTime
-      const startGain = instant || fadeSec <= 0 ? volume : 0
-      gainNode.gain.setValueAtTime(startGain, now)
-      sourceNode.connect(gainNode)
-      gainNode.connect(this.seBus)
-    }
-
     const track: ActiveSeTrack = {
       id,
-      element,
-      sourceNode,
-      gainNode,
+      src: url,
+      element: typeof Audio === 'undefined' ? createHeadlessAudioMock(url) : null,
+      sourceNode: null,
+      gainNode: null,
       volume,
+      fadeSec: instant ? 0 : fadeSec,
       loop,
-      resolveEnded: () => {
-        if (!track.endedSettled) {
-          track.endedSettled = true
-          resolveEnded()
-        }
-      },
+      pendingPlay: this.playbackHeld,
+      pendingMaterialize: typeof Audio !== 'undefined' && this.playbackHeld && instant,
       endedSettled: false,
+      resolveEnded,
     }
     this.activeSe.add(track)
+
+    if (typeof Audio === 'undefined' || track.pendingMaterialize) {
+      return {
+        promise: endedPromise,
+        settleNow: () => settleTrackHandle(track),
+      }
+    }
+
+    await this.startSeTrack(track, ctx, instant)
+    return {
+      promise: endedPromise,
+      settleNow: () => settleTrackHandle(track),
+    }
+  }
+
+  private async startSeTrack(
+    track: ActiveSeTrack,
+    ctx: AudioContext | null,
+    instant: boolean,
+  ): Promise<void> {
+    const element = new Audio()
+    element.crossOrigin = 'anonymous'
+    element.loop = track.loop
+    element.preload = 'auto'
+    element.src = track.src
+
+    const startGain = instant || track.fadeSec <= 0 ? track.volume : 0
+    const nodes = attachMediaGraph(ctx, this.seBus, element, startGain, false)
+    track.element = element
+    track.sourceNode = nodes.sourceNode
+    track.gainNode = nodes.gainNode
+    track.pendingMaterialize = false
 
     const onFinished = () => {
       this.teardownSeTrack(track)
     }
-    if (!loop) {
+    if (!track.loop) {
       element.addEventListener('ended', onFinished, { once: true })
     }
     element.addEventListener('error', onFinished, { once: true })
@@ -533,43 +431,38 @@ export class AudioEngine implements AudioController {
 
     await waitMediaReady(element)
     if (!this.activeSe.has(track)) {
-      track.resolveEnded()
-      return { promise: Promise.resolve(), settleNow: () => {} }
+      this.teardownSeTrack(track)
+      return
+    }
+    if (this.playbackHeld) {
+      track.pendingPlay = true
+      return
     }
 
-    if (ctx && ctx.state === 'suspended') {
-      try {
-        await ctx.resume()
-      } catch {
-        // Autoplay policy may block resume until user interaction.
-      }
-      if (!this.activeSe.has(track)) {
-        this.teardownSeTrack(track)
-        return { promise: Promise.resolve(), settleNow: () => {} }
-      }
+    await this.resumeAudioContext()
+    if (!this.activeSe.has(track) || this.playbackHeld) {
+      if (!this.activeSe.has(track)) this.teardownSeTrack(track)
+      else track.pendingPlay = true
+      return
     }
 
-    if (ctx && gainNode && !instant && fadeSec > 0) {
-      const now = ctx.currentTime
-      gainNode.gain.cancelScheduledValues(now)
-      gainNode.gain.setValueAtTime(0, now)
-      gainNode.gain.linearRampToValueAtTime(volume, now + fadeSec)
-    }
+    rampGainNode(
+      ctx,
+      track.gainNode,
+      track.volume,
+      track.fadeSec,
+      instant,
+      !instant && track.fadeSec > 0,
+    )
 
     try {
       await element.play()
+      track.pendingPlay = false
       if (!this.activeSe.has(track)) {
         this.teardownSeTrack(track)
-        return { promise: Promise.resolve(), settleNow: () => {} }
       }
     } catch {
-      // If playback fails (e.g. decode error or blocked), settle wait handle so [wait se] never deadlocks.
       this.teardownSeTrack(track)
-    }
-
-    return {
-      promise: endedPromise,
-      settleNow: () => track.resolveEnded(),
     }
   }
 
@@ -579,99 +472,45 @@ export class AudioEngine implements AudioController {
     durationSec = 0,
     instant = false,
   ): void {
-    const safeVolume = Math.max(0, Number.isFinite(volume) ? volume : 1)
-    const safeDuration = Math.max(
-      0,
-      Number.isFinite(durationSec) ? durationSec : 0,
-    )
+    const safeVolume = clampVolume(volume)
+    const safeDuration = clampDuration(durationSec)
 
     for (const track of this.activeSe) {
       if (track.id !== id) continue
       track.volume = safeVolume
-      if (this.audioCtx && track.gainNode) {
-        const now = this.audioCtx.currentTime
-        track.gainNode.gain.cancelScheduledValues(now)
-        if (instant || safeDuration <= 0) {
-          track.gainNode.gain.setValueAtTime(safeVolume, now)
-        } else {
-          track.gainNode.gain.setValueAtTime(track.gainNode.gain.value, now)
-          track.gainNode.gain.linearRampToValueAtTime(
-            safeVolume,
-            now + safeDuration,
-          )
-        }
-      }
+      rampGainNode(this.audioCtx, track.gainNode, safeVolume, safeDuration, instant)
     }
   }
 
   getSeTrackVolume(id: string): number | undefined {
     for (const track of this.activeSe) {
-      if (track.id === id) {
-        return track.volume
-      }
+      if (track.id === id) return track.volume
     }
     return undefined
   }
 
   stopSe(id?: string, fadeOutSec = 0): void {
-    const safeFade = Math.max(0, Number.isFinite(fadeOutSec) ? fadeOutSec : 0)
-
+    const safeFade = clampDuration(fadeOutSec)
     if (safeFade <= 0) {
-      for (const [track, timer] of Array.from(this.fadingOutSe.entries())) {
-        if (id === undefined || track.id === id) {
-          clearTimeout(timer)
-          this.fadingOutSe.delete(track)
-          this.teardownSeTrack(track)
-        }
-      }
+      flushFadingOutMap(
+        this.fadingOutSe,
+        (t) => this.teardownSeTrack(t),
+        (t) => id === undefined || t.id === id,
+      )
     }
 
-    const targets = Array.from(this.activeSe).filter(
-      (track) => id === undefined || track.id === id,
-    )
-
-    for (const track of targets) {
+    for (const track of Array.from(this.activeSe)) {
+      if (id !== undefined && track.id !== id) continue
       this.activeSe.delete(track)
-      if (this.audioCtx && track.gainNode && safeFade > 0) {
-        const now = this.audioCtx.currentTime
-        track.gainNode.gain.cancelScheduledValues(now)
-        track.gainNode.gain.setValueAtTime(track.gainNode.gain.value, now)
-        track.gainNode.gain.linearRampToValueAtTime(0, now + safeFade)
-        const timer = setTimeout(() => {
-          this.fadingOutSe.delete(track)
-          this.teardownSeTrack(track)
-        }, Math.ceil(safeFade * 1000))
-        this.fadingOutSe.set(track, timer)
-      } else {
-        this.teardownSeTrack(track)
-      }
+      stopOrFadeTrack(this.audioCtx, track, safeFade, this.fadingOutSe, (t) =>
+        this.teardownSeTrack(t),
+      )
     }
   }
 
   private teardownSeTrack(track: ActiveSeTrack): void {
     this.activeSe.delete(track)
-    track.resolveEnded()
-    if (this.audioCtx && track.gainNode) {
-      const now = this.audioCtx.currentTime
-      track.gainNode.gain.cancelScheduledValues(now)
-      track.gainNode.gain.setValueAtTime(0, now)
-    }
-    try {
-      track.element.pause()
-      track.element.currentTime = 0
-    } catch {
-      // Ignore
-    }
-    try {
-      track.sourceNode?.disconnect()
-      track.gainNode?.disconnect()
-    } catch {
-      // Ignore
-    }
-    if (!track.endedSettled) {
-      track.endedSettled = true
-      track.resolveEnded()
-    }
+    teardownMediaTrack(this.audioCtx, track)
   }
 
   async playVoice(
@@ -684,69 +523,50 @@ export class AudioEngine implements AudioController {
       return { promise: Promise.resolve(), settleNow: () => {} }
     }
 
-    const volume = Math.max(0, opts?.volume ?? 1)
+    const volume = clampVolume(opts?.volume)
     const ctx = this.ensureAudioGraph()
-
     let resolveEnded!: () => void
     const promise = new Promise<void>((resolve) => {
       resolveEnded = resolve
     })
 
-    if (typeof Audio === 'undefined') {
-      const track: ActiveVoiceTrack = {
-        id,
-        element: createHeadlessAudioMock(url),
-        sourceNode: null,
-        gainNode: null,
-        resolveEnded,
-        endedSettled: false,
-      }
-      this.activeVoice = track
-      return {
-        promise,
-        settleNow: () => {
-          if (this.activeVoice === track) {
-            this.stopVoice(0)
-          } else if (!track.endedSettled) {
-            track.endedSettled = true
-            track.resolveEnded()
-          }
-        },
+    const track: ActiveVoiceTrack = {
+      id,
+      src: url,
+      element: typeof Audio === 'undefined' ? createHeadlessAudioMock(url) : new Audio(),
+      sourceNode: null,
+      gainNode: null,
+      volume,
+      pendingPlay: this.playbackHeld,
+      endedSettled: false,
+      resolveEnded,
+    }
+    const settleNow = () => {
+      if (this.activeVoice === track) {
+        this.stopVoice(0)
+      } else {
+        settleTrackHandle(track)
       }
     }
 
-    const element = new Audio()
+    this.activeVoice = track
+    if (typeof Audio === 'undefined') {
+      return { promise, settleNow }
+    }
+
+    const element = track.element!
     element.crossOrigin = 'anonymous'
     element.preload = 'auto'
     element.src = url
 
-    let sourceNode: MediaElementAudioSourceNode | null = null
-    let gainNode: GainNode | null = null
-
-    if (ctx && this.voiceBus) {
-      sourceNode = ctx.createMediaElementSource(element)
-      gainNode = ctx.createGain()
-      gainNode.gain.setValueAtTime(volume, ctx.currentTime)
-      sourceNode.connect(gainNode)
-      gainNode.connect(this.voiceBus)
-    }
-
-    const track: ActiveVoiceTrack = {
-      id,
-      element,
-      sourceNode,
-      gainNode,
-      resolveEnded,
-      endedSettled: false,
-    }
-    this.activeVoice = track
+    const nodes = attachMediaGraph(ctx, this.voiceBus, element, volume, false)
+    track.sourceNode = nodes.sourceNode
+    track.gainNode = nodes.gainNode
 
     element.addEventListener(
       'ended',
       () => {
-        if (this.activeVoice === track) {
-          this.stopVoice(0)
-        }
+        if (this.activeVoice === track) this.stopVoice(0)
       },
       { once: true },
     )
@@ -770,87 +590,38 @@ export class AudioEngine implements AudioController {
       return { promise: Promise.resolve(), settleNow: () => {} }
     }
 
-    try {
-      await element.play()
-    } catch {
-      if (this.activeVoice === track) {
-        this.stopVoice(0)
+    if (this.playbackHeld) {
+      track.pendingPlay = true
+    } else {
+      try {
+        await element.play()
+        track.pendingPlay = false
+      } catch {
+        if (this.activeVoice === track) this.stopVoice(0)
       }
     }
 
-    return {
-      promise,
-      settleNow: () => {
-        if (this.activeVoice === track) {
-          this.stopVoice(0)
-        } else if (!track.endedSettled) {
-          track.endedSettled = true
-          track.resolveEnded()
-        }
-      },
-    }
+    return { promise, settleNow }
   }
 
   stopVoice(fadeOutSec = 0): void {
-    const safeFade = Math.max(0, Number.isFinite(fadeOutSec) ? fadeOutSec : 0)
-
+    const safeFade = clampDuration(fadeOutSec)
     if (safeFade <= 0) {
-      for (const [fadingTrack, timer] of this.fadingOutVoice) {
-        clearTimeout(timer)
-        this.teardownVoiceTrack(fadingTrack)
-      }
-      this.fadingOutVoice.clear()
+      flushFadingOutMap(this.fadingOutVoice, (t) =>
+        teardownMediaTrack(this.audioCtx, t),
+      )
     }
 
     const track = this.activeVoice
     if (!track) return
     this.activeVoice = null
 
-    const ctx = this.audioCtx
-    if (ctx && track.gainNode && safeFade > 0) {
-      const now = ctx.currentTime
-      track.gainNode.gain.cancelScheduledValues(now)
-      track.gainNode.gain.setValueAtTime(track.gainNode.gain.value, now)
-      track.gainNode.gain.linearRampToValueAtTime(0, now + safeFade)
-      const timer = setTimeout(() => {
-        this.fadingOutVoice.delete(track)
-        this.teardownVoiceTrack(track)
-      }, Math.ceil(safeFade * 1000))
-      this.fadingOutVoice.set(track, timer)
-      return
-    }
-
-    this.teardownVoiceTrack(track)
+    stopOrFadeTrack(this.audioCtx, track, safeFade, this.fadingOutVoice, (t) =>
+      teardownMediaTrack(this.audioCtx, t),
+    )
   }
 
-  private teardownVoiceTrack(track: ActiveVoiceTrack): void {
-    if (this.audioCtx && track.gainNode) {
-      const now = this.audioCtx.currentTime
-      track.gainNode.gain.cancelScheduledValues(now)
-      track.gainNode.gain.setValueAtTime(0, now)
-    }
-    try {
-      track.element.pause()
-      track.element.currentTime = 0
-    } catch {
-      // Ignore
-    }
-    try {
-      track.sourceNode?.disconnect()
-      track.gainNode?.disconnect()
-    } catch {
-      // Ignore
-    }
-    if (!track.endedSettled) {
-      track.endedSettled = true
-      track.resolveEnded()
-    }
-  }
-
-  /**
-   * Immediately silences and stops ALL active audio channels (BGM, SE, Voice),
-   * while preserving silently prefetched BGM buffers.
-   */
+  /** Immediately silences and stops ALL active audio channels while preserving prefetched BGM. */
   stopAll(): void {
     this.stopBgm(0)
     this.stopSe(undefined, 0)
@@ -858,13 +629,9 @@ export class AudioEngine implements AudioController {
     this.stopAllCount += 1
   }
 
-  /**
-   * Linearly fades out and stops ALL active audio channels (BGM, SE, Voice)
-   * over `fadeOutSec` seconds, while preserving silently prefetched BGM buffers.
-   * When `fadeOutSec <= 0`, delegates immediately to `stopAll()`.
-   */
+  /** Linearly fades out and stops ALL active audio channels over `fadeOutSec` seconds. */
   stopAllFade(fadeOutSec = 0): void {
-    const safeFade = Math.max(0, Number.isFinite(fadeOutSec) ? fadeOutSec : 0)
+    const safeFade = clampDuration(fadeOutSec)
     if (safeFade <= 0) {
       this.stopAll()
       return
@@ -879,19 +646,16 @@ export class AudioEngine implements AudioController {
     const track = this.activeBgm
     if (!track) return null
     const { rms, peak } = sampleAnalyser(track.analyserNode, this.bgmBuffer)
+    const el = track.element
     return {
       name: track.name,
       src: track.src,
       currentGain: track.gainNode ? track.gainNode.gain.value : track.targetGain,
       targetGain: track.targetGain,
-      paused: track.element.paused,
-      playing: !track.element.paused && !track.pendingAutoplay,
-      currentTime: Number.isFinite(track.element.currentTime)
-        ? track.element.currentTime
-        : 0,
-      duration: Number.isFinite(track.element.duration)
-        ? track.element.duration
-        : 0,
+      paused: el ? el.paused : true,
+      playing: Boolean(el && !el.paused && !track.pendingAutoplay),
+      currentTime: el && Number.isFinite(el.currentTime) ? el.currentTime : 0,
+      duration: el && Number.isFinite(el.duration) ? el.duration : 0,
       rms,
       peak,
     }
@@ -916,7 +680,9 @@ export class AudioEngine implements AudioController {
       activeSeIds: Array.from(this.activeSe, (t) => t.id),
       seRms,
       sePeak,
-      voicePlaying: this.activeVoice !== null && !this.activeVoice.element.paused,
+      voicePlaying: Boolean(
+        this.activeVoice?.element && !this.activeVoice.element.paused,
+      ),
       voiceId: this.activeVoice?.id ?? null,
       voiceRms,
       voicePeak,
@@ -958,23 +724,78 @@ export class AudioEngine implements AudioController {
     this.applyBusVolumes()
   }
 
+  /**
+   * Holds or releases audio element playback while loading or fast-forwarding a seek.
+   * Tracks queued with `instant=true` defer `<audio>` creation until released so intermediate
+   * skipped tracks incur zero network or playback work.
+   */
+  setPlaybackHeld(held: boolean): void {
+    const nextHeld = Boolean(held)
+    if (this.playbackHeld === nextHeld) return
+    this.playbackHeld = nextHeld
+    this.applyBusVolumes()
+    if (!nextHeld) {
+      void this.resumeHeldTracks()
+    }
+  }
+
+  private async resumeHeldTracks(): Promise<void> {
+    if (this.playbackHeld) return
+    await this.resumeAudioContext()
+    if (this.playbackHeld) return
+
+    const bgmTrack = this.activeBgm
+    if (bgmTrack && bgmTrack.pendingAutoplay) {
+      if (bgmTrack.pendingMaterialize) {
+        await this.startBgmTrack(bgmTrack, true)
+      } else if (typeof Audio === 'undefined' || !bgmTrack.element) {
+        bgmTrack.pendingAutoplay = false
+      } else {
+        try {
+          await bgmTrack.element.play()
+          bgmTrack.pendingAutoplay = false
+        } catch (err) {
+          if (err instanceof DOMException && err.name === 'NotAllowedError') {
+            bgmTrack.pendingAutoplay = true
+          }
+        }
+      }
+    }
+
+    for (const seTrack of Array.from(this.activeSe)) {
+      if (!seTrack.pendingPlay) continue
+      if (seTrack.pendingMaterialize) {
+        void this.startSeTrack(seTrack, this.ensureAudioGraph(), true)
+      } else if (typeof Audio === 'undefined' || !seTrack.element) {
+        seTrack.pendingPlay = false
+      } else {
+        try {
+          await seTrack.element.play()
+          seTrack.pendingPlay = false
+        } catch {
+          if (this.activeSe.has(seTrack)) this.teardownSeTrack(seTrack)
+        }
+      }
+    }
+
+    const voiceTrack = this.activeVoice
+    if (voiceTrack && voiceTrack.pendingPlay) {
+      if (typeof Audio === 'undefined' || !voiceTrack.element) {
+        voiceTrack.pendingPlay = false
+      } else {
+        try {
+          await voiceTrack.element.play()
+          voiceTrack.pendingPlay = false
+        } catch {
+          if (this.activeVoice === voiceTrack) this.stopVoice(0)
+        }
+      }
+    }
+  }
+
   async resumeOnUserGesture(): Promise<void> {
-    if (this.audioCtx && this.audioCtx.state === 'suspended') {
-      try {
-        await this.audioCtx.resume()
-      } catch {
-        // Ignore
-      }
-    }
-    const track = this.activeBgm
-    if (track && track.pendingAutoplay) {
-      try {
-        await track.element.play()
-        track.pendingAutoplay = false
-      } catch {
-        // Ignore
-      }
-    }
+    if (this.playbackHeld) return
+    await this.resumeHeldTracks()
   }
 
   dispose(): void {
@@ -998,5 +819,6 @@ export class AudioEngine implements AudioController {
     this.seBus = null
     this.seAnalyser = null
     this.voiceBus = null
+    this.voiceAnalyser = null
   }
 }

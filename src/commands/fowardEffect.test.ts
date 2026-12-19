@@ -121,7 +121,9 @@ describe('[fowardEffect] command', () => {
     await stepPromise
 
     expect(overlay.getActiveEffects()).toEqual([])
-    expect(runtime.getState().gaps).toEqual([])
+    expect(runtime.getState().gaps).toEqual([
+      expect.objectContaining({ command: 'fowardEffect', level: 'degraded' }),
+    ])
 
     overlay.destroy()
     runtime.dispose()

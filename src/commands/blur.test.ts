@@ -104,7 +104,9 @@ describe('[blur] and [blurOff] commands', () => {
 
     runtime.loadParsedScript(parseScript(script, 'JP', '0300050610'))
     const s1 = await runtime.nextStep()
-    expect(s1.gaps).toHaveLength(0)
+    expect(s1.gaps).toEqual([
+      expect.objectContaining({ command: 'blur', level: 'degraded' }),
+    ])
     expect(camera.getBlurState().active).toBe(true)
     expect(camera.getBlurState().type).toBe('lens')
 
@@ -117,7 +119,9 @@ describe('[blur] and [blurOff] commands', () => {
 
     // Step 2: [blurOff lens 0.5] fades down to 0 and clears
     const s2 = await runtime.nextStep()
-    expect(s2.gaps).toHaveLength(0)
+    expect(s2.gaps).toEqual([
+      expect.objectContaining({ command: 'blur', level: 'degraded' }),
+    ])
     camera.update(0.25)
     expect(camera.getBlurState().strength).toBeCloseTo(2)
     camera.update(0.25)

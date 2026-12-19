@@ -134,7 +134,12 @@ describe('Grail Front warBoard commands', () => {
 
     await runtime.nextStep()
     let st = runtime.getState()
-    expect(st.gaps).toHaveLength(0)
+    expect(st.gaps.map((g) => [g.command, g.level])).toEqual([
+      ['warBoardTalkScreen', 'unimplemented'],
+      ['warEventScript', 'unimplemented'],
+      ['warMoveCameraPiece', 'unimplemented'],
+      ['warEffectPiece', 'unimplemented'],
+    ])
     expect(st.warBoard).toEqual({
       talkScreen: true,
       activePieceEffects: {

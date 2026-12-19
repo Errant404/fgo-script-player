@@ -105,3 +105,48 @@ describe('AssetLoader.loadSvtScript', () => {
     })
   })
 })
+
+describe('AssetLoader + asset_storage.json routing', () => {
+  it('resolves exact CDN URLs, _fs variants, voice banks, BGM case, and Movie existence when seeded', () => {
+    const loader = new AssetLoader()
+    loader.seedAssetStorage('JP', [
+      { path: 'Back/back93400', folder: 'Back', fileName: 'back93400' },
+      { path: 'Image/cut258_scope', folder: 'Image', fileName: 'cut258_scope' },
+      { path: 'Image/cut258_scope_fs', folder: 'Image', fileName: 'cut258_scope_fs' },
+      { path: 'CharaFigure/8001000', folder: 'CharaFigure', fileName: '8001000' },
+      {
+        path: 'Audio/Bgm/BGM_EVENT_11.cpk.bytes',
+        folder: 'Audio/Bgm',
+        fileName: 'BGM_EVENT_11.cpk.bytes',
+      },
+      {
+        path: 'Audio/ChrVoice_1000100.cpk.bytes',
+        folder: 'Audio',
+        fileName: 'ChrVoice_1000100.cpk.bytes',
+      },
+      { path: 'Movie/talk_mov001.usm', folder: 'Movie', fileName: 'talk_mov001.usm' },
+    ])
+
+    expect(loader.getImageUrl('JP', '93400')).toBe(
+      'https://static.atlasacademy.io/JP/Back/back93400.png',
+    )
+    expect(loader.getImageUrl('JP', '8001000')).toBe(
+      'https://static.atlasacademy.io/JP/CharaFigure/8001000/8001000.png',
+    )
+    expect(loader.resolveFullScreenImageName('JP', 'cut258_scope')).toBe(
+      'cut258_scope_fs',
+    )
+    expect(loader.getBgmUrl('JP', 'bgm_event_11')).toBe(
+      'https://static.atlasacademy.io/JP/Audio/Bgm/BGM_EVENT_11/BGM_EVENT_11.mp3',
+    )
+    expect(loader.getVoiceUrl('JP', '1000100_0_M010')).toBe(
+      'https://static.atlasacademy.io/JP/Audio/ChrVoice_1000100/0_M010.mp3',
+    )
+    expect(loader.getVoiceFallbackUrl('JP', '1000100_0_M010')).toBeNull()
+    expect(loader.getMovieUrl('JP', 'talk_mov001')).toBe(
+      'https://static.atlasacademy.io/JP/Movie/talk_mov001.mp4',
+    )
+    expect(loader.hasMovie('JP', 'talk_mov001')).toBe(true)
+    expect(loader.hasMovie('JP', 'nonexistent_mov')).toBe(false)
+  })
+})

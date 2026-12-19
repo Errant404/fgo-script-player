@@ -16,8 +16,8 @@ import { parseFlashOutArgs } from './flashout.ts'
  *     fade-out duration in seconds.
  *
  * ## Semantics
- * Immediately stops any active looping `[flashin loop ...]` pulse or persistent
- * `[flashin once ... <endColor>]` overlay on the PixiJS v8 `OverlayLayer`
+ * Immediately stops any active looping `[flashin loop ...]` pulse or still-running
+ * `[flashin once ...]` overlay on the PixiJS v8 `OverlayLayer`
  * (`stage.stopFlash(0, true)` for 0-arg, or `stage.stopFlash(durationSec, ctx.instant)`
  * when an explicit duration is provided), resetting `flashState` to `alpha = 0`,
  * `active = false`, `phase = 'idle'` and settling any pending `'flash'` wait handle.

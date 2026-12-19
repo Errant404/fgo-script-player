@@ -4,7 +4,7 @@ import {
 } from '../core/dialogueText.ts'
 import { registerCommand } from '../core/registry.ts'
 import { endCommand } from './end.ts'
-import { parseNonNegativeFloat } from './parseArgs.ts'
+import { parseNonNegativeFloat } from './utils/parseArgs.ts'
 
 const DEFAULT_MASTER_NAME = '藤丸'
 
@@ -74,6 +74,8 @@ export const qCommand = registerCommand({
 export const questMessageOverwriteCommand = registerCommand({
   name: 'questMessageOverwrite',
   description: 'Native quest-start banner text overwrite directive (no-op in web player).',
+  gapLevel: 'unimplemented',
+  gapReason: 'Unimplemented: native battle quest-start banner overwrite is not implemented',
   execute() {
     // Explicit no-op: no native battle quest-start banner engine in web player.
   },
@@ -94,6 +96,8 @@ export const questMessageOverwriteCommand = registerCommand({
 export const masterNameWidthCommand = registerCommand({
   name: 'masterNameWidth',
   description: 'Branches to <lessLabel> or <overLabel> based on rendered Master name width.',
+  gapLevel: 'degraded',
+  gapReason: `Degraded: estimates width using hardcoded "${DEFAULT_MASTER_NAME}" and heuristic ratio`,
   execute(ctx, args, raw, line) {
     const rawSize = args[0]
     const maxWidthPx = parseNonNegativeFloat(args[1])
@@ -105,6 +109,7 @@ export const masterNameWidthCommand = registerCommand({
         'masterNameWidth',
         raw,
         `Invalid [masterNameWidth] arguments: ${raw}`,
+        'unparsed',
       )
       return
     }

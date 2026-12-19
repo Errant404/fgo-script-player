@@ -79,7 +79,9 @@ describe('[i], [messageAlign], [messageChange], [talkNameBack], [autoAndBackLog]
     expect(st.dialogue.align).toBe('top')
     expect(st.dialogue.talkNameBack).toBe('img_talk_namebg02')
     expect(st.autoAndBackLogEnabled).toBe(false)
-    expect(st.gaps).toHaveLength(0)
+    expect(st.gaps).toEqual([
+      expect.objectContaining({ command: 'talkNameBack', level: 'degraded' }),
+    ])
 
     st = await runtime.nextStep() // step 3
     expect(st.dialogue.windowMode).toBe('normal')

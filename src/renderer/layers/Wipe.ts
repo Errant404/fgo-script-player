@@ -10,7 +10,8 @@ import type { StageLayer } from '../StageLayer.ts'
 const PATTERN_TO_ID: Record<string, number> = {
   cinema: 0,
   circlein: 1,
-  loveheartin: 1,
+  loveheartin: 40,
+  simpleheartin: 40,
   openeye: 2,
   downtoup: 3,
   uptodown: 4,
@@ -20,11 +21,13 @@ const PATTERN_TO_ID: Record<string, number> = {
   lefttoright: 6,
   rectanglelefttoright: 6,
   windleft: 6,
+  testcut: 6,
   rectanglestripdowntoup: 7,
   verblind: 8,
   cutver: 9,
   moya: 10,
   gunya: 10,
+  gunyatuyo: 10,
   magic: 10,
   fire: 10,
   blackfire: 10,
@@ -47,9 +50,11 @@ const PATTERN_TO_ID: Record<string, number> = {
   rectanglestriprighttoleft: 15,
   rectanglestripuptodown: 16,
   circleout: 17,
-  loveheartout: 17,
-  heartout: 17,
-  heartoutbig: 17,
+  loveheartout: 41,
+  heartout: 41,
+  heartoutbig: 41,
+  heartoutsmall: 41,
+  simpleheartout: 41,
   square: 18,
   diaout: 19,
   squaredia: 19,
@@ -66,6 +71,33 @@ const PATTERN_TO_ID: Record<string, number> = {
   leftdowntorightup: 25,
   rightuptoleftdown: 26,
   rightdowntoleftup: 27,
+  v: 28,
+  unv: 29,
+  checkleft: 30,
+  checkleftsmall: 30,
+  checkright: 31,
+  checkrightsmall: 31,
+  uncheckleft: 32,
+  uncheckleftsmall: 32,
+  uncheckright: 33,
+  uncheckrightsmall: 33,
+  sidestripe: 34,
+  verstripe: 35,
+  crossstripe: 36,
+  unsquare: 37,
+  unsquaredia: 38,
+  polka01: 39,
+  polka03: 39,
+  polka05: 39,
+  polka06: 39,
+  animal: 42,
+  animalcross: 42,
+  wormeaten: 43,
+}
+
+/** Returns whether a wipe pattern name maps to one of the known procedural shader families. */
+export function isKnownWipePattern(pattern: string): boolean {
+  return pattern.trim().toLowerCase() in PATTERN_TO_ID
 }
 
 const WIPE_VERTEX = `
@@ -244,6 +276,77 @@ const WIPE_FRAGMENT = `
     } else if (pat == 27) {
       // rightDownToLeftUp: diagonal sweep from bottom-right
       m = clamp(((1.0 - vUV.x) + (1.0 - vUV.y)) * 0.5, 0.0, 1.0);
+    } else if (pat == 28) {
+      // V: downward-pointing chevron sweep
+      m = clamp(vUV.y * 0.65 + abs(vUV.x - 0.5) * 0.7, 0.0, 1.0);
+    } else if (pat == 29) {
+      // unV: upward-pointing inverted chevron sweep
+      m = clamp((1.0 - vUV.y) * 0.65 + abs(vUV.x - 0.5) * 0.7, 0.0, 1.0);
+    } else if (pat == 30) {
+      // checkLeft / checkLeftSmall: checkerboard cells sweeping left-to-right
+      vec2 g = floor(vUV * vec2(16.0, 9.0));
+      float checker = mod(g.x + g.y, 2.0) * 0.16;
+      m = clamp(vUV.x * 0.84 + checker, 0.0, 1.0);
+    } else if (pat == 31) {
+      // checkRight / checkRightSmall: checkerboard cells sweeping right-to-left
+      vec2 g = floor(vUV * vec2(16.0, 9.0));
+      float checker = mod(g.x + g.y, 2.0) * 0.16;
+      m = clamp((1.0 - vUV.x) * 0.84 + checker, 0.0, 1.0);
+    } else if (pat == 32) {
+      // unCheckLeft / unCheckLeftSmall: inverted checkerboard stagger left-to-right
+      vec2 g = floor(vUV * vec2(16.0, 9.0));
+      float checker = (1.0 - mod(g.x + g.y, 2.0)) * 0.16;
+      m = clamp(vUV.x * 0.84 + checker, 0.0, 1.0);
+    } else if (pat == 33) {
+      // unCheckRight / unCheckRightSmall: inverted checkerboard stagger right-to-left
+      vec2 g = floor(vUV * vec2(16.0, 9.0));
+      float checker = (1.0 - mod(g.x + g.y, 2.0)) * 0.16;
+      m = clamp((1.0 - vUV.x) * 0.84 + checker, 0.0, 1.0);
+    } else if (pat == 34) {
+      // sideStripe: alternating horizontal opposing stripes
+      float row = floor(vUV.y * 10.0);
+      float dirX = mod(row, 2.0) < 0.5 ? vUV.x : (1.0 - vUV.x);
+      m = dirX;
+    } else if (pat == 35) {
+      // verStripe: alternating vertical opposing stripes
+      float col = floor(vUV.x * 16.0);
+      float dirY = mod(col, 2.0) < 0.5 ? vUV.y : (1.0 - vUV.y);
+      m = dirY;
+    } else if (pat == 36) {
+      // crossStripe: crisscross horizontal & vertical weave
+      float sx = fract(vUV.x * 12.0);
+      float sy = fract(vUV.y * 7.0);
+      m = clamp(min(abs(sx - 0.5), abs(sy - 0.5)) * 2.0, 0.0, 1.0);
+    } else if (pat == 37) {
+      // unSquare: inward square iris closing toward center
+      vec2 d = abs(vUV - 0.5) * 2.0;
+      m = clamp(1.0 - max(d.x, d.y), 0.0, 1.0);
+    } else if (pat == 38) {
+      // unSquareDia: inward diamond iris closing toward center
+      vec2 d = abs(vUV - 0.5);
+      m = clamp(1.0 - (d.x + d.y), 0.0, 1.0);
+    } else if (pat == 39) {
+      // polka01 / polka03 / polka05 / polka06: tiled polka-dot grid
+      vec2 cellUV = fract(vUV * vec2(12.0, 7.0)) - 0.5;
+      m = clamp(length(cellUV) * 1.41421356, 0.0, 1.0);
+    } else if (pat == 40 || pat == 41) {
+      // Heart silhouette wipe (40 = inward loveHeartIn/simpleHeartIn, 41 = outward heartOut*)
+      vec2 p = (vUV - vec2(0.5, 0.44)) * vec2(uAspect * 1.35, -1.35);
+      p.x = abs(p.x);
+      float heart = p.y - sqrt(max(0.0, p.x)) * 0.55;
+      float r = length(vec2(p.x, heart)) * 1.15;
+      float clamped = clamp(r, 0.0, 1.0);
+      m = pat == 40 ? 1.0 - clamped : clamped;
+    } else if (pat == 42) {
+      // animal / animalCross: organic paw/petal clusters
+      vec2 cell = fract(vUV * vec2(8.0, 5.0)) - 0.5;
+      float pad = length(cell * vec2(1.0, 1.15));
+      m = clamp(pad * 1.3 + valueNoise(vUV * 6.0) * 0.2, 0.0, 1.0);
+    } else if (pat == 43) {
+      // wormEaten: multi-scale organic erosion holes
+      float n1 = valueNoise(vUV * 9.0);
+      float n2 = valueNoise(vUV * 21.0);
+      m = clamp(n1 * 0.65 + n2 * 0.35, 0.0, 1.0);
     } else {
       vec2 d = (vUV - 0.5) * vec2(uAspect, 1.0);
       float maxR = length(vec2(0.5 * uAspect, 0.5));
@@ -255,6 +358,13 @@ const WIPE_FRAGMENT = `
     gl_FragColor = vec4(0.0, 0.0, 0.0, alpha);
   }
 `
+
+export function hasWipePattern(pattern: string): boolean {
+  return Object.prototype.hasOwnProperty.call(
+    PATTERN_TO_ID,
+    pattern.trim().toLowerCase(),
+  )
+}
 
 export function resolveWipePatternId(pattern: string): number {
   const key = pattern.trim().toLowerCase()

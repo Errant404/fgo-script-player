@@ -1,6 +1,6 @@
 import { registerCommand } from '../core/registry.ts'
 import { executeCharaSwap } from './charaChange.ts'
-import { parseNonNegativeFloat, parseNonNegativeInt } from './parseArgs.ts'
+import { parseNonNegativeFloat, parseNonNegativeInt } from './utils/parseArgs.ts'
 
 export interface ParsedCharaCrossFadeArgs {
   slot: string
@@ -83,6 +83,7 @@ export const charaCrossFadeCommand = registerCommand({
         face: parsed.face,
         transition: 'fade',
         durationSec: parsed.durationSec,
+        continueSilhouette: parsed.continueSilhouette,
       },
       raw,
       line,

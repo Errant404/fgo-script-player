@@ -1,7 +1,7 @@
 import { parseHexRgba } from '../core/color.ts'
 import { registerCommand } from '../core/registry.ts'
 import type { CommandContext } from '../core/types.ts'
-import { parseNonNegativeFloat } from './parseArgs.ts'
+import { parseNonNegativeFloat } from './utils/parseArgs.ts'
 
 // Corpus-modal defaults when 2/3/4-arg forms omit trailing blurWidth or frequency.
 const DEFAULT_EDGE_BLUR_WIDTH = 4
@@ -118,6 +118,9 @@ export const charaEffectEdgeBlurCommand = registerCommand({
   name: 'charaEffectEdgeBlur',
   description:
     'Attaches a pulsing colored outer-edge blur aura filter to a character slot on PixiJS v8.',
+  gapLevel: 'degraded',
+  gapReason:
+    'Degraded: [charaEffectEdgeBlur] uses PixiJS GlowFilter/outline pulse approximation instead of Unity edge-blur shader',
   execute(ctx, args, raw, line) {
     executeStartEdgeBlur(ctx, args, raw, line, 'charaEffectEdgeBlur', false)
   },
@@ -127,6 +130,9 @@ export const charaEffectEdgeBlurPauseCommand = registerCommand({
   name: 'charaEffectEdgeBlurPause',
   description:
     'Pre-attaches a character edge-blur aura in a paused state until [charaEffectEdgeBlurStart].',
+  gapLevel: 'degraded',
+  gapReason:
+    'Degraded: [charaEffectEdgeBlurPause] uses PixiJS GlowFilter/outline pulse approximation instead of Unity edge-blur shader',
   execute(ctx, args, raw, line) {
     executeStartEdgeBlur(ctx, args, raw, line, 'charaEffectEdgeBlurPause', true)
   },

@@ -1,7 +1,7 @@
 import { registerCommand } from '../core/registry.ts'
 import type { CommandContext, WarBoardCameraMove } from '../core/types.ts'
 import { charaFadeinCommand } from './charaFadein.ts'
-import { parseNonNegativeFloat } from './parseArgs.ts'
+import { parseNonNegativeFloat } from './utils/parseArgs.ts'
 
 export interface ParsedWarCharaFadeinArgs {
   slot: string
@@ -145,6 +145,8 @@ function executeWarMoveCamera(
 export const warBoardTalkScreenCommand = registerCommand({
   name: 'warBoardTalkScreen',
   description: 'Enables Grail Front (WarBoard) battle-map dialogue overlay mode.',
+  gapLevel: 'unimplemented',
+  gapReason: 'Unimplemented: state-only Grail Front WarBoard map overlay',
   execute(ctx) {
     ctx.updateWarBoard?.((prev) => ({
       ...prev,
@@ -217,6 +219,8 @@ export const warCharaFadeinCommand = registerCommand({
 export const warEffectPieceCommand = registerCommand({
   name: 'warEffectPiece',
   description: 'Highlights a Grail Front board piece associated with a slot.',
+  gapLevel: 'unimplemented',
+  gapReason: 'Unimplemented: state-only Grail Front board piece flash highlight',
   execute(ctx, args, raw, line) {
     const parsed = parseWarEffectPieceArgs(args)
     if (!parsed) {
@@ -253,6 +257,8 @@ export const warEffectPieceCommand = registerCommand({
 export const warEffectOffCommand = registerCommand({
   name: 'warEffectOff',
   description: 'Clears the active Grail Front board piece highlight for a slot.',
+  gapLevel: 'unimplemented',
+  gapReason: 'Unimplemented: state-only Grail Front board piece highlight clear',
   execute(ctx, args, raw, line) {
     const slot = (args[0] ?? '').trim()
     if (!slot) {
@@ -291,6 +297,8 @@ export const warEffectOffCommand = registerCommand({
 export const warMoveCameraPieceCommand = registerCommand({
   name: 'warMoveCameraPiece',
   description: 'Moves the Grail Front board camera to focus on a board piece.',
+  gapLevel: 'unimplemented',
+  gapReason: 'Unimplemented: state-only Grail Front board camera move (does not pan/wait)',
   execute(ctx, args, raw, line) {
     executeWarMoveCamera(ctx, args, raw, line, 'piece', 'warMoveCameraPiece')
   },
@@ -311,6 +319,8 @@ export const warMoveCameraPieceCommand = registerCommand({
 export const warMoveCameraPosCommand = registerCommand({
   name: 'warMoveCameraPos',
   description: 'Moves the Grail Front board camera to explicit board coordinates.',
+  gapLevel: 'unimplemented',
+  gapReason: 'Unimplemented: state-only Grail Front board camera move (does not pan/wait)',
   execute(ctx, args, raw, line) {
     executeWarMoveCamera(ctx, args, raw, line, 'pos', 'warMoveCameraPos')
   },
@@ -331,6 +341,8 @@ export const warMoveCameraPosCommand = registerCommand({
 export const warEventScriptCommand = registerCommand({
   name: 'warEventScript',
   description: 'Records a Grail Front board sub-event script trigger.',
+  gapLevel: 'unimplemented',
+  gapReason: 'Unimplemented: records Grail Front sub-event script ID without loading sub-script',
   execute(ctx, args, raw, line) {
     const scriptId = (args[0] ?? '').trim()
     if (!scriptId) {

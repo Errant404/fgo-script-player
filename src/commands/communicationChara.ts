@@ -74,6 +74,9 @@ export function parseCommunicationCharaArgs(
 export const communicationCharaCommand = registerCommand({
   name: 'communicationChara',
   description: 'Displays a hologram communication character portrait on the PixiJS v8 stage.',
+  gapLevel: 'degraded',
+  gapReason:
+    'Degraded: Chaldea communication hologram uses procedural scanline shader instead of Unity communication prefab',
   async execute(ctx, args, raw, line) {
     const parsed = parseCommunicationCharaArgs(args)
     if (!parsed) {

@@ -1,4 +1,5 @@
 import { registerCommand } from '../core/registry.ts'
+import { inspectWipeGap } from './utils/gapInspectors.ts'
 
 /**
  * Command: `[wipeout <pattern> <durationSec> [softness]]`
@@ -51,6 +52,7 @@ import { registerCommand } from '../core/registry.ts'
 export const wipeoutCommand = registerCommand({
   name: 'wipeout',
   description: 'Runs a GPU wipe-to-black transition on the stage effectLayer.',
+  inspectGap: (args) => inspectWipeGap(args[0]?.trim()),
   execute(ctx, args, raw, line) {
     const pattern = args[0]
     if (!pattern) {

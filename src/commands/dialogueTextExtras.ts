@@ -134,6 +134,15 @@ export const talkNameBackCommand = registerCommand({
   name: 'talkNameBack',
   description:
     'Sets or clears a custom speaker nameplate background style (e.g. img_talk_namebg02).',
+  inspectGap(args) {
+    if (parseTalkNameBackArgs(args)) {
+      return {
+        level: 'degraded',
+        reason: 'Degraded: [talkNameBack] styles nameplate with CSS gradient instead of Unity image asset',
+      }
+    }
+    return null
+  },
   execute(ctx, args) {
     ctx.setTalkNameBack?.(parseTalkNameBackArgs(args))
   },

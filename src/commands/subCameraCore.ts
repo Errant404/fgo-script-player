@@ -6,7 +6,7 @@ import {
   isChannelToken,
   parseCoordPair,
   parseNonNegativeFloat,
-} from './parseArgs.ts'
+} from './utils/parseArgs.ts'
 export { isChannelToken, parseCoordPair }
 
 export interface ParsedCharaLayerArgs {
@@ -272,6 +272,20 @@ export const charaLayerCommand = registerCommand({
   name: 'charaLayer',
   description:
     'Assigns a character/image/scene slot to a sub-camera channel or returns it to the main layer.',
+  inspectGap(args) {
+    const parsed = parseCharaLayerArgs(args)
+    if (
+      parsed &&
+      parsed.plane === 'sub' &&
+      (parsed.channel === '#MASK' || parsed.channel === '#NODISP')
+    ) {
+      return {
+        level: 'unimplemented',
+        reason: `Unimplemented: [charaLayer] channel ${parsed.channel} is not handled`,
+      }
+    }
+    return null
+  },
   execute(ctx, args, raw, line) {
     const parsed = parseCharaLayerArgs(args)
     if (!parsed) {
@@ -307,6 +321,23 @@ export const subCameraFilterCommand = registerCommand({
   name: 'subCameraFilter',
   description:
     'Configures a sub-camera channel luminance mask, edge border, and color grade.',
+  inspectGap(args) {
+    const parsed = parseSubCameraFilterArgs(args)
+    if (!parsed) return null
+    if (parsed.filterType.toLowerCase().includes('through')) {
+      return {
+        level: 'unimplemented',
+        reason: 'Unimplemented: subCameraFilter "through" passthrough mode is not implemented',
+      }
+    }
+    if (parsed.edgeType > 1) {
+      return {
+        level: 'degraded',
+        reason: `Degraded: subCameraFilter edgeType=${parsed.edgeType} uses flat uniform edge border`,
+      }
+    }
+    return null
+  },
   async execute(ctx, args, raw, line) {
     const parsed = parseSubCameraFilterArgs(args)
     if (!parsed) {
@@ -330,6 +361,15 @@ export const subCameraFilterCommand = registerCommand({
         maskTexture = await ctx.loader.loadTexture(url, ctx.signal)
       } catch {
         maskTexture = null
+        if (!ctx.signal.aborted) {
+          ctx.recordGap(
+            line,
+            'subCameraFilter',
+            raw,
+            `Degraded: failed to load subCamera mask texture "${parsed.maskName}"`,
+            'degraded',
+          )
+        }
       }
     }
 

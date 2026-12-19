@@ -324,6 +324,7 @@ export function createEntryChangeTween(
   outgoingSprite.x = entry.sprite.x
   outgoingSprite.y = entry.sprite.y
   outgoingSprite.tint = entry.sprite.tint
+  outgoingSprite.filters = entry.sprite.filters ? [...entry.sprite.filters] : null
   outgoingSprite.zIndex = entry.sprite.zIndex
   outgoingSprite.alpha = targetAlpha
   ;(entry.sprite.parent ?? fallbackParent).addChild(outgoingSprite)

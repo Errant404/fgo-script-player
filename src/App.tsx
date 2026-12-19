@@ -8,25 +8,25 @@ import {
   useState,
   type CSSProperties,
 } from 'react'
-import {
-  ChapterSelector,
-  type ScriptSelection,
-} from './components/ChapterSelector.tsx'
+import { ChapterSelector } from './components/ChapterSelector.tsx'
 import { DebugInspector } from './components/DebugInspector.tsx'
 import { DialogueBox, type DialogueBoxHandle } from './components/DialogueBox.tsx'
 import { HistoryDrawer } from './components/HistoryDrawer.tsx'
 import { AudioEngine } from './core/audio.ts'
 import { AssetLoader } from './core/loader.ts'
-import { parseScript } from './core/parser.ts'
 import { commandRegistry } from './core/registry.ts'
 import { ScriptRuntime } from './core/runtime.ts'
 import {
   VALID_REGIONS,
   type AudioTelemetry,
-  type ParsedScript,
   type Region,
   type RuntimeState,
 } from './core/types.ts'
+import { usePlayerControls } from './hooks/usePlayerControls.ts'
+import {
+  useScriptLoader,
+  type InitialUrlParams,
+} from './hooks/useScriptLoader.ts'
 import { getMessages, REGION_LABELS } from './i18n/index.ts'
 import {
   PixiStage,
@@ -35,19 +35,13 @@ import {
   STAGE_WIDTH_STANDARD,
 } from './renderer/PixiStage.ts'
 import {
-  buildWarPlaylist,
   clearAtlasApiCache,
-  fetchScriptMeta,
-  fetchWarDetail,
   stripQuestTitleMarkup,
 } from './services/atlasApi.ts'
 import {
-  loadLastProgress,
   loadSettings,
-  saveLastProgress,
   saveSettings,
   type PlayerSettings,
-  type SavedProgress,
 } from './services/storage.ts'
 import { REGIONS } from './types/atlas.ts'
 
@@ -63,13 +57,6 @@ declare global {
       listRegisteredCommands: () => string[]
     }
   }
-}
-
-interface InitialUrlParams {
-  region: Region | null
-  scriptId: string | null
-  step: number
-  debug: boolean
 }
 
 function parseInitialUrl(): InitialUrlParams {
@@ -92,20 +79,6 @@ export function App() {
   const initialUrl = useMemo(() => parseInitialUrl(), [])
 
   const [settings, setSettings] = useState<PlayerSettings>(() => loadSettings())
-  const [savedProgress] = useState<SavedProgress | null>(() =>
-    loadLastProgress(),
-  )
-
-  const [selection, setSelection] = useState<ScriptSelection | null>(() =>
-    initialUrl.scriptId
-      ? {
-          region: initialUrl.region ?? loadSettings().region,
-          scriptId: initialUrl.scriptId,
-          resumeStep: initialUrl.step,
-        }
-      : null,
-  )
-  const [parsedScript, setParsedScript] = useState<ParsedScript | null>(null)
   const [showSelector, setShowSelector] = useState<boolean>(
     () => !initialUrl.scriptId,
   )
@@ -124,12 +97,6 @@ export function App() {
   const stageHostRef = useRef<HTMLDivElement | null>(null)
   const stageRef = useRef<PixiStage | null>(null)
   const dialogueBoxRef = useRef<DialogueBoxHandle | null>(null)
-  const autoTimerRef = useRef<number | null>(null)
-  const loadAbortRef = useRef<AbortController | null>(null)
-  const selectionRef = useRef<ScriptSelection | null>(selection)
-  useEffect(() => {
-    selectionRef.current = selection
-  }, [selection])
 
   const services = useMemo(() => {
     const loader = new AssetLoader()
@@ -144,6 +111,28 @@ export function App() {
   const [state, setState] = useState<RuntimeState>(() =>
     services.runtime.getState(),
   )
+  const closeOverlaysOnLoad = useCallback(() => {
+    setShowSelector(false)
+    setShowHistory(false)
+  }, [])
+
+  const {
+    selection,
+    parsedScript,
+    lastProgress,
+    loadScript,
+    handleChangeRegion,
+  } = useScriptLoader({
+    initialUrl,
+    initialSettingsRegion: settings.region,
+    stageReady,
+    showDebug,
+    state,
+    services,
+    setSettings,
+    onAfterSelectScript: closeOverlaysOnLoad,
+  })
+
   const getAudioTelemetry = useCallback(
     () => services.audio.getTelemetry(),
     [services.audio],
@@ -244,178 +233,6 @@ export function App() {
     }
   }, [logicalWidth, logicalHeight, showDebug, uiHidden])
 
-  // Execute async script fetch + runtime seek without synchronous React state updates.
-  const executeScriptLoad = useCallback(
-    (sel: ScriptSelection) => {
-      loadAbortRef.current?.abort()
-      const controller = new AbortController()
-      loadAbortRef.current = controller
-
-      services.audio.setDefaultRegion(sel.region)
-      services.runtime.setLoading(true, null)
-
-      const targetStep = Math.max(1, sel.resumeStep ?? 1)
-
-      void services.loader
-        .loadScript(sel.region, sel.scriptId, controller.signal, sel.scriptUrl)
-        .then(async (rawText) => {
-          if (controller.signal.aborted) return
-          const parsed = parseScript(rawText, sel.region, sel.scriptId)
-          setParsedScript(parsed)
-          services.runtime.loadParsedScript(parsed)
-          if (targetStep > 1) {
-            await services.runtime.seekToStep(targetStep, {
-              instantTarget: true,
-              silent: true,
-            })
-            if (controller.signal.aborted) return
-            if (services.runtime.getState().loading) {
-              services.runtime.setLoading(false, null)
-            }
-          } else {
-            services.runtime.setLoading(false, null)
-            await services.runtime.seekToStep(1)
-          }
-
-          // Enrich quest name / war playlist in the background when loaded via URL or direct ID.
-          if (!sel.playlist && !sel.questName) {
-            void fetchScriptMeta(sel.region, sel.scriptId, controller.signal)
-              .then(async (meta) => {
-                if (controller.signal.aborted || !meta?.quests?.length) return
-                const q = meta.quests[0]
-                let playlist = sel.playlist
-                try {
-                  const war = await fetchWarDetail(
-                    sel.region,
-                    q.warId,
-                    controller.signal,
-                  )
-                  playlist = buildWarPlaylist(
-                    war,
-                    sel.scriptId,
-                    q.type,
-                    q.id,
-                  )
-                } catch {
-                  // Optional metadata enrichment; ignore errors.
-                }
-                if (controller.signal.aborted) return
-                setSelection((prev) =>
-                  prev &&
-                  prev.region === sel.region &&
-                  prev.scriptId === sel.scriptId
-                    ? {
-                        ...prev,
-                        warId: prev.warId ?? q.warId,
-                        warName: prev.warName ?? q.warLongName,
-                        questId: prev.questId ?? q.id,
-                        questName:
-                          prev.questName ?? stripQuestTitleMarkup(q.name),
-                        spotId: prev.spotId ?? q.spotId,
-                        playlist: prev.playlist ?? playlist,
-                      }
-                    : prev,
-                )
-              })
-              .catch(() => {})
-          }
-        })
-        .catch((err: unknown) => {
-          if (controller.signal.aborted) return
-          const msg = err instanceof Error ? err.message : String(err)
-          services.runtime.setLoading(false, msg)
-        })
-    },
-    [services],
-  )
-
-  // Load a script selection through AssetLoader + ScriptRuntime.
-  const loadScript = useCallback(
-    (sel: ScriptSelection) => {
-      setSelection(sel)
-      setShowSelector(false)
-      setShowHistory(false)
-      executeScriptLoad(sel)
-    },
-    [executeScriptLoad],
-  )
-
-  // Initial URL script load once PixiJS stage is mounted (StrictMode-safe).
-  const initialRegion = useMemo(
-    () => initialUrl.region ?? loadSettings().region,
-    [initialUrl.region],
-  )
-  useEffect(() => {
-    if (!stageReady || !initialUrl.scriptId) return
-    executeScriptLoad({
-      region: initialRegion,
-      scriptId: initialUrl.scriptId,
-      resumeStep: initialUrl.step,
-    })
-    return () => {
-      loadAbortRef.current?.abort()
-    }
-  }, [stageReady, initialUrl, initialRegion, executeScriptLoad])
-
-  // Derive latest progress and persist to localStorage whenever step changes.
-  const currentProgress = useMemo<SavedProgress | null>(() => {
-    if (!selection || !parsedScript || state.loading || state.step < 1) {
-      return null
-    }
-    if (
-      parsedScript.region !== selection.region ||
-      parsedScript.scriptId !== selection.scriptId
-    ) {
-      return null
-    }
-    return {
-      region: selection.region,
-      warId: selection.warId,
-      warName: selection.warName,
-      spotId: selection.spotId,
-      questId: selection.questId,
-      questName: selection.questName,
-      scriptId: selection.scriptId,
-      scriptUrl: selection.scriptUrl,
-      stepIndex: state.step,
-      pc: state.pc,
-      updatedAt: 0,
-    }
-  }, [selection, parsedScript, state.loading, state.step, state.pc])
-
-  const lastProgress = currentProgress ?? savedProgress
-
-  useEffect(() => {
-    if (!currentProgress) return
-    saveLastProgress({ ...currentProgress, updatedAt: Date.now() })
-  }, [currentProgress])
-
-  // Sync URL query params (?region=&script=&step=&debug=1).
-  useEffect(() => {
-    const url = new URL(window.location.href)
-    if (
-      selection &&
-      parsedScript &&
-      !state.loading &&
-      parsedScript.region === selection.region &&
-      parsedScript.scriptId === selection.scriptId
-    ) {
-      url.searchParams.set('region', selection.region)
-      url.searchParams.set('script', selection.scriptId)
-      url.searchParams.set('step', String(Math.max(1, state.step)))
-    }
-    if (showDebug) {
-      url.searchParams.set('debug', '1')
-    } else {
-      url.searchParams.delete('debug')
-    }
-    const nextUrl = `${url.pathname}${url.search}${url.hash}`
-    const currUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`
-    if (nextUrl !== currUrl) {
-      window.history.replaceState(null, '', nextUrl)
-    }
-  }, [selection, parsedScript, state.loading, state.step, showDebug])
-
   const isEnded = state.pauseReason === 'end'
   const isWaitingTouch = state.pauseReason === 'wait:touch'
   const isChoicePaused =
@@ -509,118 +326,27 @@ export function App() {
     })
   }, [loadScript, nextPlaylistItem, selection])
 
-  const handleChangeRegion = useCallback(
-    (newRegion: Region) => {
-      setSettings((prev) => ({ ...prev, region: newRegion }))
-      const currentSelection = selectionRef.current
-      if (currentSelection) {
-        loadScript({
-          region: newRegion,
-          scriptId: currentSelection.scriptId,
-          warId: currentSelection.warId,
-          warName: currentSelection.warName,
-          questId: currentSelection.questId,
-          questName: currentSelection.questName,
-          resumeStep: Math.max(1, services.runtime.getState().step),
-        })
-      }
-    },
-    [loadScript, services.runtime],
-  )
-
-  // Auto-play timer.
-  useEffect(() => {
-    if (autoTimerRef.current !== null) {
-      window.clearTimeout(autoTimerRef.current)
-      autoTimerRef.current = null
-    }
-    const canAutoAdvance =
-      settings.autoPlay &&
-      Boolean(parsedScript) &&
-      !state.loading &&
-      !showSelector &&
-      !showHistory &&
-      !showSettings &&
-      !uiHidden &&
-      !isEnded &&
-      !isChoicePaused &&
-      !isDialogueTyping
-
-    if (!canAutoAdvance) return
-
-    autoTimerRef.current = window.setTimeout(() => {
-      autoTimerRef.current = null
-      handleAdvance()
-    }, settings.autoDelayMs)
-
-    return () => {
-      if (autoTimerRef.current !== null) {
-        window.clearTimeout(autoTimerRef.current)
-        autoTimerRef.current = null
-      }
-    }
-  }, [
-    handleAdvance,
-    isDialogueTyping,
-    isChoicePaused,
-    isEnded,
+  usePlayerControls({
     parsedScript,
-    settings.autoDelayMs,
-    settings.autoPlay,
-    showHistory,
+    loading: state.loading,
+    step: state.step,
+    isEnded,
+    isChoicePaused,
+    isDialogueTyping,
     showSelector,
+    showHistory,
     showSettings,
-    state.loading,
-    state.step,
     uiHidden,
-  ])
-
-  // Keyboard shortcuts.
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (
-        e.target instanceof HTMLInputElement ||
-        e.target instanceof HTMLTextAreaElement ||
-        e.target instanceof HTMLSelectElement
-      ) {
-        return
-      }
-      if (e.key === 'Escape') {
-        if (showHistory) setShowHistory(false)
-        else if (showSettings) setShowSettings(false)
-        else if (showSelector && parsedScript) setShowSelector(false)
-        else if (uiHidden) setUiHidden(false)
-        return
-      }
-      if (showSelector || showHistory || showSettings) return
-
-      if (e.key === ' ' || e.key === 'Enter' || e.key === 'ArrowRight') {
-        e.preventDefault()
-        handleAdvance()
-      } else if (e.key === 'ArrowLeft') {
-        e.preventDefault()
-        handlePrevStep()
-      } else if (e.key === 'h' || e.key === 'H') {
-        setShowHistory((v) => !v)
-      } else if (e.key === 'a' || e.key === 'A') {
-        setSettings((prev) => ({ ...prev, autoPlay: !prev.autoPlay }))
-      } else if (e.key === 'm' || e.key === 'M') {
-        setSettings((prev) => ({ ...prev, muted: !prev.muted }))
-      } else if (e.key === 'd' || e.key === 'D') {
-        setShowDebug((v) => !v)
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [
+    settings,
+    setSettings,
+    setShowHistory,
+    setShowSettings,
+    setShowSelector,
+    setShowDebug,
+    setUiHidden,
     handleAdvance,
     handlePrevStep,
-    parsedScript,
-    showHistory,
-    showSelector,
-    showSettings,
-    uiHidden,
-  ])
+  })
 
   const shellStyle = useMemo(() => {
     const uiScale = Math.min(2.4, Math.max(0.7, stageScale))

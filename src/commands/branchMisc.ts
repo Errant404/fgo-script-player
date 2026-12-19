@@ -1,5 +1,5 @@
 import { registerCommand } from '../core/registry.ts'
-import { parseNonNegativeInt } from './parseArgs.ts'
+import { parseNonNegativeInt } from './utils/parseArgs.ts'
 
 export type SelectionUseGender = 'masterMale' | 'masterFemale'
 export type GrandSvtComparison = 'ABOVE' | 'BELOW' | 'EQUAL'

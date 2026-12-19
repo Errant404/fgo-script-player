@@ -1,6 +1,7 @@
 import { POSITION_LIST } from '../core/positions.ts'
 import { registerCommand } from '../core/registry.ts'
 import { parseCharaEffectArgs } from './charaEffect.ts'
+import { inspectProceduralEffectGap } from './utils/gapInspectors.ts'
 
 /**
  * Command: `[charaBackEffect <slot> <effectName> [x,y] [H|V|F | scale]]`
@@ -45,6 +46,8 @@ export const charaBackEffectCommand = registerCommand({
   name: 'charaBackEffect',
   description:
     'Plays a visual effect anchored to a character slot on the background plane behind characters.',
+  inspectGap: (args) =>
+    inspectProceduralEffectGap(parseCharaEffectArgs(args)?.name, true),
   execute(ctx, args, raw, line) {
     const parsed = parseCharaEffectArgs(args)
     if (!parsed) {

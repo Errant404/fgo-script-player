@@ -13,7 +13,7 @@ import type {
   WaitHandle,
   WipeState,
 } from '../core/types.ts'
-import { resolveWipePatternId } from '../renderer/layers/Wipe.ts'
+import { hasWipePattern, resolveWipePatternId } from '../renderer/layers/Wipe.ts'
 import { parseWipeInArgs } from './wipein.ts'
 
 function createMockStage() {
@@ -156,6 +156,35 @@ describe('[wipein] command', () => {
       durationSec: 0.5,
       softness: 1,
     })
+  })
+
+  it('recognizes all 83 JP/NA asset_storage.json Wipe/ names without unknown fallback', () => {
+    const assetStorageWipes = [
+      'V', 'animal', 'animalCross', 'blackFire', 'checkLeft', 'checkLeftSmall',
+      'checkRight', 'checkRightSmall', 'cinema', 'circleIn', 'circleOut', 'clash',
+      'crossStripe', 'cutAcross', 'cutSide', 'cutVer', 'damage', 'diaOut',
+      'downToUp', 'fire', 'gunya', 'gunyaTuyo', 'guruguru', 'heartOut',
+      'heartOutBig', 'heartOutSmall', 'leftDownToRightUp', 'leftToRight',
+      'leftUpToRightDown', 'lineAcross', 'lineAcrossBig', 'loveHeartIn',
+      'loveHeartOut', 'magic', 'mezo', 'moya', 'moza', 'mozaFade', 'noise',
+      'noiseUzumaki', 'openEye', 'paper', 'polka01', 'polka02', 'polka03',
+      'polka04', 'polka05', 'polka06', 'rectangleStripDownToUp',
+      'rectangleStripLeftToRight', 'rectangleStripRightToLeft',
+      'rectangleStripUpToDown', 'rightDownToLeftUp', 'rightToLeft',
+      'rightUpToLeftDown', 'rollFlashRight', 'rollLeft', 'rollRight',
+      'sazanami', 'sideBlind', 'sideStripe', 'simpleHeartIn', 'simpleHeartOut',
+      'square', 'squareDia', 'testCut', 'unCheckLeft', 'unCheckLeftSmall',
+      'unCheckRight', 'unCheckRightSmall', 'unGuruguru', 'unSquare',
+      'unSquareDia', 'unV', 'upToDown', 'uzumaki', 'uzumakiBig', 'verBlind',
+      'verStripe', 'windLeft', 'windRight', 'windmill', 'wormEaten',
+    ]
+    for (const name of assetStorageWipes) {
+      expect(hasWipePattern(name)).toBe(true)
+    }
+    expect(resolveWipePatternId('wormEaten')).toBe(43)
+    expect(resolveWipePatternId('checkLeft')).toBe(30)
+    expect(resolveWipePatternId('sideStripe')).toBe(34)
+    expect(resolveWipePatternId('V')).toBe(28)
   })
 
   it('resolves wipein-only pattern aliases on WipeOverlay', () => {

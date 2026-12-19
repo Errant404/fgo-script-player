@@ -72,9 +72,10 @@ export function parseFlashInArgs(args: string[]): ParsedFlashInArgs | null {
  * Renders a full-stage PixiJS v8 `Sprite(Texture.WHITE)` overlay in `effectLayer`
  * (above background/characters, below `fadeLayer`):
  * - **`once`**: ramps linearly from transparent to `peakColor` over `inSec`, then from
- *   `peakColor` to `endColor` over `outSec`, settling at `endColor`. Registers its
+ *   `peakColor` to `endColor` over `outSec`, clearing back to `alpha = 0` (`idle`) upon
+ *   completion (including zero-duration `0 0` pre-warm invocations). Registers its
  *   `WaitHandle` on the `"flash"` wait channel so `[wait flash]` blocks until completion.
- *   During seek/fast-forward (`ctx.instant === true`), snaps immediately to `endColor`.
+ *   During seek/fast-forward (`ctx.instant === true`), clears immediately to `idle`.
  * - **`loop`**: oscillates continuously between `endColor` and `peakColor` with period
  *   `inSec + outSec` until cancelled by another `[flashin]`, `[flashOff]`, or scene clear.
  * - When one endpoint has `alpha = 0`, RGB stays pinned to the visible endpoint so flashes

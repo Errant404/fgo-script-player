@@ -1,6 +1,6 @@
 import { registerCommand } from '../core/registry.ts'
 import type { CommandContext } from '../core/types.ts'
-import { parseNonNegativeFloat } from './parseArgs.ts'
+import { parseNonNegativeFloat } from './utils/parseArgs.ts'
 
 export interface ParsedDistortionStartArgs {
   durationSec: number
@@ -106,6 +106,9 @@ export const distortionStartCommand = registerCommand({
   name: 'distortionstart',
   description:
     'Starts a radial swirl distortion shader on the stage camera over durationSec.',
+  gapLevel: 'degraded',
+  gapReason:
+    'Degraded: [distortionstart] uses custom procedural swirl approximation instead of Unity distortion shader',
   execute(ctx, args, raw, line) {
     const parsed = parseDistortionStartArgs(args)
     if (!parsed) {
@@ -180,6 +183,9 @@ export const stretchInCommand = registerCommand({
   name: 'stretchin',
   description:
     'Tweens stage camera stretch zoom to target scale over durationSec.',
+  gapLevel: 'degraded',
+  gapReason:
+    'Degraded: [stretchin] approximates Unity lens stretch with uniform camera scaling',
   execute(ctx, args, raw, line) {
     executeStretch(ctx, args, raw, line, 'stretchin')
   },
@@ -201,6 +207,9 @@ export const stretchOutCommand = registerCommand({
   name: 'stretchout',
   description:
     'Tweens stage camera outward stretch zoom to target scale over durationSec.',
+  gapLevel: 'degraded',
+  gapReason:
+    'Degraded: [stretchout] approximates Unity lens stretch with uniform camera scaling',
   execute(ctx, args, raw, line) {
     executeStretch(ctx, args, raw, line, 'stretchout')
   },

@@ -42,6 +42,8 @@ function getOrCreateAdvState(ctx: CommandContext): AdvCutsceneState {
 export const advSetCommand = registerCommand({
   name: 'advSet',
   description: 'Initializes 3D ADV cutscene state with the requested scene ID.',
+  gapLevel: 'unimplemented',
+  gapReason: 'Unimplemented: 3D ADV cutscene scene/animator rendering is not implemented',
   execute(ctx, args) {
     const state = getOrCreateAdvState(ctx)
     state.active = true
@@ -53,6 +55,8 @@ export const advSetCommand = registerCommand({
 export const advSoundSetCommand = registerCommand({
   name: 'advSoundSet',
   description: 'Registers the voice/sound bank name for an active 3D ADV cutscene.',
+  gapLevel: 'unimplemented',
+  gapReason: 'Unimplemented: 3D ADV cutscene scene/animator rendering is not implemented',
   execute(ctx, args) {
     const state = getOrCreateAdvState(ctx)
     state.soundBank = args[0]?.trim() ?? null
@@ -63,6 +67,8 @@ export const advSoundSetCommand = registerCommand({
 export const advPrepareCommand = registerCommand({
   name: 'advPrepare',
   description: 'Prepares the root object hierarchy for an active 3D ADV cutscene.',
+  gapLevel: 'unimplemented',
+  gapReason: 'Unimplemented: 3D ADV cutscene scene/animator rendering is not implemented',
   execute(ctx, args) {
     const state = getOrCreateAdvState(ctx)
     state.rootObject = args[0]?.trim() ?? null
@@ -73,6 +79,8 @@ export const advPrepareCommand = registerCommand({
 export const advActorShowCommand = registerCommand({
   name: 'advActorShow',
   description: 'Marks a named 3D ADV actor visible.',
+  gapLevel: 'unimplemented',
+  gapReason: 'Unimplemented: 3D ADV cutscene scene/animator rendering is not implemented',
   execute(ctx, args) {
     const actor = args[0]?.trim()
     if (!actor) return
@@ -85,6 +93,8 @@ export const advActorShowCommand = registerCommand({
 export const advActorHideCommand = registerCommand({
   name: 'advActorHide',
   description: 'Marks a named 3D ADV actor hidden.',
+  gapLevel: 'unimplemented',
+  gapReason: 'Unimplemented: 3D ADV cutscene scene/animator rendering is not implemented',
   execute(ctx, args) {
     const actor = args[0]?.trim()
     if (!actor) return
@@ -99,6 +109,8 @@ export const advActorHideCommand = registerCommand({
 export const advPlayAnimatorCommand = registerCommand({
   name: 'advPlayAnimator',
   description: 'Triggers an animator clip on a 3D ADV actor and registers its wait handle.',
+  gapLevel: 'unimplemented',
+  gapReason: 'Unimplemented: 3D ADV cutscene scene/animator rendering is not implemented',
   execute(ctx, args) {
     const actor = args[0]?.trim()
     const clip = args[1]?.trim() ?? ''
@@ -117,6 +129,8 @@ export const advPlayAnimatorCommand = registerCommand({
 export const advReleaseCommand = registerCommand({
   name: 'advRelease',
   description: 'Releases and clears active 3D ADV cutscene state.',
+  gapLevel: 'unimplemented',
+  gapReason: 'Unimplemented: 3D ADV cutscene scene/animator rendering is not implemented',
   execute(ctx) {
     ctx.setAdvState?.(null)
   },
@@ -136,6 +150,8 @@ export const advReleaseCommand = registerCommand({
 export const spriteMaskSetCommand = registerCommand({
   name: 'spriteMaskSet',
   description: 'Configures the active split-screen sprite mask ID.',
+  gapLevel: 'degraded',
+  gapReason: 'Degraded: uses hardcoded 50% split mask rectangle instead of texture asset',
   execute(ctx, args, raw, line) {
     const maskId = args[0]?.trim()
     if (!maskId) {
@@ -149,6 +165,16 @@ export const spriteMaskSetCommand = registerCommand({
 export const charaMaskCommand = registerCommand({
   name: 'charaMask',
   description: 'Applies an inside/outside split clip mask to a character slot.',
+  inspectGap(args) {
+    const rawMode = (args[1] ?? '').trim().toLowerCase()
+    if (rawMode === 'inside' || rawMode === 'outside') {
+      return {
+        level: 'degraded',
+        reason: 'Degraded: uses hardcoded 50% split clip rectangle mask',
+      }
+    }
+    return null
+  },
   execute(ctx, args, raw, line) {
     const slot = args[0]?.trim()
     const rawMode = (args[1] ?? '').trim().toLowerCase()

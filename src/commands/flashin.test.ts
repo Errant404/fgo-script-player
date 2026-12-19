@@ -286,6 +286,26 @@ describe('[flashin] command', () => {
     })
     expect(overlays.getFlashState().alpha).toBe(0)
     expect(overlays.getFlashState().phase).toBe('idle')
+
+    // Zero-duration [flashin once 0 0 ...] (e.g. JP/9404011411 opening pre-warm) also clears to idle.
+    overlays.startFlash({
+      mode: 'once',
+      inSec: 0,
+      outSec: 0,
+      peakColor: 0x191919,
+      peakAlpha: 1,
+      endColor: 0x191919,
+      endAlpha: 1,
+      instant: false,
+    })
+    expect(overlays.getFlashState()).toEqual({
+      active: false,
+      mode: null,
+      color: 0x000000,
+      alpha: 0,
+      phase: 'idle',
+      progress: 1,
+    })
     overlays.destroy()
   })
 })

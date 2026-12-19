@@ -60,6 +60,16 @@ export const turnPageOnCommand = registerCommand({
   name: 'turnPageOn',
   description:
     'Enables (or force-enables with `f`) the dialogue box page-turn advance indicator.',
+  inspectGap(args) {
+    const modifier = args[0]?.trim()
+    if (modifier) {
+      return {
+        level: 'unimplemented',
+        reason: `Unimplemented: [turnPageOn] argument "${modifier}" is ignored`,
+      }
+    }
+    return null
+  },
   execute(ctx) {
     ctx.setTurnPageEnabled?.(true)
   },

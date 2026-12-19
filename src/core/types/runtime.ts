@@ -4,6 +4,7 @@ import type {
   DialogueState,
   DialogueVerticalPosition,
   DialogueWindowMode,
+  GapLevel,
   GapRecord,
   HistoryEntry,
   Region,
@@ -137,6 +138,7 @@ export interface AudioController {
   setBgmVolume(volume: number): void
   setSeVolume(volume: number): void
   setVoiceVolume(volume: number): void
+  setPlaybackHeld?(held: boolean): void
   resumeOnUserGesture(): Promise<void>
   dispose(): void
 }
@@ -158,8 +160,11 @@ export interface AssetLoaderController {
   getMarkImageUrl?(region: Region, imageName: string): string
   getImageUrl?(region: Region, imageName: string): string
   getImageFallbackUrl?(region: Region, imageName: string): string | null
+  resolveFullScreenImageName?(region: Region, imageName: string): string | null
   getEquipGraphUrl?(region: Region, equipId: string): string
   getMovieUrl?(region: Region, movieName: string): string
+  hasMovie?(region: Region, movieName: string): boolean | null
+  ensureAssetStorage?(region: Region, signal?: AbortSignal): Promise<void>
   loadScript(
     region: Region,
     scriptId: string,
@@ -244,12 +249,35 @@ export interface CommandContext {
   settleAllWaits(): void
   waitSeconds(sec: number, signal?: AbortSignal): Promise<void>
   waitTouch(signal?: AbortSignal): Promise<void>
-  recordGap(line: number, command: string, raw: string, reason: string): void
+  recordGap(
+    line: number,
+    command: string,
+    raw: string,
+    reason: string,
+    level?: GapLevel,
+  ): void
+}
+
+export interface CommandGapDeclaration {
+  level: GapLevel
+  reason: string
 }
 
 export interface CommandHandler {
   readonly name: string
   readonly description?: string
+  /**
+   * Static gap declaration when this command is inherently unimplemented or
+   * degraded relative to the native Unity client.
+   */
+  readonly gapLevel?: GapLevel
+  /** Default gap explanation paired with `gapLevel`. */
+  readonly gapReason?: string
+  /**
+   * Optional per-invocation gap classifier for commands whose fidelity
+   * depends on static arguments (e.g. `[cameraFilter aberration]`).
+   */
+  inspectGap?(args: string[]): CommandGapDeclaration | null
   execute(
     ctx: CommandContext,
     args: string[],

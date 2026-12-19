@@ -108,6 +108,8 @@ function getOrCreateFsmObject(ctx: CommandContext, slot: string): FsmObjectState
 export const fsmObjSetCommand = registerCommand({
   name: 'fsmObjSet',
   description: 'Registers a PlayMaker FSM object slot in runtime state.',
+  gapLevel: 'unimplemented',
+  gapReason: 'Unimplemented: state-only tracking without PlayMaker FSM prefab rendering',
   execute(ctx, args, raw, line) {
     const slot = args[0]?.trim()
     const assetPath = args[1]?.trim()
@@ -142,6 +144,8 @@ export const fsmObjSetCommand = registerCommand({
 export const fsmObjLayerCommand = registerCommand({
   name: 'fsmObjLayer',
   description: 'Assigns layer and optional screen offset to an FSM object slot.',
+  gapLevel: 'unimplemented',
+  gapReason: 'Unimplemented: state-only tracking without PlayMaker FSM prefab rendering',
   execute(ctx, args, raw, line) {
     const slot = args[0]?.trim()
     const layer = args[1]?.trim()
@@ -169,6 +173,8 @@ export const fsmObjLayerCommand = registerCommand({
 export const fsmObjSetFloatCommand = registerCommand({
   name: 'fsmObjSetFloat',
   description: 'Sets a floating-point variable on an FSM object slot.',
+  gapLevel: 'unimplemented',
+  gapReason: 'Unimplemented: state-only tracking without PlayMaker FSM prefab rendering',
   execute(ctx, args, raw, line) {
     const slot = args[0]?.trim()
     const key = args[1]?.trim()
@@ -194,6 +200,8 @@ export const fsmObjSetFloatCommand = registerCommand({
 export const fsmObjSetStringCommand = registerCommand({
   name: 'fsmObjSetString',
   description: 'Sets a string variable on an FSM object slot.',
+  gapLevel: 'unimplemented',
+  gapReason: 'Unimplemented: state-only tracking without PlayMaker FSM prefab rendering',
   execute(ctx, args, raw, line) {
     const slot = args[0]?.trim()
     const key = args[1]?.trim()
@@ -220,6 +228,8 @@ export const fsmObjSetStringCommand = registerCommand({
 export const fsmObjSetStateCommand = registerCommand({
   name: 'fsmObjSetState',
   description: 'Transitions an FSM object slot to a named state and registers fsmObjFinished wait.',
+  gapLevel: 'unimplemented',
+  gapReason: 'Unimplemented: state-only tracking without PlayMaker FSM prefab rendering',
   execute(ctx, args, raw, line) {
     const slot = args[0]?.trim()
     const stateName = args[1]?.trim()
@@ -245,6 +255,8 @@ export const fsmObjSetStateCommand = registerCommand({
 export const fsmObjSendEventCommand = registerCommand({
   name: 'fsmObjSendEvent',
   description: 'Dispatches a PlayMaker FSM event to a slot and registers fsmObjFinished wait.',
+  gapLevel: 'unimplemented',
+  gapReason: 'Unimplemented: state-only tracking without PlayMaker FSM prefab rendering',
   execute(ctx, args, raw, line) {
     const slot = args[0]?.trim()
     const eventName = args[1]?.trim()
@@ -269,6 +281,8 @@ export const fsmObjSendEventCommand = registerCommand({
 export const fsmObjDestroyCommand = registerCommand({
   name: 'fsmObjDestroy',
   description: 'Destroys and removes an FSM object slot from runtime state.',
+  gapLevel: 'unimplemented',
+  gapReason: 'Unimplemented: state-only tracking without PlayMaker FSM prefab rendering',
   execute(ctx, args, raw, line) {
     const slot = args[0]?.trim()
     if (!slot) {

@@ -3,7 +3,7 @@ import { registerCommand } from '../core/registry.ts'
 import { charaFadeoutCommand } from './charaFadeout.ts'
 import { charaMoveCommand } from './charaMove.ts'
 import { charaMoveReturnCommand } from './charaMoveReturn.ts'
-import { parseNonNegativeFloat } from './parseArgs.ts'
+import { parseNonNegativeFloat } from './utils/parseArgs.ts'
 
 export interface ParsedCharaReturnArgs {
   slot: string

@@ -7,106 +7,19 @@ import type {
 } from '../../core/types.ts'
 import { resolvedWaitHandle } from '../Tween.ts'
 import type { StageLayer } from '../StageLayer.ts'
+import {
+  classifyEffectFamily,
+  type EffectClassification,
+  type EffectFamily,
+} from '../utils/effectTaxonomy.ts'
 
-export type EffectFamily =
-  | 'sepia'
-  | 'speedlines'
-  | 'snow'
-  | 'rain'
-  | 'aura'
-  | 'noise'
-  | 'blood_stay'
-  | 'slash'
-  | 'impact'
-  | 'explosion'
-  | 'burst'
-
-export interface EffectClassification {
-  family: EffectFamily
-  looping: boolean
-  durationSec: number
-}
+export { classifyEffectFamily, type EffectClassification, type EffectFamily }
 
 // Cap per-tick animation delta at 100ms to prevent visual jumps after background tab pauses.
 const MAX_FRAME_DT_SEC = 0.1
 // Off-stage parking coordinates in FGO scripts (e.g. `1200,1200`, `2000,2000`, `2500,2500`, `0,-10000`)
 // clear max stage half-width (672px) and closeup vertical offsets (~350-500px) cleanly beyond +/-900px.
 export const OFFSTAGE_EFFECT_PARK_THRESHOLD = 900
-
-/**
- * Classifies an FGO `bit_talk_*` effect prefab name into a procedural fallback family
- * (one-shot durations and Graphics particle parameters below are procedural approximations
- * because Unity prefab timelines are not bundled in Atlas Academy static assets).
- */
-export function classifyEffectFamily(name: string): EffectClassification {
-  const lower = name.toLowerCase()
-  if (lower.includes('sepia')) {
-    return { family: 'sepia', looping: true, durationSec: 0 }
-  }
-  if (lower.startsWith('bit_talk_41') || lower.startsWith('bit_talk_42')) {
-    return { family: 'speedlines', looping: true, durationSec: 0 }
-  }
-  if (lower.includes('snow')) {
-    return { family: 'snow', looping: true, durationSec: 0 }
-  }
-  if (lower.includes('rain')) {
-    return { family: 'rain', looping: true, durationSec: 0 }
-  }
-  if (lower.includes('blood_stay')) {
-    return { family: 'blood_stay', looping: true, durationSec: 0 }
-  }
-  if (lower.includes('noise') || lower.startsWith('bit_talk_10')) {
-    return { family: 'noise', looping: true, durationSec: 0 }
-  }
-  if (
-    lower.startsWith('bit_talk_06') ||
-    lower.startsWith('bit_talk_36') ||
-    lower.includes('np_buf') ||
-    lower.includes('aura') ||
-    lower.includes('petal') ||
-    lower.includes('cherry') ||
-    lower.includes('ember') ||
-    lower.includes('mist') ||
-    lower.includes('fire')
-  ) {
-    return { family: 'aura', looping: true, durationSec: 0 }
-  }
-  if (
-    lower.includes('slash') ||
-    lower.includes('kengeki') ||
-    lower.includes('claw')
-  ) {
-    return { family: 'slash', looping: false, durationSec: 0.65 }
-  }
-  if (
-    lower.startsWith('bit_talk_14') ||
-    lower.startsWith('bit_talk_13') ||
-    lower.startsWith('bit_talk_12') ||
-    lower.includes('impact') ||
-    lower.includes('blow') ||
-    lower.includes('rubble') ||
-    lower.includes('voice')
-  ) {
-    return { family: 'impact', looping: false, durationSec: 0.7 }
-  }
-  if (
-    lower.includes('explosion') ||
-    lower.includes('shot') ||
-    lower.includes('beam') ||
-    lower.includes('magic') ||
-    lower.includes('pon') ||
-    lower.includes('lightning') ||
-    lower.includes('thunder') ||
-    lower.includes('blood_splash') ||
-    lower.startsWith('bit_talk_07') ||
-    lower.startsWith('bit_talk_20') ||
-    lower.startsWith('bit_talk_29') ||
-    lower.startsWith('bit_talk_35')
-  ) {
-    return { family: 'explosion', looping: false, durationSec: 0.8 }
-  }
-  return { family: 'burst', looping: false, durationSec: 0.7 }
-}
 
 interface EffectInstance {
   name: string
@@ -484,6 +397,7 @@ export class EffectOverlay implements StageLayer {
       inst.family === 'speedlines' ||
       inst.family === 'snow' ||
       inst.family === 'rain' ||
+      inst.family === 'smoke' ||
       inst.family === 'noise' ||
       inst.family === 'blood_stay'
 
@@ -534,7 +448,11 @@ export class EffectOverlay implements StageLayer {
         break
       }
       case 'speedlines': {
-        const isHorizontal = inst.name.toLowerCase().startsWith('bit_talk_42')
+        const lower = inst.name.toLowerCase()
+        const isHorizontal =
+          lower.startsWith('bit_talk_42') ||
+          lower.startsWith('bit_talk_43') ||
+          lower.includes('quickmove')
         const phase = Math.floor(t * 18)
         if (isHorizontal) {
           for (let i = 0; i < 28; i += 1) {
@@ -576,6 +494,33 @@ export class EffectOverlay implements StageLayer {
             .lineTo(px - 10, py + 28)
             .stroke({ color: 0xc8e4ff, width: 1.5, alpha: 0.5 })
         }
+        break
+      }
+      case 'smoke': {
+        const isSand =
+          inst.name.toLowerCase().includes('sand') ||
+          inst.name.toLowerCase().includes('haboob')
+        const smokeColor = isSand ? 0xd6b88d : 0xdbeafe
+        for (let i = 0; i < 20; i += 1) {
+          const px = ((hashSeed(i, 41) * w + t * (45 + (i % 4) * 18)) % w) - hw
+          const py = ((hashSeed(i, 43) * h - t * (22 + (i % 3) * 12) + h) % h) - hh
+          const r = 34 + hashSeed(i, 47) * 56
+          const alpha = 0.08 + 0.05 * Math.sin(t * 2.5 + i)
+          g.circle(px, py, r).fill({ color: smokeColor, alpha })
+        }
+        break
+      }
+      case 'light': {
+        const pulse = 0.7 + 0.3 * Math.sin(t * 3.5)
+        for (let i = 0; i < 16; i += 1) {
+          const angle = (i / 16) * Math.PI * 2 + t * 0.25
+          const r0 = 28
+          const r1 = 220 + (i % 2) * 80
+          g.moveTo(Math.cos(angle) * r0, Math.sin(angle) * r0)
+            .lineTo(Math.cos(angle) * r1, Math.sin(angle) * r1)
+            .stroke({ color: 0xfef9c3, width: 14, alpha: 0.16 * pulse })
+        }
+        g.circle(0, 0, 96).fill({ color: 0xffffff, alpha: 0.18 * pulse })
         break
       }
       case 'noise': {

@@ -176,18 +176,24 @@ describe('[communicationCharaFace] command', () => {
     expect(s1.communicationChara?.active).toBe(true)
     expect(s1.communicationChara?.face).toBe(2)
     expect(s1.communicationChara?.positionIndex).toBe(0)
-    expect(s1.gaps).toHaveLength(0)
+    expect(s1.gaps).toEqual([
+      expect.objectContaining({ command: 'communicationChara', level: 'degraded' }),
+    ])
 
     const s2 = await runtime.nextStep()
     expect(setCommunicationCharaFace).toHaveBeenCalledWith(4)
     expect(s2.communicationChara?.face).toBe(4)
     expect(s2.communicationChara?.positionIndex).toBe(0)
-    expect(s2.gaps).toHaveLength(0)
+    expect(s2.gaps).toEqual([
+      expect.objectContaining({ command: 'communicationChara', level: 'degraded' }),
+    ])
 
     const s3 = await runtime.nextStep()
     expect(setCommunicationCharaFace).toHaveBeenCalledWith(0)
     expect(s3.communicationChara?.face).toBe(0)
-    expect(s3.gaps).toHaveLength(0)
+    expect(s3.gaps).toEqual([
+      expect.objectContaining({ command: 'communicationChara', level: 'degraded' }),
+    ])
 
     // Rollback to step 2 restores face 4; rollback to step 1 restores face 2
     const rb2 = await runtime.prevStep()
@@ -219,7 +225,9 @@ describe('[communicationCharaFace] command', () => {
     expect(state.communicationChara?.face).toBe(4)
     expect(state.dialogue.rawText).not.toContain('communicationCharaFace')
     expect(state.dialogue.rawText).toContain('その……災難だったね。')
-    expect(state.gaps).toHaveLength(0)
+    expect(state.gaps).toEqual([
+      expect.objectContaining({ command: 'communicationChara', level: 'degraded' }),
+    ])
   })
 
   it('acts as a safe no-op without recording a gap when no hologram is active', async () => {

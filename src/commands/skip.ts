@@ -61,6 +61,8 @@ export function parseSkipArg(args: string[]): ParsedSkipResult {
 export const skipCommand = registerCommand({
   name: 'skip',
   description: 'Enables or disables script skip availability (`state.skipEnabled`).',
+  gapLevel: 'unimplemented',
+  gapReason: 'Unimplemented: UI Skip button and [skip] gating are not implemented',
   execute(ctx, args, raw, line) {
     const parsed = parseSkipArg(args)
     if (!parsed.ok) {

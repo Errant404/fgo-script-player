@@ -2,11 +2,12 @@ import { registerCommand } from '../core/registry.ts'
 import type { CommandContext } from '../core/types.ts'
 import { DEFAULT_SUB_CAMERA_CHANNEL } from '../renderer/layers/SubCamera.ts'
 import { parseBlurArgs, parseBlurOffArgs } from './blur.ts'
+import { inspectBlurGap } from './utils/gapInspectors.ts'
 import {
   parseChannelPrefix as parseSharedChannelPrefix,
   parseCoordPair,
   parseNonNegativeFloat,
-} from './parseArgs.ts'
+} from './utils/parseArgs.ts'
 
 function parseChannelPrefix(args: string[]): { channel: string; rest: string[] } {
   return parseSharedChannelPrefix(args, DEFAULT_SUB_CAMERA_CHANNEL)
@@ -274,6 +275,7 @@ export const subCameraRollMoveCommand = registerCommand({
 export const subBlurCommand = registerCommand({
   name: 'subBlur',
   description: 'Applies a PixiJS v8 BlurFilter to a sub-camera channel content container.',
+  inspectGap: (args) => inspectBlurGap(parseChannelPrefix(args).rest, 'subBlur'),
   execute(ctx, args, raw, line) {
     executeSubBlur('subBlur', ctx, args, raw, line)
   },
@@ -305,6 +307,7 @@ export const subBlurOffCommand = registerCommand({
 export const subBlur2Command = registerCommand({
   name: 'subBlur2',
   description: 'Applies a secondary PixiJS v8 BlurFilter (lens or motion) to a sub-camera channel.',
+  inspectGap: (args) => inspectBlurGap(parseChannelPrefix(args).rest, 'subBlur2'),
   execute(ctx, args, raw, line) {
     executeSubBlur('subBlur2', ctx, args, raw, line)
   },
@@ -335,6 +338,9 @@ export const subBlur2OffCommand = registerCommand({
 export const subStretchCommand = registerCommand({
   name: 'subStretch',
   description: 'Enables or disables sub-camera stretch scaling mode.',
+  gapLevel: 'degraded',
+  gapReason:
+    'Degraded: [subStretch] toggles linear container scaling instead of Unity lens stretch shader',
   execute(ctx, args, raw, line) {
     const token = args[0]?.trim().toLowerCase()
     if (token !== 'on' && token !== 'off') {
@@ -358,6 +364,9 @@ export const subStretchCommand = registerCommand({
 export const subStretchoutCommand = registerCommand({
   name: 'subStretchout',
   description: 'Tweens stretch scale on a sub-camera channel and registers subStretch wait.',
+  gapLevel: 'degraded',
+  gapReason:
+    'Degraded: [subStretchout] approximates Unity lens stretchout with uniform container scaling',
   execute(ctx, args, raw, line) {
     const parsed = parseSubStretchoutArgs(args)
     if (!parsed) {

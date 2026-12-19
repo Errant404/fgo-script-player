@@ -5,7 +5,10 @@ import { AssetLoader } from '../core/loader.ts'
 import { parseScript } from '../core/parser.ts'
 import { ScriptRuntime } from '../core/runtime.ts'
 import type { StageController } from '../core/types.ts'
-import { InsertionAnimationLayer } from '../renderer/layers/InsertionAnimation.ts'
+import {
+  InsertionAnimationLayer,
+  resolveInsertionAnimationKind,
+} from '../renderer/layers/InsertionAnimation.ts'
 import './enableFullScreen.ts'
 import './insertionAnimation.ts'
 import './k.ts'
@@ -75,7 +78,9 @@ describe('cmd/insertionAnimation', () => {
 
     runtime.loadParsedScript(script)
     const s1 = await runtime.nextStep({ instant: true })
-    expect(s1.gaps).toHaveLength(0)
+    expect(s1.gaps).toEqual([
+      expect.objectContaining({ command: 'insertionAnimationStart', level: 'degraded' }),
+    ])
     expect(setInsertionAnimation).toHaveBeenCalledWith(
       'ac_fude_triangle_slide_R',
       160,
@@ -93,7 +98,7 @@ describe('cmd/insertionAnimation', () => {
     expect(startInsertionAnimation).toHaveBeenCalledTimes(1)
 
     const s2 = await runtime.nextStep({ instant: true })
-    expect(s2.gaps).toHaveLength(0)
+    expect(s2.gaps).toHaveLength(1)
     expect(endInsertionAnimation).toHaveBeenCalledWith({
       name: 'ac_fude_triangle_slide_R',
       instant: true,
@@ -135,5 +140,15 @@ describe('cmd/insertionAnimation', () => {
     expect(layer.getState()[0]?.progress).toBe(0)
 
     layer.destroy()
+  })
+
+  it('maps all 7 asset_storage.json InsertionAnimations names accurately', () => {
+    expect(resolveInsertionAnimationKind('ac_fude_triangle_slide_L')).toBe('slideL')
+    expect(resolveInsertionAnimationKind('ac_fude_triangle_slide_R')).toBe('slideR')
+    expect(resolveInsertionAnimationKind('ac_fude_h_open_close_LtoR')).toBe('wipeLtoR')
+    expect(resolveInsertionAnimationKind('ac_fude_h_open_close_RtoL')).toBe('wipeRtoL')
+    expect(resolveInsertionAnimationKind('ac_fude_v_open_close_UtoD')).toBe('wipeUtoD')
+    expect(resolveInsertionAnimationKind('ac_fude_v_open_close_DtoU')).toBe('wipeDtoU')
+    expect(resolveInsertionAnimationKind('ac_h_open_close')).toBe('wipeHOpenClose')
   })
 })

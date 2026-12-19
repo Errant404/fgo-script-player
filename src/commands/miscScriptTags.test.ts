@@ -72,7 +72,9 @@ describe('cmd/miscScriptTags', () => {
     const runtimeLess = createRuntime()
     runtimeLess.loadParsedScript(lessScript)
     const stateLess = await runtimeLess.nextStep({ instant: true })
-    expect(stateLess.gaps).toHaveLength(0)
+    expect(stateLess.gaps).toEqual([
+      expect.objectContaining({ command: 'masterNameWidth', level: 'degraded' }),
+    ])
     expect(stateLess.dialogue.rawText).toBe('短い名前ね！')
 
     const overScript = parseScript(
@@ -93,7 +95,9 @@ describe('cmd/miscScriptTags', () => {
     const runtimeOver = createRuntime()
     runtimeOver.loadParsedScript(overScript)
     const stateOver = await runtimeOver.nextStep({ instant: true })
-    expect(stateOver.gaps).toHaveLength(0)
+    expect(stateOver.gaps).toEqual([
+      expect.objectContaining({ command: 'masterNameWidth', level: 'degraded' }),
+    ])
     expect(stateOver.dialogue.rawText).toBe('長い名前ね！')
   })
 
@@ -112,7 +116,9 @@ describe('cmd/miscScriptTags', () => {
     const runtime = createRuntime()
     runtime.loadParsedScript(script)
     const state = await runtime.nextStep({ instant: true })
-    expect(state.gaps).toHaveLength(0)
+    expect(state.gaps).toEqual([
+      expect.objectContaining({ command: 'questMessageOverwrite', level: 'unimplemented' }),
+    ])
     expect(state.pauseReason).toBe('end')
     expect(state.dialogue.visible).toBe(false)
   })

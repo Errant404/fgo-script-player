@@ -12,25 +12,46 @@ import { lerp, resolvedWaitHandle, Tween } from '../Tween.ts'
 const INSERTION_ANIM_DURATION_SEC = 0.35
 const SLIDE_ENTRY_OFFSET_PX = 360
 
-type AnimationKind =
+export type InsertionAnimationKind =
   | 'slideR'
   | 'slideL'
   | 'wipeLtoR'
   | 'wipeRtoL'
   | 'wipeUtoD'
+  | 'wipeDtoU'
+  | 'wipeHOpenClose'
 
-function resolveAnimationKind(name: string): AnimationKind {
-  const lower = name.toLowerCase()
+/**
+ * Exact mapping for all 7 `InsertionAnimations/*` bundles present in `asset_storage.json`.
+ */
+const INSERTION_ANIMATION_KINDS: Record<string, InsertionAnimationKind> = {
+  ac_fude_triangle_slide_l: 'slideL',
+  ac_fude_triangle_slide_r: 'slideR',
+  ac_fude_h_open_close_ltor: 'wipeLtoR',
+  ac_fude_h_open_close_rtol: 'wipeRtoL',
+  ac_fude_v_open_close_utod: 'wipeUtoD',
+  ac_fude_v_open_close_dtou: 'wipeDtoU',
+  ac_h_open_close: 'wipeHOpenClose',
+}
+
+export function resolveInsertionAnimationKind(
+  name: string,
+): InsertionAnimationKind {
+  const lower = name.trim().toLowerCase()
+  const exact = INSERTION_ANIMATION_KINDS[lower]
+  if (exact) return exact
   if (lower.includes('slide_l')) return 'slideL'
   if (lower.includes('slide_r')) return 'slideR'
   if (lower.includes('rtol')) return 'wipeRtoL'
+  if (lower.includes('dtou')) return 'wipeDtoU'
   if (lower.includes('utod')) return 'wipeUtoD'
+  if (lower.includes('h_open_close')) return 'wipeHOpenClose'
   return 'wipeLtoR'
 }
 
 interface InsertionEntry {
   name: string
-  kind: AnimationKind
+  kind: InsertionAnimationKind
   x: number
   y: number
   imageName: string
@@ -69,7 +90,7 @@ export class InsertionAnimationLayer implements StageLayer {
     }
     this.entries.set(name, {
       name,
-      kind: resolveAnimationKind(name),
+      kind: resolveInsertionAnimationKind(name),
       x,
       y,
       imageName: '',
@@ -111,11 +132,7 @@ export class InsertionAnimationLayer implements StageLayer {
     holder.addChild(sprite)
 
     let mask: Graphics | null = null
-    if (
-      entry.kind === 'wipeLtoR' ||
-      entry.kind === 'wipeRtoL' ||
-      entry.kind === 'wipeUtoD'
-    ) {
+    if (!entry.kind.startsWith('slide')) {
       mask = new Graphics()
       holder.addChild(mask)
       sprite.mask = mask
@@ -267,6 +284,12 @@ export class InsertionAnimationLayer implements StageLayer {
     } else if (kind === 'wipeRtoL') {
       const revealW = w * t
       mask.rect(w / 2 - revealW, -h / 2, revealW, h).fill(0xffffff)
+    } else if (kind === 'wipeDtoU') {
+      const revealH = h * t
+      mask.rect(-w / 2, h / 2 - revealH, w, revealH).fill(0xffffff)
+    } else if (kind === 'wipeHOpenClose') {
+      const revealW = w * t
+      mask.rect(-revealW / 2, -h / 2, revealW, h).fill(0xffffff)
     } else {
       mask.rect(-w / 2, -h / 2, w, h * t).fill(0xffffff)
     }
