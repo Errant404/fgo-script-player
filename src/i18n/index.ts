@@ -99,6 +99,7 @@ const MESSAGES = {
     movieNote: '剧情影片',
     skipMovie: '跳过影片',
     showDebug: '调试信息',
+    flipLandscape: '翻转横屏',
     openingScript: '开场剧情',
     questTypes: {
       main: '主线',
@@ -156,6 +157,7 @@ const MESSAGES = {
     movieNote: '劇情影片',
     skipMovie: '略過影片',
     showDebug: '除錯資訊',
+    flipLandscape: '翻轉橫螢幕',
     openingScript: '開場劇情',
     questTypes: {
       main: '主線',
@@ -213,6 +215,7 @@ const MESSAGES = {
     movieNote: 'ムービー',
     skipMovie: 'スキップ',
     showDebug: 'デバッグ',
+    flipLandscape: '画面反転',
     openingScript: '開始スクリプト',
     questTypes: {
       main: 'メイン',
@@ -270,6 +273,7 @@ const MESSAGES = {
     movieNote: '무비',
     skipMovie: '건너뛰기',
     showDebug: '디버그',
+    flipLandscape: '화면 반전',
     openingScript: '시작 스크립트',
     questTypes: {
       main: '메인',
@@ -327,6 +331,7 @@ const MESSAGES = {
     movieNote: 'Movie',
     skipMovie: 'Skip Movie',
     showDebug: 'Debug',
+    flipLandscape: 'Flip Screen',
     openingScript: 'Opening Script',
     questTypes: {
       main: 'Main',

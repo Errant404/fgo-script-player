@@ -25,6 +25,13 @@
   transform-origin: center center;
 }
 
+.app-shell.force-landscape.force-landscape-ccw {
+  /* Rotated 90deg CCW: physical top -> left, bottom -> right, left -> bottom, right -> top */
+  padding: env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left) env(safe-area-inset-top);
+  transform: translate(-50%, -50%) rotate(-90deg);
+}
+
 /* Top bar */
 .top-bar {
   display: flex;

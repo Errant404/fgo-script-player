@@ -311,12 +311,6 @@ export function App() {
     void services.runtime.prevStep({ instantTarget: true, silent: true })
   }, [parsedScript, services, state.loading, state.step])
 
-  const handleNextStep = useCallback(() => {
-    if (!parsedScript || state.loading || isEnded) return
-    void services.audio.resumeOnUserGesture()
-    void services.runtime.nextStep()
-  }, [isEnded, parsedScript, services, state.loading])
-
   const handleReplay = useCallback(() => {
     if (!parsedScript || state.loading) return
     void services.audio.resumeOnUserGesture()
@@ -350,26 +344,42 @@ export function App() {
     return selection.playlist.findIndex((p) => p.scriptId === selection.scriptId)
   }, [selection])
 
+  const prevPlaylistItem = useMemo(() => {
+    if (!selection?.playlist || playlistIndex <= 0) return null
+    return selection.playlist[playlistIndex - 1] ?? null
+  }, [playlistIndex, selection])
+
   const nextPlaylistItem = useMemo(() => {
     if (!selection?.playlist || playlistIndex === -1) return null
     return selection.playlist[playlistIndex + 1] ?? null
   }, [playlistIndex, selection])
 
+  const navigateToPlaylistItem = useCallback(
+    (item: NonNullable<typeof nextPlaylistItem>) => {
+      if (!selection?.playlist) return
+      loadScript({
+        region: selection.region,
+        warId: selection.warId,
+        warName: selection.warName,
+        playlist: selection.playlist,
+        scriptId: item.scriptId,
+        scriptUrl: item.scriptUrl,
+        questId: item.questId,
+        questName: item.questName,
+        spotId: item.spotId,
+        resumeStep: 1,
+      })
+    },
+    [loadScript, selection],
+  )
+
+  const handleGoPrevPlaylist = useCallback(() => {
+    if (prevPlaylistItem) navigateToPlaylistItem(prevPlaylistItem)
+  }, [navigateToPlaylistItem, prevPlaylistItem])
+
   const handleGoNextPlaylist = useCallback(() => {
-    if (!selection?.playlist || !nextPlaylistItem) return
-    loadScript({
-      region: selection.region,
-      warId: selection.warId,
-      warName: selection.warName,
-      playlist: selection.playlist,
-      scriptId: nextPlaylistItem.scriptId,
-      scriptUrl: nextPlaylistItem.scriptUrl,
-      questId: nextPlaylistItem.questId,
-      questName: nextPlaylistItem.questName,
-      spotId: nextPlaylistItem.spotId,
-      resumeStep: 1,
-    })
-  }, [loadScript, nextPlaylistItem, selection])
+    if (nextPlaylistItem) navigateToPlaylistItem(nextPlaylistItem)
+  }, [navigateToPlaylistItem, nextPlaylistItem])
 
   usePlayerControls({
     parsedScript,
@@ -411,11 +421,14 @@ export function App() {
     [logicalWidth, logicalHeight, stageScale],
   )
 
+  const shellClassName = forceLandscape
+    ? settings.landscapeDirection === 'ccw'
+      ? 'app-shell force-landscape force-landscape-ccw'
+      : 'app-shell force-landscape'
+    : 'app-shell'
+
   return (
-    <div
-      className={`app-shell${forceLandscape ? ' force-landscape' : ''}`}
-      style={shellStyle}
-    >
+    <div className={shellClassName} style={shellStyle}>
       {/* Top minimal toolbar */}
       {!uiHidden && (
         <header className="top-bar">
@@ -456,19 +469,29 @@ export function App() {
           <div className="top-bar-right">
             <button
               type="button"
-              data-testid="btn-prev"
-              onClick={handlePrevStep}
-              disabled={!parsedScript || state.loading || state.step <= 1}
+              data-testid="btn-prev-script"
+              onClick={handleGoPrevPlaylist}
+              disabled={!prevPlaylistItem || state.loading}
+              title={
+                prevPlaylistItem
+                  ? stripQuestTitleMarkup(prevPlaylistItem.questName)
+                  : undefined
+              }
             >
-              {t.prevStep}
+              {t.prevScript}
             </button>
             <button
               type="button"
-              data-testid="btn-next"
-              onClick={handleNextStep}
-              disabled={!parsedScript || state.loading || isEnded}
+              data-testid="btn-next-script"
+              onClick={handleGoNextPlaylist}
+              disabled={!nextPlaylistItem || state.loading}
+              title={
+                nextPlaylistItem
+                  ? stripQuestTitleMarkup(nextPlaylistItem.questName)
+                  : undefined
+              }
             >
-              {t.nextStep}
+              {t.nextScript}
             </button>
             <button
               type="button"
@@ -505,6 +528,23 @@ export function App() {
             >
               {t.hideUI}
             </button>
+            {forceLandscape && (
+              <button
+                type="button"
+                data-testid="btn-flip-landscape"
+                title={t.flipLandscape}
+                aria-label={t.flipLandscape}
+                onClick={() =>
+                  setSettings((prev) => ({
+                    ...prev,
+                    landscapeDirection:
+                      prev.landscapeDirection === 'ccw' ? 'cw' : 'ccw',
+                  }))
+                }
+              >
+                ↻
+              </button>
+            )}
             <button
               type="button"
               data-testid="btn-settings"
