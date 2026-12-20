@@ -14,6 +14,7 @@ export interface PlayerSettings {
   voiceVolume: number
   autoPlay: boolean
   autoDelayMs: number
+  landscapeDirection: 'cw' | 'ccw'
 }
 
 export interface SavedProgress {
@@ -42,6 +43,7 @@ export function loadSettings(): PlayerSettings {
     voiceVolume: 0.9,
     autoPlay: false,
     autoDelayMs: 2200,
+    landscapeDirection: 'cw',
   }
   try {
     const raw = localStorage.getItem(STORAGE_KEY_SETTINGS)

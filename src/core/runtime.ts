@@ -467,6 +467,22 @@ export class ScriptRuntime {
     this.scriptIndex = buildScriptIndex(script.nodes)
     this.recordedChoices = {}
     this.world.clearChoiceRouteOverrides()
+    this.resetForLivePlayback()
+  }
+
+  /**
+   * Restarts the loaded script from node 0 and plays step 1 live (typewriter,
+   * fades, audio cues). Unlike `seekToStep`, which is a jump/rollback primitive
+   * that snaps the landing step, this is normal forward playback from the top.
+   */
+  async restart(): Promise<RuntimeState> {
+    if (!this.script) return this.getState()
+    this.abortExecution()
+    this.resetForLivePlayback()
+    return this.nextStep()
+  }
+
+  private resetForLivePlayback(): void {
     this.resetInternalState()
     this.stage?.setRenderPaused?.(false)
     this.seekAudioHeld = false

@@ -97,21 +97,8 @@ export function useScriptLoader({
           const parsed = parseScript(rawText, sel.region, sel.scriptId)
           setParsedScript(parsed)
           services.runtime.loadParsedScript(parsed)
-          if (targetStep > 1) {
-            await services.runtime.seekToStep(targetStep, {
-              instantTarget: true,
-              silent: true,
-            })
-            if (controller.signal.aborted) return
-            if (services.runtime.getState().loading) {
-              services.runtime.setLoading(false, null)
-            }
-          } else {
-            services.runtime.setLoading(false, null)
-            await services.runtime.seekToStep(1)
-          }
 
-          if (!sel.playlist && !sel.questName) {
+          if (!sel.playlist) {
             void fetchScriptMeta(sel.region, sel.scriptId, controller.signal)
               .then(async (meta) => {
                 if (controller.signal.aborted || !meta?.quests?.length) return
@@ -151,6 +138,22 @@ export function useScriptLoader({
                 )
               })
               .catch(() => {})
+          }
+
+          if (targetStep > 1) {
+            await services.runtime.seekToStep(targetStep, {
+              instantTarget: true,
+              silent: true,
+            })
+            if (controller.signal.aborted) return
+            if (services.runtime.getState().loading) {
+              services.runtime.setLoading(false, null)
+            }
+          } else {
+            // `loadParsedScript` already reset to node 0: play step 1 live
+            // (typewriter + fades) instead of the snapping seek/rollback path.
+            services.runtime.setLoading(false, null)
+            await services.runtime.nextStep()
           }
         })
         .catch((err: unknown) => {

@@ -90,6 +90,7 @@ export function App() {
 
   const [stageScale, setStageScale] = useState<number>(1)
   const [barScale, setBarScale] = useState<number>(1)
+  const [forceLandscape, setForceLandscape] = useState<boolean>(false)
   const [rendererType, setRendererType] = useState<string>('uninitialized')
   const [stageReady, setStageReady] = useState<boolean>(false)
 
@@ -204,7 +205,52 @@ export function App() {
     }
   }, [services])
 
-  // Compute responsive stage scale & toolbar scale from stage outer container.
+  // Detect touch-mobile portrait viewport and force 90deg landscape rotation.
+  // Desktop narrow windows (fine pointer) stay un-rotated; active text inputs
+  // freeze orientation flips so soft-keyboard resize never spins the viewport.
+  useEffect(() => {
+    const checkOrientation = () => {
+      const vv = window.visualViewport
+      const w = vv ? vv.width : window.innerWidth
+      const h = vv ? vv.height : window.innerHeight
+      const isTouchMobile =
+        (window.matchMedia?.('(pointer: coarse)').matches ||
+          window.matchMedia?.('(any-pointer: coarse)').matches) ??
+        false
+      const activeTag = document.activeElement?.tagName
+      const isTypingInput = activeTag === 'INPUT' || activeTag === 'TEXTAREA'
+
+      let nextForceLandscape = isTouchMobile && h > w && Math.min(w, h) <= 900
+      if (isTypingInput) {
+        setForceLandscape((prev) => {
+          nextForceLandscape = prev
+          return prev
+        })
+      } else {
+        setForceLandscape(nextForceLandscape)
+      }
+
+      const effW = nextForceLandscape ? h : w
+      const effH = nextForceLandscape ? w : h
+      const viewportScale = Math.min(
+        effW / STAGE_WIDTH_STANDARD,
+        effH / STAGE_HEIGHT,
+      )
+      setBarScale(Math.min(1.45, Math.max(0.85, viewportScale * 0.85)))
+    }
+    checkOrientation()
+    window.addEventListener('resize', checkOrientation)
+    window.addEventListener('orientationchange', checkOrientation)
+    window.visualViewport?.addEventListener('resize', checkOrientation)
+    return () => {
+      window.removeEventListener('resize', checkOrientation)
+      window.removeEventListener('orientationchange', checkOrientation)
+      window.visualViewport?.removeEventListener('resize', checkOrientation)
+    }
+  }, [])
+
+  // Compute responsive stage scale from un-rotated local layout dimensions so
+  // CSS `rotate(90deg)` in `.force-landscape` does not swap width and height.
   const logicalWidth = state.fullScreen
     ? STAGE_WIDTH_FULLSCREEN
     : STAGE_WIDTH_STANDARD
@@ -214,25 +260,23 @@ export function App() {
     const outer = stageOuterRef.current
     if (!outer) return
     const recompute = () => {
-      const rect = outer.getBoundingClientRect()
-      if (rect.width <= 0 || rect.height <= 0) return
-      const nextScale = Math.min(
-        rect.width / logicalWidth,
-        rect.height / logicalHeight,
-      )
+      const boxW = outer.clientWidth
+      const boxH = outer.clientHeight
+      if (boxW <= 0 || boxH <= 0) return
+      const nextScale = Math.min(boxW / logicalWidth, boxH / logicalHeight)
       setStageScale(nextScale > 0 ? nextScale : 1)
-      const vw = window.innerWidth
-      setBarScale(vw >= 1800 ? 1.15 : vw >= 1400 ? 1.05 : 1)
     }
     recompute()
     const ro = new ResizeObserver(recompute)
     ro.observe(outer)
     window.addEventListener('resize', recompute)
+    window.addEventListener('orientationchange', recompute)
     return () => {
       ro.disconnect()
       window.removeEventListener('resize', recompute)
+      window.removeEventListener('orientationchange', recompute)
     }
-  }, [logicalWidth, logicalHeight, showDebug, uiHidden])
+  }, [logicalWidth, logicalHeight, showDebug, uiHidden, forceLandscape])
 
   const isEnded = state.pauseReason === 'end'
   const isWaitingTouch = state.pauseReason === 'wait:touch'
@@ -267,16 +311,10 @@ export function App() {
     void services.runtime.prevStep({ instantTarget: true, silent: true })
   }, [parsedScript, services, state.loading, state.step])
 
-  const handleNextStep = useCallback(() => {
-    if (!parsedScript || state.loading || isEnded) return
-    void services.audio.resumeOnUserGesture()
-    void services.runtime.nextStep()
-  }, [isEnded, parsedScript, services, state.loading])
-
   const handleReplay = useCallback(() => {
     if (!parsedScript || state.loading) return
     void services.audio.resumeOnUserGesture()
-    void services.runtime.seekToStep(1)
+    void services.runtime.restart()
   }, [parsedScript, services, state.loading])
 
   const handleRollback = useCallback(
@@ -306,26 +344,42 @@ export function App() {
     return selection.playlist.findIndex((p) => p.scriptId === selection.scriptId)
   }, [selection])
 
+  const prevPlaylistItem = useMemo(() => {
+    if (!selection?.playlist || playlistIndex <= 0) return null
+    return selection.playlist[playlistIndex - 1] ?? null
+  }, [playlistIndex, selection])
+
   const nextPlaylistItem = useMemo(() => {
     if (!selection?.playlist || playlistIndex === -1) return null
     return selection.playlist[playlistIndex + 1] ?? null
   }, [playlistIndex, selection])
 
+  const navigateToPlaylistItem = useCallback(
+    (item: NonNullable<typeof nextPlaylistItem>) => {
+      if (!selection?.playlist) return
+      loadScript({
+        region: selection.region,
+        warId: selection.warId,
+        warName: selection.warName,
+        playlist: selection.playlist,
+        scriptId: item.scriptId,
+        scriptUrl: item.scriptUrl,
+        questId: item.questId,
+        questName: item.questName,
+        spotId: item.spotId,
+        resumeStep: 1,
+      })
+    },
+    [loadScript, selection],
+  )
+
+  const handleGoPrevPlaylist = useCallback(() => {
+    if (prevPlaylistItem) navigateToPlaylistItem(prevPlaylistItem)
+  }, [navigateToPlaylistItem, prevPlaylistItem])
+
   const handleGoNextPlaylist = useCallback(() => {
-    if (!selection?.playlist || !nextPlaylistItem) return
-    loadScript({
-      region: selection.region,
-      warId: selection.warId,
-      warName: selection.warName,
-      playlist: selection.playlist,
-      scriptId: nextPlaylistItem.scriptId,
-      scriptUrl: nextPlaylistItem.scriptUrl,
-      questId: nextPlaylistItem.questId,
-      questName: nextPlaylistItem.questName,
-      spotId: nextPlaylistItem.spotId,
-      resumeStep: 1,
-    })
-  }, [loadScript, nextPlaylistItem, selection])
+    if (nextPlaylistItem) navigateToPlaylistItem(nextPlaylistItem)
+  }, [navigateToPlaylistItem, nextPlaylistItem])
 
   usePlayerControls({
     parsedScript,
@@ -367,8 +421,14 @@ export function App() {
     [logicalWidth, logicalHeight, stageScale],
   )
 
+  const shellClassName = forceLandscape
+    ? settings.landscapeDirection === 'ccw'
+      ? 'app-shell force-landscape force-landscape-ccw'
+      : 'app-shell force-landscape'
+    : 'app-shell'
+
   return (
-    <div className="app-shell" style={shellStyle}>
+    <div className={shellClassName} style={shellStyle}>
       {/* Top minimal toolbar */}
       {!uiHidden && (
         <header className="top-bar">
@@ -409,19 +469,29 @@ export function App() {
           <div className="top-bar-right">
             <button
               type="button"
-              data-testid="btn-prev"
-              onClick={handlePrevStep}
-              disabled={!parsedScript || state.loading || state.step <= 1}
+              data-testid="btn-prev-script"
+              onClick={handleGoPrevPlaylist}
+              disabled={!prevPlaylistItem || state.loading}
+              title={
+                prevPlaylistItem
+                  ? stripQuestTitleMarkup(prevPlaylistItem.questName)
+                  : undefined
+              }
             >
-              {t.prevStep}
+              {t.prevScript}
             </button>
             <button
               type="button"
-              data-testid="btn-next"
-              onClick={handleNextStep}
-              disabled={!parsedScript || state.loading || isEnded}
+              data-testid="btn-next-script"
+              onClick={handleGoNextPlaylist}
+              disabled={!nextPlaylistItem || state.loading}
+              title={
+                nextPlaylistItem
+                  ? stripQuestTitleMarkup(nextPlaylistItem.questName)
+                  : undefined
+              }
             >
-              {t.nextStep}
+              {t.nextScript}
             </button>
             <button
               type="button"
@@ -458,6 +528,23 @@ export function App() {
             >
               {t.hideUI}
             </button>
+            {forceLandscape && (
+              <button
+                type="button"
+                data-testid="btn-flip-landscape"
+                title={t.flipLandscape}
+                aria-label={t.flipLandscape}
+                onClick={() =>
+                  setSettings((prev) => ({
+                    ...prev,
+                    landscapeDirection:
+                      prev.landscapeDirection === 'ccw' ? 'cw' : 'ccw',
+                  }))
+                }
+              >
+                ↻
+              </button>
+            )}
             <button
               type="button"
               data-testid="btn-settings"
