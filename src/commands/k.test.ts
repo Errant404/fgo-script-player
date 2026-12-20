@@ -156,6 +156,34 @@ describe('[k] command', () => {
     runtime.dispose()
     audio.dispose()
   })
+
+  it('restart() replays step 1 live with typewriter instead of snapping like seekToStep', async () => {
+    const loader = new AssetLoader()
+    const audio = new AudioEngine(loader, 'JP')
+    const runtime = new ScriptRuntime(audio, loader)
+
+    const sample = [
+      '＠ネモ',
+      '一行目。',
+      '[k]',
+      '＠ネモ',
+      '二行目。',
+      '[k]',
+    ].join('\n')
+
+    runtime.loadParsedScript(parseScript(sample, 'JP', '0400000110'))
+    await runtime.seekToStep(2)
+
+    const restarted = await runtime.restart()
+    expect(restarted.step).toBe(1)
+    expect(restarted.pauseReason).toBe('k')
+    expect(restarted.dialogue.rawText).toBe('一行目。')
+    expect(restarted.dialogue.instantReveal).toBe(false)
+    expect(restarted.history).toHaveLength(1)
+
+    runtime.dispose()
+    audio.dispose()
+  })
 })
 
 describe('dialogueText parser', () => {

@@ -314,7 +314,7 @@ export function App() {
   const handleReplay = useCallback(() => {
     if (!parsedScript || state.loading) return
     void services.audio.resumeOnUserGesture()
-    void services.runtime.seekToStep(1)
+    void services.runtime.restart()
   }, [parsedScript, services, state.loading])
 
   const handleRollback = useCallback(

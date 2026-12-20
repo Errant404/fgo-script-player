@@ -178,13 +178,15 @@ export class AudioEngine implements AudioController {
     this.voiceBus?.gain.setValueAtTime(this.voiceVolume, now)
   }
 
-  private async resumeAudioContext(): Promise<void> {
+  private tryResumeAudioContext(): void {
     if (this.audioCtx && this.audioCtx.state === 'suspended') {
-      try {
-        await this.audioCtx.resume()
-      } catch {
+      // Never await `audioCtx.resume()` directly: in Chromium/WebKit without user
+      // activation (e.g. direct URL load or page refresh), `resume()` returns a
+      // Promise that stays pending indefinitely until a user gesture occurs, which
+      // would deadlock script commands (`[bgm]` / `[se]`) before the stage renders.
+      void this.audioCtx.resume().catch(() => {
         // Autoplay policy may block resume until user interaction.
-      }
+      })
     }
   }
 
@@ -314,7 +316,7 @@ export class AudioEngine implements AudioController {
       return
     }
 
-    await this.resumeAudioContext()
+    this.tryResumeAudioContext()
     if (this.activeBgm !== track || this.playbackHeld) {
       if (this.activeBgm === track) track.pendingAutoplay = true
       return
@@ -439,7 +441,7 @@ export class AudioEngine implements AudioController {
       return
     }
 
-    await this.resumeAudioContext()
+    this.tryResumeAudioContext()
     if (!this.activeSe.has(track) || this.playbackHeld) {
       if (!this.activeSe.has(track)) this.teardownSeTrack(track)
       else track.pendingPlay = true
@@ -461,8 +463,20 @@ export class AudioEngine implements AudioController {
       if (!this.activeSe.has(track)) {
         this.teardownSeTrack(track)
       }
-    } catch {
-      this.teardownSeTrack(track)
+    } catch (err) {
+      // Autoplay-blocked looping ambience is kept pending and resumed on the next
+      // user gesture (`resumeHeldTracks`); a stale one-shot cue is dropped instead
+      // of firing seconds late.
+      if (
+        track.loop &&
+        err instanceof DOMException &&
+        err.name === 'NotAllowedError' &&
+        this.activeSe.has(track)
+      ) {
+        track.pendingPlay = true
+      } else {
+        this.teardownSeTrack(track)
+      }
     }
   }
 
@@ -593,6 +607,7 @@ export class AudioEngine implements AudioController {
     if (this.playbackHeld) {
       track.pendingPlay = true
     } else {
+      this.tryResumeAudioContext()
       try {
         await element.play()
         track.pendingPlay = false
@@ -741,7 +756,7 @@ export class AudioEngine implements AudioController {
 
   private async resumeHeldTracks(): Promise<void> {
     if (this.playbackHeld) return
-    await this.resumeAudioContext()
+    this.tryResumeAudioContext()
     if (this.playbackHeld) return
 
     const tasks: Array<Promise<void>> = []

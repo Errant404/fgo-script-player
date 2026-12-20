@@ -150,8 +150,10 @@ export function useScriptLoader({
               services.runtime.setLoading(false, null)
             }
           } else {
+            // `loadParsedScript` already reset to node 0: play step 1 live
+            // (typewriter + fades) instead of the snapping seek/rollback path.
             services.runtime.setLoading(false, null)
-            await services.runtime.seekToStep(1)
+            await services.runtime.nextStep()
           }
         })
         .catch((err: unknown) => {
